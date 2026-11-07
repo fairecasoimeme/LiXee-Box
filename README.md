@@ -8,7 +8,7 @@
 
 ## 🆕 Version 3 : la LiXee-Box parle Matter
 
-La **v3.0** est une réécriture complète du firmware sous **ESP-IDF 5.5** (le framework officiel d'Espressif), à la place d'Arduino. Elle garde toutes les fonctions de la LiXee-Box et ajoute un **pont Matter** : vos appareils **Zigbee**, **LoRa**, vos **thermostats virtuels** et vos **groupes d'actions** apparaissent dans **Home Assistant**, **Apple Maison** et les autres contrôleurs Matter, sans MQTT.
+La **v3.0** est une réécriture complète du firmware sous **ESP-IDF 5.5** (le framework officiel d'Espressif), à la place d'Arduino. Elle garde toutes les fonctions de la LiXee-Box et ajoute un **pont Matter** : vos appareils **Zigbee**, **LoRa**, vos **thermostats virtuels**, vos **chauffe-eau virtuels** et vos **groupes d'actions** apparaissent dans **Home Assistant**, **Apple Maison** et les autres contrôleurs Matter, sans MQTT.
 
 - Une LiXee-Box en v2.x passe en v3 par une **mise à jour habituelle** (manuelle ou automatique) : appareils, configuration et historiques sont repris → [Migrer vers la v3](#-migrer-une-lixee-box-vers-la-v3)
 - Tout sur le pont Matter → [Pont Matter](#-pont-matter-à-partir-de-la-v30)
@@ -183,6 +183,13 @@ L'appareil peut être configuré via un site web local
 - Maîtrise de l'énergie : **présence**, **ouverture** de fenêtre, **plages horaires**, **tarif Linky**
 - **Type d'installation** (convecteur, plancher chauffant, clim réversible) avec pré-réglage TPI, et **consigne d'absence** par zone avec un capteur de présence (à partir de la v3.4)
 - Hors-gel, forçage manuel, cadran temps réel — guide détaillé : [THERMOSTATS.md](THERMOSTATS.md)
+
+### 🚿 Chauffe-eau virtuel
+- Régulation d'un ballon d'eau chaude : sonde de température **optionnelle** + contacteur/relais Zigbee dissociés
+- 3 modes fixes : **Arrêt**, **Marche forcée**, **Programme** (plages horaires, tarif Linky)
+- Régulation **TPI** si sonde présente, pilotage simple sinon ; préréglages résistance / chauffe-eau thermodynamique
+- **Boost** temporaire (30 min / 2h) avec retour automatique au mode précédent
+- Exposé en Matter comme device type standard **Water Heater** (`0x050F`) — guide détaillé : [WATERHEATER.md](WATERHEATER.md)
 
 ### 🔒 Sécurité
 - Authentification par sessions (token 32 caractères, durée 24h, max 16 sessions simultanées à partir de la v3.2, 4 avant)
@@ -413,6 +420,7 @@ Chaque appareil Matter est construit à partir des états de son template :
 | Climatiseurs (AC201A, IRB-4) | thermostat chaud/froid, ventilation |
 | Boutons (SNZB-01P, Aqara) | bouton : appui simple, multiple, long ; batterie |
 | **Thermostats virtuels** | thermostat ; presets **Confort** et **Hors-gel** en chauffage (à partir de la v3.2, Home Assistant) ; à partir de la v3.4, présence et consignes d'absence (feature OCC) et jusqu'à 3 presets personnalisés par zone créés depuis un contrôleur |
+| **Chauffe-eau virtuels** | chauffe-eau (Water Heater) |
 | **Groupes d'actions** publiés dans Matter | interrupteur virtuel |
 | **Appareils IP** (Shelly, Tasmota…, à partir de la v3.4) | mesures, marche/arrêt, volets, facteur de puissance quand l'appareil le fournit |
 | **Qualité de l'air** (paquet, à partir de la v3.4) | PM2.5, PM10, NO2, ozone, indice de qualité |
@@ -426,6 +434,7 @@ Chaque appareil Matter est construit à partir des états de son template :
 - L'identification du compteur et les index par période (v3.2) utilisent des clusters encore **provisoires** dans Matter 1.5 : peu de contrôleurs les affichent
 - **Appareils à plusieurs voies** : 8 voies au plus (avant la v3.4, une seule voie était publiée)
 - **Triphasé** : seuls la puissance active totale et la tension / le courant de la première phase alimentée sont publiés ; le détail des trois phases reste dans l'interface et en MQTT
+- **Chauffe-eau virtuel** (device type Water Heater) : reconnu nativement par Home Assistant (entité dédiée) ; **non supporté par Apple Maison**
 - **Sans équivalent Matter** : énergie injectée, modes fil pilote, vanne d'arrosage, champs TIC propres au Linky
 - Après un changement de template, le contrôleur peut devoir **réinterroger** l'appareil pour afficher les nouvelles entités
 - **Factory Reset Matter** (page Matter) retire la box de tous les contrôleurs ; il faut ensuite la réappairer
@@ -778,6 +787,19 @@ Configuration dans **Config → Thermostats**, visuel temps réel dans **Énergi
 ![Cadran thermostat — chauffage](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_chauffage.jpg)
 
 > **Documentation complète** : voir [THERMOSTATS.md](THERMOSTATS.md) pour le guide détaillé (modes de régulation, capteurs, actionneurs, algorithmes TPI/hystérésis, paramètres avancés, cadran, priorités, cas d'usage, dépannage).
+
+## 🚿 Chauffe-eau virtuel (Matter Water Heater)
+
+Le **chauffe-eau virtuel** régule un ballon d'eau chaude piloté par un **contacteur/relais Zigbee**, avec une **sonde de température optionnelle** (beaucoup de ballons n'en ont pas). Il est exposé côté Matter comme le device type standard **Water Heater** (`0x050F`, spécification Matter 1.5).
+
+- **3 modes fixes** : Arrêt, Marche forcée, Programme (plages horaires et/ou tarif Linky)
+- Régulation **TPI** (si sonde présente) ou pilotage simple (sans sonde), avec préréglages **résistance** / **chauffe-eau thermodynamique**
+- **Boost** temporaire (durée configurable, retour automatique au mode précédent à l'échéance)
+- **Jusqu'à 4 chauffe-eau** indépendants, plusieurs contacteurs par chauffe-eau
+
+Configuration dans **Config → Chauffe-eau**, visuel temps réel dans **Mesures → Chauffe-eau**.
+
+> **Documentation complète** : voir [WATERHEATER.md](WATERHEATER.md) pour le guide détaillé (modes, programme, sonde et contacteur, régulation TPI, boost, exposition Matter, priorités, cas d'usage, dépannage).
 
 ## 🎛️ Groupes d'actions (à partir de la v2.23)
 

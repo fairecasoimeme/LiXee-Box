@@ -22,6 +22,7 @@
 #include "web_ocpp.h"
 #include "ocpp.h"
 #include "solar_router.h"
+#include "web_waterheater.h"
 #include "web_notif.h"
 #include "tunnel.h"
 #include "lora.h"
@@ -2577,6 +2578,7 @@ esp_err_t web_api_register_handlers(httpd_handle_t server)
     web_thermostat_register(server);
     web_router_register(server);        // routeur solaire (/api/router)
     web_ocpp_register(server);          // bornes OCPP (WebSocket /ocpp/<id>, /api/ocpp)
+    web_waterheater_register(server);
     web_compat_register(server);
 
     // --- Config API ---
