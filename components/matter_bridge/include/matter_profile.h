@@ -104,6 +104,7 @@ typedef enum {
 // par polluant lie. Sans etat 005B, la qualite est deduite des polluants
 // (indice europeen EAQI : le pire des sous-indices). Paquet Qualite de l'air.
 #define MCAP_AIR_QUALITY  (1u << 17)
+#define MCAP_WATER_HEATER (1u << 18)   // Water Heater (0x050F) : Thermostat HEAT seul + WaterHeaterManagement + WaterHeaterMode
 
 #define MATTER_PROFILE_MAX_LINKS  32
 
