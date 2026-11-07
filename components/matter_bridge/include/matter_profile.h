@@ -155,6 +155,7 @@ typedef struct {
                                      //                   vrai thermostat Zigbee (TRVZB, tetes Tuya, AC201A...)
     bool          ltne;             //                   feature LocalTemperatureNotExposed : zone sans capteur
                                      //                   de temperature assigne (issue #109)
+    bool          occ;              //                   feature OCC (capteur de presence assigne)
     bool          cover_inverted;   // volet dont la position remontee est l'ouverture (252)
     bool          zlinky;
     matter_occupancy_tech_t occupancy_tech;  // MCAP_OCCUPANCY (issue #97)
