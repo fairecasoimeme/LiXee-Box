@@ -518,7 +518,7 @@ static void apply_output(zone_t *t, bool desired, int64_t now)
 /** Consigne de regulation : consigne (ou consigne d'absence), reduite pendant un delestage. */
 static float reg_setpoint(const zone_t *t)
 {
-    bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied;
+    bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied && !t->frost_mode;
     float base = unocc_relax ? t->unoccupied_temp : t->setpoint;
     if (!t->shed) return base;
     if (t->shed == 3) return t->heating ? t->frost_temp : 40.0f;          // froid : arret
@@ -566,7 +566,7 @@ static void regulation_tick(void)
             // chauffage -- en froid, pas de UnoccupiedCoolingSetpoint, l'absence reste une
             // coupure (refroidir davantage en l'absence du logement n'a pas de sens).
             // reg_setpoint() applique cette meme regle (et la reduction de delestage par-dessus).
-            bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied;
+            bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied && !t->frost_mode;
             bool inhibit = (t->window_open || !t->sched_active || (!t->occupied && !unocc_relax)) && !frost;
             if (frost) {
                 desired = true;
