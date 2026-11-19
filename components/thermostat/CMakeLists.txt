@@ -18,4 +18,5 @@ idf_component_register(
         matter_bridge
         config_manager
         ip_devices
+        water_heater
 )
