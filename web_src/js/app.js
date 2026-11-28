@@ -682,9 +682,10 @@
     donutChart = null;
     donutEl = null;
 
+    plugsState = { plugs: [] };
     if (isHour && !energyZl) energyCharts.power = createPowerChart();
     loadZlinkyChoice(time, gen);
-    energyCharts.energy = createEnergyChart('energy-chart', { fees: true, palette: ENERGY_COLORS, presence: true, temperature: true });
+    energyCharts.energy = createEnergyChart('energy-chart', { fees: true, palette: ENERGY_COLORS, presence: true, temperature: true, plugs: true });
 
     // Barres de presence : vue heure (rafraichie chaque minute) et vue jour (5 min)
     presenceState = { period: '', hour: [], day: {} };
@@ -698,6 +699,13 @@
     if (time === 'hour' || time === 'day') {
       loadTemperature(time, gen);
       pageInterval(function() { loadTemperature(time, gen); }, time === 'hour' ? 60000 : 300000);
+    }
+
+    // Frises marche / arret des prises : memes vues et meme rafraichissement
+    usagePlugsState = { period: '', plugs: [] };
+    if (time === 'hour' || time === 'day') {
+      loadUsagePlugs(time, gen);
+      pageInterval(function() { loadUsagePlugs(time, gen); }, time === 'hour' ? 60000 : 300000);
     }
 
     // Bascule Wh / euros de la repartition
@@ -742,7 +750,10 @@
       linky(function() { return loadDistribution(time, gen); }),
       linky(function() { return loadMainEnergyChart(time, gen); })
     ];
-    if (isHour && !energyZl) steps.push(linky(function() { return loadPowerChart(gen); }));
+    if (isHour && !energyZl) {
+      steps.push(linky(function() { return loadPowerChart(gen); }));
+      steps.push(linky(function() { return loadPlugs(gen); }));
+    }
     return steps;
   }
 
@@ -1193,9 +1204,11 @@
     return new Chart(canvas.getContext('2d'), {
       type: 'line',
       data: { labels: [], datasets: [] },
+      plugins: [PLUGS_OVERLAY],
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: 'index', intersect: false },
+        layout: { padding: { bottom: 0 } },        // frises des prises (applyPlugsLayout)
         elements: { point: { radius: 0, hoverRadius: 3, hitRadius: 2 }, line: { borderWidth: 1, tension: 0 } },
         scales: {
           x: { stacked: true, ticks: { maxRotation: 70, minRotation: 70, autoSkip: true, maxTicksLimit: 20 } },
@@ -1215,7 +1228,8 @@
             filter: tooltipKeep,
             callbacks: {
               label: function(ctx) { return ctx.dataset.label + ' : ' + fmtNum(Math.abs(ctx.parsed.y), 0) + ' VA'; },
-              footer: function(items) { return powerTooltipFooter(this.chart, items); }
+              footer: function(items) { return powerTooltipFooter(this.chart, items); },
+              afterFooter: function(items) { return plugsTooltip(this.chart, items); }
             }
           }
         },
@@ -1235,6 +1249,96 @@
           if (evt.native && evt.native.target) evt.native.target.style.cursor = active.length ? 'pointer' : 'default';
         }
       }
+    });
+  }
+
+  // Frises marche / arret des prises (Config Energie > Prises) sous le
+  // graphique de puissance : plages allumees a la minute, alignees sur ses
+  // 1440 points (index 1439 = minute courante) et sur son zoom
+  var plugsState = { plugs: [] };
+  var PLUG_COLORS = ['#D85A30', '#7F77DD', '#1D9E75', '#B7950B', '#D4537E', '#378ADD'];
+  var PLUG_ROW = 16, POWER_CHART_H = 342, ENERGY_CHART_H = 342;
+
+  function plugRange(p, i) {
+    var r = arr(p.on);
+    for (var k = 0; k < r.length; k++) if (i >= r[k][0] && i < r[k][1]) return r[k];
+    return null;
+  }
+
+  var PLUGS_OVERLAY = {
+    id: 'plugsOverlay',
+    afterDraw: function(c) {
+      var rows = arr(plugsState.plugs), xs = c.scales.x, ca = c.chartArea;
+      var n = (c.data.labels || []).length;
+      if (!rows.length || !xs || !ca || n < 2) return;
+      var ctx = c.ctx, step = xs.getPixelForValue(1) - xs.getPixelForValue(0);
+      function px(i) { return i < n ? xs.getPixelForValue(i) : xs.getPixelForValue(n - 1) + step * (i - n + 1); }
+      var y0 = xs.bottom + 6, h = PLUG_ROW - 4;
+      ctx.save();
+      ctx.font = '11px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      rows.forEach(function(p, r) {
+        var y = y0 + r * PLUG_ROW;
+        // Fond a partir du premier etat connu : avant, rien n'etait enregistre
+        var f = p.from == null ? 0 : Number(p.from), xf = Math.max(ca.left, px(f));
+        ctx.fillStyle = 'rgba(128,128,128,0.15)';
+        if (xf < ca.right) ctx.fillRect(xf, y, ca.right - xf, h);
+        ctx.fillStyle = PLUG_COLORS[r % PLUG_COLORS.length];
+        arr(p.on).forEach(function(g) {
+          var x1 = Math.max(ca.left, px(g[0])), x2 = Math.min(ca.right, px(g[1]));
+          if (x2 <= ca.left || x1 >= ca.right) return;
+          ctx.fillRect(x1, y, Math.max(1, x2 - x1), h);
+        });
+        // Nom dans la marge de l'axe, raccourci a sa largeur
+        var name = String(p.name || p.ieee || ''), room = ca.left - 8;
+        if (ctx.measureText(name).width > room) {
+          while (name.length > 1 && ctx.measureText(name + '\u2026').width > room) name = name.slice(0, -1);
+          name += '\u2026';
+        }
+        ctx.fillStyle = Chart.defaults.color;
+        ctx.fillText(name, ca.left - 6, y + h / 2);
+      });
+      ctx.restore();
+    }
+  };
+
+  // Infobulle : etat de chaque prise a la minute survolee, avec sa plage
+  function plugsTooltip(chart, items) {
+    var rows = arr(plugsState.plugs);
+    if (!rows.length || !items || !items.length) return [];
+    var i = items[0].dataIndex, labels = (chart && chart.data.labels) || [], n = labels.length;
+    var L = [TOOLTIP_SEP];
+    rows.forEach(function(p) {
+      var name = String(p.name || p.ieee || ''), g = plugRange(p, i);
+      if (!g) {
+        L.push(name + (p.from != null && i < Number(p.from) ? ' : pas encore enregistré' : ' : éteint'));
+        return;
+      }
+      var from = labels[g[0]] || '', to = labels[g[1]] || '';
+      if (g[1] >= n) L.push(name + (g[0] === 0 ? ' : allumé (toutes les 24 h)' : ' : allumé depuis ' + from));
+      else if (g[0] === 0) L.push(name + ' : allumé jusqu\'à ' + to);
+      else L.push(name + ' : allumé de ' + from + ' à ' + to);
+    });
+    return L;
+  }
+
+  // Marge sous l'axe et hauteur du cadre : une ligne par prise
+  function applyPlugsLayout(ch) {
+    var rows = arr(plugsState.plugs).length, extra = rows ? rows * PLUG_ROW + 8 : 0;
+    // Valeur seule : reassigner un objet d'options boucle dans le proxy de Chart.js
+    ch.options.layout.padding.bottom = extra;
+    $(ch.canvas).parent().css('height', (POWER_CHART_H + extra) + 'px');
+  }
+
+  function loadPlugs(gen) {
+    return energyGet('/api/energy/plugs?time=minute', gen, function(d) {
+      d = d || {};
+      plugsState = { plugs: d.enabled ? arr(d.plugs) : [] };
+      var ch = energyCharts.power;
+      if (!ch) return;
+      applyPlugsLayout(ch);
+      try { ch.update('none'); } catch (e) {}
     });
   }
 
@@ -1335,6 +1439,7 @@
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: 'index', intersect: false },
+        layout: { padding: { bottom: 0 } },        // frises des prises (applyUsagePlugsLayout)
         datasets: { bar: { barPercentage: 0.9, categoryPercentage: 0.95 } },
         scales: {
           x: { stacked: true, ticks: { maxRotation: 70, minRotation: 70, autoSkip: true } },
@@ -1351,13 +1456,15 @@
             filter: tooltipKeep,
             callbacks: {
               label: function(ctx) { return energyTooltipLabel(chart, ctx); },
-              footer: function(items) { return energyTooltipFooter(chart, items); }
+              footer: function(items) { return energyTooltipFooter(chart, items); },
+              afterFooter: function(items) { return chart.lixeePlugs ? usagePlugsTooltip(chart, items) : []; }
             }
           }
         }
       },
-      plugins: opts.presence ? [PRESENCE_OVERLAY] : []
+      plugins: (opts.presence ? [PRESENCE_OVERLAY] : []).concat(opts.plugs ? [USAGE_PLUGS_OVERLAY] : [])
     });
+    chart.lixeePlugs = !!opts.plugs;
     chart.lixeeInfo = info;
     chart.lixeeTemp = !!opts.temperature;
     return chart;
@@ -1399,6 +1506,121 @@
       var labels = ch.data.labels || [];
       var sets = (ch.data.datasets || []).filter(function(ds) { return !(ds.lixee && ds.lixee.temp); });
       setChartData(ch, labels, sets.concat(tempDatasets(labels)));
+    });
+  }
+
+  // Frises marche / arret des prises sous le graphe d'usage (Config Energie >
+  // Prises) : vue heure, plages allumees a la minute dans chaque heure ; vue
+  // jour, une case par jour, d'autant plus foncee que la prise est restee
+  // allumee longtemps
+  var usagePlugsState = { period: '', plugs: [] };
+
+  // Index du premier creneau connu (avant : rien n'etait enregistre)
+  function usagePlugFrom(p, labels) {
+    var f = p.from, n = labels.length;
+    if (usagePlugsState.period === 'hour') return f == null ? n : Number(f);
+    if (f === '') return 0;
+    if (f == null) return n;
+    var i = labels.map(String).indexOf(String(f));
+    return i < 0 ? 0 : i;
+  }
+
+  // Minutes allumees d'une heure : 15 chiffres hexa, bit m = minute m
+  function minuteBits(hex) {
+    var s = String(hex || ''), out = [];
+    for (var m = 0; m < 60; m++) {
+      var c = s.length - 1 - (m >> 2);
+      var v = c >= 0 ? parseInt(s.charAt(c), 16) : 0;
+      out.push(!!(v & (1 << (m & 3))));
+    }
+    return out;
+  }
+
+  var USAGE_PLUGS_OVERLAY = {
+    id: 'usagePlugsOverlay',
+    afterDraw: function(c) {
+      var rows = arr(usagePlugsState.plugs), per = usagePlugsState.period;
+      var ca = c.chartArea, xs = c.scales.x, labels = c.data.labels || [], n = labels.length;
+      if (!rows.length || !ca || !xs || !n || (per !== 'hour' && per !== 'day')) return;
+      var bw = (ca.right - ca.left) / n, ctx = c.ctx, y0 = xs.bottom + 6, h = PLUG_ROW - 4;
+      ctx.save();
+      ctx.font = '11px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      rows.forEach(function(p, r) {
+        var y = y0 + r * PLUG_ROW, col = PLUG_COLORS[r % PLUG_COLORS.length];
+        var from = usagePlugFrom(p, labels), xf = ca.left + from * bw;
+        ctx.fillStyle = 'rgba(128,128,128,0.15)';
+        if (xf < ca.right) ctx.fillRect(xf, y, ca.right - xf, h);
+        ctx.fillStyle = col;
+        for (var i = 0; i < n; i++) {
+          var x = ca.left + i * bw;
+          if (per === 'hour') {
+            if (arr(p.b).length !== n) break;
+            var bits = minuteBits(p.b[i]), a = -1;
+            for (var m = 0; m <= 60; m++) {
+              var lit = m < 60 && bits[m];
+              if (lit && a < 0) a = m;
+              if (!lit && a >= 0) { ctx.fillRect(x + a / 60 * bw, y, Math.max(1, (m - a) / 60 * bw), h); a = -1; }
+            }
+          } else {
+            var e = (p.day || {})[String(labels[i])];
+            if (!e || !(e.m > 0)) continue;
+            // 12 h allumee ou plus : case pleine
+            ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, e.m / 720);
+            ctx.fillRect(x + 1, y, Math.max(1, bw - 2), h);
+            ctx.globalAlpha = 1;
+          }
+        }
+        var name = String(p.name || p.ieee || ''), room = ca.left - 8;
+        if (ctx.measureText(name).width > room) {
+          while (name.length > 1 && ctx.measureText(name + '\u2026').width > room) name = name.slice(0, -1);
+          name += '\u2026';
+        }
+        ctx.fillStyle = Chart.defaults.color;
+        ctx.fillText(name, ca.left - 6, y + h / 2);
+      });
+      ctx.restore();
+    }
+  };
+
+  function fmtOnDuration(min) {
+    min = Math.round(min);
+    if (min < 60) return min + ' min';
+    var hh = Math.floor(min / 60), mm = min % 60;
+    return hh + ' h' + (mm ? ' ' + (mm < 10 ? '0' : '') + mm : '');
+  }
+
+  function usagePlugsTooltip(chart, items) {
+    var rows = arr(usagePlugsState.plugs), per = usagePlugsState.period;
+    if (!rows.length || !items || !items.length || (per !== 'hour' && per !== 'day')) return [];
+    var i = items[0].dataIndex, labels = chart.data.labels || [], L = [TOOLTIP_SEP];
+    rows.forEach(function(p) {
+      var name = String(p.name || p.ieee || ''), m = 0, sw = 0;
+      if (i < usagePlugFrom(p, labels)) { L.push(name + ' : pas encore enregistré'); return; }
+      if (per === 'hour') { m = num(arr(p.m)[i]); sw = num(arr(p.n)[i]); }
+      else { var e = (p.day || {})[String(labels[i])] || {}; m = num(e.m); sw = num(e.n); }
+      var full = per === 'hour' ? 60 : 1440, txt;
+      if (!m) txt = 'éteint';
+      else if (m >= full) txt = per === 'hour' ? "allumé toute l'heure" : 'allumé toute la journée';
+      else txt = 'allumé ' + fmtOnDuration(m);
+      if (sw) txt += ' (' + sw + ' commutation' + (sw > 1 ? 's' : '') + ')';
+      L.push(name + ' : ' + txt);
+    });
+    return L;
+  }
+
+  function loadUsagePlugs(time, gen) {
+    return energyGet('/api/energy/plugs?time=' + time, gen, function(d) {
+      d = d || {};
+      usagePlugsState = { period: d.enabled ? time : '', plugs: d.enabled ? arr(d.plugs) : [] };
+      var ch = energyCharts.energy;
+      if (!ch || !ch.lixeePlugs) return;
+      var rows = usagePlugsState.plugs.length, extra = rows ? rows * PLUG_ROW + 8 : 0;
+      // Valeur seule : reassigner un objet d'options boucle dans le proxy de Chart.js
+      ch.options.layout.padding.bottom = extra;
+      $(ch.canvas).parent().css('height', (ENERGY_CHART_H + extra) + 'px');
+      try { ch.update('none'); } catch (e) {}
     });
   }
 
@@ -2842,6 +3064,7 @@
           '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#submeters" type="button">Sous-compteurs</button></li>' +
           '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#presence" type="button">Pr&eacute;sence</button></li>' +
           '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#temperature" type="button">Temp&eacute;rature</button></li>' +
+          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#plugs-hist" type="button">Prises</button></li>' +
         '</ul>' +
         '<div class="tab-content">' +
 
@@ -2994,6 +3217,19 @@
             '</div></div>' +
           '</div>' +
 
+          // === Onglet Prises (frises marche / arret) ===
+          '<div class="tab-pane fade" id="plugs-hist">' +
+            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
+              '<form id="form-plugs">' +
+                '<h5>Prises (marche / arr&ecirc;t)</h5>' +
+                '<div class="form-text mb-2">Les p&eacute;riodes o&ugrave; chaque prise est allum&eacute;e s&#39;affichent en frise sous les graphiques &laquo; Puissance apparente &raquo; (&agrave; la minute) et &laquo; Usage d&#39;&eacute;lectricit&eacute; &raquo; (vues heure et jour) de la page &Eacute;nergie. Six prises au plus. Les changements d&#39;&eacute;tat sont enregistr&eacute;s aussi pour les prises non affich&eacute;es.</div>' +
+                '<div class="mb-3" id="plug-hist-list"></div>' +
+                '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-plugsGraph"><label class="form-check-label" for="cfg-plugsGraph">Afficher sur le graphique</label></div>' +
+                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
+              '</form>' +
+            '</div></div>' +
+          '</div>' +
+
         '</div>' +
       '</div>'
     );
@@ -3025,6 +3261,15 @@
       plugs.forEach(function(d) {
         var id = 'dl-' + d.ieee;
         $('#dl-plugs').append('<div class="form-check"><input type="checkbox" class="form-check-input dl-plug" id="' + escHtml(id) +
+          '" value="' + escHtml(d.ieee) + '"><label class="form-check-label" for="' + escHtml(id) + '">' +
+          escHtml((d.alias || d.model || d.ieee) + ' (' + d.ieee + ')') + '</label></div>');
+      });
+
+      // Frises marche / arret : memes prises que le delestage
+      $('#plug-hist-list').html(plugs.length ? '' : '<span class="text-muted">Aucune prise d&eacute;tect&eacute;e.</span>');
+      plugs.forEach(function(d) {
+        var id = 'ph-' + d.ieee;
+        $('#plug-hist-list').append('<div class="form-check"><input type="checkbox" class="form-check-input plug-hist" id="' + escHtml(id) +
           '" value="' + escHtml(d.ieee) + '"><label class="form-check-label" for="' + escHtml(id) + '">' +
           escHtml((d.alias || d.model || d.ieee) + ' (' + d.ieee + ')') + '</label></div>');
       });
@@ -3084,6 +3329,10 @@
         $('.temp-sensor').each(function() { this.checked = ts.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
         limitTempSensors();
         $('#cfg-tempGraph').prop('checked', cfg.enableTemperatureGraph !== false);
+        var ph = ',' + String(cfg.Plugs || '').toUpperCase().replace(/\s/g, '') + ',';
+        $('.plug-hist').each(function() { this.checked = ph.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
+        limitPlugHist();
+        $('#cfg-plugsGraph').prop('checked', cfg.enablePlugsGraph !== false);
       });
     });
 
@@ -3177,6 +3426,19 @@
         Temperature: $('.temp-sensor:checked').map(function() { return this.value; }).get().slice(0, 4).join(','),
         enableTemperatureGraph: $('#cfg-tempGraph').is(':checked')
       }).then(saved('Configuration Temp&eacute;rature enregistr&eacute;e'), failed);
+    });
+    // Six prises au plus sur la frise
+    function limitPlugHist() {
+      var full = $('.plug-hist:checked').length >= 6;
+      $('.plug-hist').each(function() { this.disabled = full && !this.checked; });
+    }
+    $(document).off('change', '.plug-hist').on('change', '.plug-hist', limitPlugHist);
+    $(document).off('submit','#form-plugs').on('submit','#form-plugs', function(e) {
+      e.preventDefault();
+      postJSON('/api/config/general', {
+        Plugs: $('.plug-hist:checked').map(function() { return this.value; }).get().slice(0, 6).join(','),
+        enablePlugsGraph: $('#cfg-plugsGraph').is(':checked')
+      }).then(saved('Configuration Prises enregistr&eacute;e'), failed);
     });
     $(document).off('submit','#form-presence').on('submit','#form-presence', function(e) {
       e.preventDefault();

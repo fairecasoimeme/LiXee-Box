@@ -4,6 +4,7 @@ idf_component_register(
         "energy_archive.cpp"
         "power_stats.cpp"
         "energy_advice.cpp"
+        "onoff_history.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

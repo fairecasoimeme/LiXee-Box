@@ -57,6 +57,7 @@
 #include "energy_advice.h"
 #include "ip_devices.h"
 #include "energy_archive.h"
+#include "onoff_history.h"
 #include "power_stats.h"
 #include "zigate_ir.h"
 #include "group_matter.h"
@@ -292,6 +293,19 @@ static bool zlinky_histo_base(uint64_t ieee)
     return !strncmp(txt, "TH", 2) || !strncmp(txt, "BASE", 4);
 }
 
+/** Nom d'une prise de la frise marche / arret : alias, modele, IEEE. */
+static void onoff_name(uint64_t ieee, char *out, size_t len)
+{
+    out[0] = '\0';
+    const zigate_device_t *z = zigate_devices_find_by_ieee(ieee);
+    if (z && z->alias[0]) { strlcpy(out, z->alias, len); return; }
+    const device_data_t *dd = device_data_find(ieee);
+    if (dd && dd->info.alias[0]) { strlcpy(out, dd->info.alias, len); return; }
+    if (z && z->model[0]) { strlcpy(out, z->model, len); return; }
+    ipdev_info_t ip;
+    if (ip_devices_find(ieee, &ip) && ip.model[0]) strlcpy(out, ip.model, len);
+}
+
 static void process_attribute(uint64_t ieee, const zigate_attribute_report_t *report)
 {
     // Convertir les bytes en hex string (format identique a l'Arduino)
@@ -309,6 +323,13 @@ static void process_attribute(uint64_t ieee, const zigate_attribute_report_t *re
                                 report->attr_id, hex_value, report->attr_type);
     // Regles "evenement" surveillant cet attribut (ne bloque pas)
     rules_on_attribute(ieee, report->cluster_id, report->attr_id, hex_value);
+
+    // Historique marche / arret (frise des prises du graphe d'usage) : OnOff
+    // de l'endpoint, sous sa cle composee pour une voie de template (ep >= 2)
+    if (report->cluster_id == 0x0006 && report->data_len >= 1 &&
+        (report->attr_id == 0x0000 || report->attr_id == (uint16_t)(report->endpoint << 12))) {
+        onoff_history_note(ieee, report->endpoint, report->data[report->data_len - 1] != 0);
+    }
 
     // Conversion numerique EXACTE, une seule fois, selon le type ZCL annonce.
     // Elle sert a la fois a l'historique et a la publication MQTT, pour que
@@ -1707,6 +1728,7 @@ extern "C" void app_main(void)
     zigate_actions_set_setpoint_source(hvac_setpoint_source);
     rules_set_notify_cb(rules_notify);
     thermostat_init();          // thermostats virtuels (lit thermostats.json, regulation 30 s)
+    onoff_history_init(onoff_name);   // frise marche / arret des prises (/littlefs/hst/onoff.bin)
     delestage_init();           // delestage des prises sur depassement de puissance souscrite
     {
         // Module LoRa : absent sur la plupart des cartes (ESP_ERR_NOT_FOUND, sans gravite)
@@ -1932,6 +1954,7 @@ extern "C" void app_main(void)
             energy_history_save_all();
             energy_service_flush();
             power_stats_flush();
+            onoff_history_flush();
             lora_save_state(true);
             zigate_devices_save_seen(true);
             esp_restart();
@@ -2002,6 +2025,7 @@ extern "C" void app_main(void)
 
         // Notifications : verifications d'alertes, ecriture differee en flash
         notifications_tick();
+        onoff_history_tick();       // minutes allumees des prises, ecriture differee
 
         // Heure memorisee chaque heure : repli au demarrage sans NTP
         {

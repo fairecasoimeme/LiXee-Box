@@ -13,6 +13,7 @@
 #include "energy_history.h"
 #include "presence.h"
 #include "temp_history.h"
+#include "onoff_history.h"
 #include "delestage.h"
 #include "config_manager.h"
 #include "zigate_devices.h"
@@ -554,6 +555,16 @@ static esp_err_t presence_handler(httpd_req_t *req)
     return send_json_owned(req, presence_chart_json(t));
 }
 
+// GET /api/energy/plugs?time=minute|hour|day : frises marche / arret des prises
+// (minute : graphique de puissance ; hour, day : graphe d'usage)
+static esp_err_t plugs_handler(httpd_req_t *req)
+{
+    char t[8];
+    query_param(req, "time", t, sizeof(t), "minute");
+    if (strcmp(t, "minute") && strcmp(t, "hour") && strcmp(t, "day")) strlcpy(t, "minute", sizeof(t));
+    return send_json_owned(req, onoff_history_chart_json(t));
+}
+
 // GET /api/energy/temperature?time=hour|day : courbes de temperature du graphe d'usage
 static esp_err_t temperature_handler(httpd_req_t *req)
 {
@@ -574,6 +585,17 @@ static esp_err_t history_page_handler(httpd_req_t *req)
     query_param(req, "to", t, sizeof(t), "0");
     return send_json_owned(req, energy_history_page_json(g, (uint32_t)strtoul(f, NULL, 10),
                                                          (uint32_t)strtoul(t, NULL, 10), ieee_param(req)));
+}
+
+// GET /api/energy/history/plugs?gran=&from=&to= : prises de la page Historique
+static esp_err_t history_plugs_handler(httpd_req_t *req)
+{
+    char g[8], f[12], t[12];
+    query_param(req, "gran", g, sizeof(g), "day");
+    query_param(req, "from", f, sizeof(f), "0");
+    query_param(req, "to", t, sizeof(t), "0");
+    return send_json_owned(req, onoff_history_archive_json(g, (uint32_t)strtoul(f, NULL, 10),
+                                                           (uint32_t)strtoul(t, NULL, 10)));
 }
 
 // GET /api/energy/history/days : jours archives (calendrier)
@@ -618,8 +640,10 @@ void web_energy_register(httpd_handle_t server)
         { "/api/energy/history/clear",      HTTP_POST, history_clear_handler },
         { "/api/energy/history",            HTTP_GET,  history_page_handler },
         { "/api/energy/history/days",       HTTP_GET,  history_days_handler },
+        { "/api/energy/history/plugs",      HTTP_GET,  history_plugs_handler },
         { "/api/energy/presence",           HTTP_GET,  presence_handler },
         { "/api/energy/temperature",        HTTP_GET,  temperature_handler },
+        { "/api/energy/plugs",              HTTP_GET,  plugs_handler },
         { "/api/delestage",                 HTTP_GET,  delestage_get_handler },
         { "/api/delestage/restore",         HTTP_POST, delestage_restore_handler },
         { "/api/energy/submeters",          HTTP_GET,  submeters_get_handler },

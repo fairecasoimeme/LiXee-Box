@@ -238,6 +238,10 @@ typedef struct {
     char temperature[18 * 4];          // IEEE des sondes, separes par des virgules
     bool enable_temperature_graph;
 
+    // Prises de la frise marche / arret du graphe d'usage (6 au plus)
+    char plugs[18 * 6];                // IEEE des prises, separes par des virgules
+    bool enable_plugs_graph;
+
     // LED de la ZiGate (Set Led) : -1 jamais reglee, 0 eteinte, 1 allumee.
     // Renvoyee a chaque redemarrage de la ZiGate, qui la rallume sinon.
     int  zigate_led;

@@ -458,6 +458,10 @@
     // Requetes l'une apres l'autre : le serveur du pont a peu de sockets
     var out = {};
     var steps = [function() { return $.getJSON(url(r)).then(function(d) { out.data = d; }); }];
+    steps.push(function() {
+      return $.getJSON('/api/energy/history/plugs?gran=' + S.gran + '&from=' + dateToYmd(r.from) + '&to=' + dateToYmd(r.to))
+        .then(function(d) { out.plugs = d; }, function() { return null; });
+    });
     if (cr) steps.push(function() { return $.getJSON(url(cr)).then(function(d) { out.cmp = d; }); });
     if (water) {
       steps.push(function() { return $.getJSON(url(r, water)).then(function(d) { out.water = d; }); });
@@ -467,6 +471,7 @@
       .then(function() {
         if (g0 !== gen || !document.getElementById('hist-page')) return;
         S.data = out.data || null;
+        S.plugs = out.plugs || null;
         S.cmp = out.cmp || null;
         S.water = out.water || null;
         S.waterCmp = out.waterCmp || null;
@@ -534,6 +539,92 @@
     }
     return t;
   }
+
+  // Frises marche / arret des prises (Config Energie > Prises), depuis
+  // l'archive datee : une case par creneau, d'autant plus foncee que la
+  // prise est restee allumee longtemps ; pas de case = non enregistre
+  var PLUG_COLORS = ['#D85A30', '#7F77DD', '#1D9E75', '#B7950B', '#D4537E', '#378ADD'];
+  var PLUG_ROW = 16;
+  var plugView = null;            // { rows: [{name, color, vals: [[m, n] | null]}] }
+
+  // Minutes d'un creneau (pour l'intensite de la case)
+  function slotMinutes(key) {
+    var k = String(key || '');
+    if (S.gran === 'hour') return 60;
+    if (S.gran === 'day') return 1440;
+    if (S.gran === 'week') return 7 * 1440;
+    if (S.gran === 'month') return new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate() * 1440;
+    var y = Number(k.slice(0, 4));
+    return ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365) * 1440;
+  }
+
+  function fmtOn(min) {
+    min = Math.round(min);
+    if (min < 60) return min + ' min';
+    if (min >= 2 * 1440) return fmt(min / 60, 0) + ' h';
+    var h = Math.floor(min / 60), m = min % 60;
+    return h + ' h' + (m ? ' ' + (m < 10 ? '0' : '') + m : '');
+  }
+
+  function buildPlugView(keys) {
+    var pd = S.plugs;
+    if (!pd || !pd.enabled || !$.isArray(pd.plugs) || !pd.plugs.length) return null;
+    return {
+      rows: pd.plugs.map(function(p, r) {
+        var data = p.data || {};
+        return {
+          name: String(p.name || p.ieee || ''), color: PLUG_COLORS[r % PLUG_COLORS.length], raw: p,
+          vals: keys.map(function(k) { var v = data[k]; return $.isArray(v) ? [num(v[0]), num(v[1])] : null; })
+        };
+      })
+    };
+  }
+
+  function plugText(v) {
+    if (!v) return 'pas encore enregistré';
+    var txt = v[0] > 0 ? 'allumé ' + fmtOn(v[0]) : 'éteint';
+    if (v[1]) txt += ' (' + v[1] + ' commutation' + (v[1] > 1 ? 's' : '') + ')';
+    return txt;
+  }
+
+  var PLUGS_PLUGIN = {
+    id: 'histPlugs',
+    afterDraw: function(c) {
+      var pv = c.lixeePlugs, ca = c.chartArea, x = c.scales.x;
+      if (!pv || !ca || !x) return;
+      var keys = c.lixeeKeys || [], ctx = c.ctx;
+      var bw = (ca.right - ca.left) / Math.max(1, (x.max - x.min + 1));
+      var y0 = x.bottom + 6, h = PLUG_ROW - 4;
+      ctx.save();
+      ctx.font = '11px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      pv.rows.forEach(function(row, r) {
+        var y = y0 + r * PLUG_ROW;
+        for (var i = Math.max(0, Math.floor(x.min)); i <= Math.min(row.vals.length - 1, Math.ceil(x.max)); i++) {
+          var v = row.vals[i];
+          if (!v) continue;
+          var px = x.getPixelForValue(i) - bw / 2;
+          ctx.fillStyle = 'rgba(128,128,128,0.15)';
+          ctx.fillRect(px + 0.5, y, Math.max(1, bw - 1), h);
+          if (!(v[0] > 0)) continue;
+          // Moitie du creneau allumee ou plus : case pleine
+          ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, 2 * v[0] / slotMinutes(keys[i]));
+          ctx.fillStyle = row.color;
+          ctx.fillRect(px + 0.5, y, Math.max(1, bw - 1), h);
+          ctx.globalAlpha = 1;
+        }
+        var name = row.name, room = ca.left - 8;
+        if (ctx.measureText(name).width > room) {
+          while (name.length > 1 && ctx.measureText(name + '\u2026').width > room) name = name.slice(0, -1);
+          name += '\u2026';
+        }
+        ctx.fillStyle = Chart.defaults.color;
+        ctx.fillText(name, ca.left - 6, y + h / 2);
+      });
+      ctx.restore();
+    }
+  };
 
   var PRESENCE_PLUGIN = {
     id: 'histPresence',
@@ -633,6 +724,10 @@
     var pres = d.presence && d.presence.enabled !== false && $.isArray(d.presence.data) ? d.presence.data : null;
     var presMask = (pres && S.gran === 'hour') ? pres.map(function(v) { return v === 1; }) : null;
 
+    plugView = buildPlugView(keys);
+    var plugExtra = plugView ? plugView.rows.length * PLUG_ROW + 8 : 0;
+    $('#hist-chart-wrap').css('height', ((mob ? 300 : 420) + plugExtra) + 'px');
+
     if (S.chart) { try { S.chart.destroy(); } catch (e) {} S.chart = null; }
     var canvas = document.getElementById('hist-chart');
     if (!canvas || typeof Chart === 'undefined') return;
@@ -642,6 +737,7 @@
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: { mode: 'index', intersect: false },
+        layout: { padding: { bottom: plugExtra } },
         datasets: { bar: { barPercentage: 0.9, categoryPercentage: S.stacked ? 0.95 : 0.85 } },
         scales: {
           x: { stacked: S.stacked,
@@ -701,11 +797,14 @@
           }
         }
       },
-      plugins: [PRESENCE_PLUGIN]
+      plugins: [PRESENCE_PLUGIN, PLUGS_PLUGIN]
     });
     chart.lixeePresence = presMask;
-    // Rendu initial fait sans le masque (sans animation, aucun autre trace) : on redessine
-    if (presMask) chart.draw();
+    chart.lixeePlugs = plugView;
+    chart.lixeeKeys = keys;
+    // Rendu initial fait sans le masque ni les frises (sans animation, aucun
+    // autre trace) : on redessine
+    if (presMask || plugView) chart.draw();
     S.chart = chart;
     $('#hist-zoom-reset').hide();
 
@@ -807,6 +906,10 @@
       if (S.gran === 'hour') L.push(pres[i] ? 'Présence détectée' : 'Pas de présence');
       else L.push('Présence : ' + pres[i] + ' h');
     }
+    if (plugView) {
+      L.push(SEP);
+      plugView.rows.forEach(function(row) { L.push(row.name + ' : ' + plugText(row.vals[i])); });
+    }
     return L;
   }
 
@@ -900,6 +1003,22 @@
                         (S.mode === 'eur' ? fmtEur(curT) + ' contre ' + fmtEur(refT) : fmtQ(curT) + ' contre ' + fmtQ(refT) + ' kWh') +
                         (gk ? ', électricité et gaz' : '') + (elapsed < n ? ' (période en cours)' : '')));
       }
+    }
+    // Prises : duree allumee, part du temps enregistre, commutations
+    if (plugView) {
+      var slot = S.gran === 'hour' ? 60 : 1440;          // "known" : heures en vue heure, jours sinon
+      plugView.rows.forEach(function(row) {
+        var p = row.raw, known = num(p.known);
+        if (!known) {
+          H.push(statCard('<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + row.color + ';"></span> ' + esc(row.name),
+                          '&ndash;', 'Pas encore enregistr&eacute;'));
+          return;
+        }
+        var pct = num(p.m) / (known * slot) * 100;
+        H.push(statCard('<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + row.color + ';"></span> ' + esc(row.name),
+                        fmtOn(num(p.m)),
+                        fmt(pct, pct < 10 ? 1 : 0) + ' % du temps &middot; ' + num(p.n) + ' commutation' + (num(p.n) > 1 ? 's' : '')));
+      });
     }
     // Temperature
     if ($.isArray(d.temp)) {
@@ -1032,6 +1151,8 @@
     if (pres) head.push(S.gran === 'hour' ? 'Présence' : 'Présence (h)');
     var w = S.water && $.isArray(S.water.series) && S.water.series[0] ? S.water : null;
     if (w) head.push('Eau (' + (w.displayUnit || '') + ')');
+    var pv = buildPlugView(d.keys);
+    if (pv) pv.rows.forEach(function(row) { head.push(row.name + ' (min allumées)'); head.push(row.name + ' (commutations)'); });
     var lines = [head.join(';')];
     d.keys.forEach(function(k, i) {
       var row = [k];
@@ -1040,6 +1161,7 @@
       temps.forEach(function(t) { row.push(csvNum(isNum((t.avg || [])[i]) ? t.avg[i] : null, 1)); });
       if (pres) row.push(pres[i] == null ? '' : String(pres[i]));
       if (w) { var wv = (w.series[0].data || [])[i]; row.push(isNum(wv) ? csvNum(Number(wv) * (num(w.coeff) || 1), 3) : ''); }
+      if (pv) pv.rows.forEach(function(r) { var v = r.vals[i]; row.push(v ? String(Math.round(v[0])) : ''); row.push(v ? String(v[1]) : ''); });
       lines.push(row.join(';'));
     });
     var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
