@@ -1,10 +1,12 @@
 idf_component_register(
     SRCS
         "ip_devices.cpp"
+        "fbx.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
         log
+        json
     PRIV_REQUIRES
         json
         vfs
@@ -14,4 +16,6 @@ idf_component_register(
         lwip
         device_data
         config_manager
+        mbedtls
+        esp_app_format
 )

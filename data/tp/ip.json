@@ -952,5 +952,402 @@
     }
    ]
   }
+ ],
+ "go-e-Charger": [
+  {
+   "http": {
+    "label": "go-e Charger (Gemini, HOME, V3/V4), API HTTP v2",
+    "vendor": "go-e",
+    "auth": "none",
+    "poll": [
+     "/api/status?filter=alw,car,nrg,eto,wh,amp,frc,err,tma,sse,fna,psm"
+    ],
+    "detect": [
+     {
+      "url": "/api/status?filter=sse,fna,typ",
+      "path": "sse"
+     },
+     {
+      "url": "/api/status?filter=sse,fna,typ",
+      "path": "fna"
+     }
+    ],
+    "serial": {
+     "url": "/api/status?filter=sse,fna,typ",
+     "path": "sse"
+    },
+    "name": {
+     "url": "/api/status?filter=sse,fna,typ",
+     "path": "fna"
+    }
+   },
+   "status": [
+    {
+     "name": "Charge autorisee",
+     "cluster": "0006",
+     "attribut": 0,
+     "json": "alw",
+     "visible": 1,
+     "mqtt_device_class": "switch"
+    },
+    {
+     "name": "Etat (1 libre 2 charge 3 attente 4 fini 5 err)",
+     "cluster": "FF10",
+     "attribut": 0,
+     "json": "car",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "car-electric"
+    },
+    {
+     "name": "Puissance",
+     "cluster": "0B04",
+     "attribut": 1291,
+     "json": "nrg[11]",
+     "mqtt_device_class": "power",
+     "mqtt_icon": "lightning-bolt",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "gauge",
+     "min": 0,
+     "max": 22000,
+     "unit": "W"
+    },
+    {
+     "name": "Tension",
+     "cluster": "0B04",
+     "attribut": 1285,
+     "json": "nrg[0]",
+     "scale": 10,
+     "coefficient": 0.1,
+     "mqtt_device_class": "voltage",
+     "mqtt_icon": "sine-wave",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "V"
+    },
+    {
+     "name": "Courant",
+     "cluster": "0B04",
+     "attribut": 1288,
+     "json": "nrg[4]",
+     "scale": 1000,
+     "coefficient": 0.001,
+     "mqtt_device_class": "current",
+     "mqtt_icon": "current-ac",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "A"
+    },
+    {
+     "name": "Energie",
+     "cluster": "0702",
+     "attribut": 0,
+     "json": "eto",
+     "mqtt_device_class": "energy",
+     "mqtt_icon": "transmission-tower",
+     "mqtt_state_class": "total_increasing",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "text",
+     "unit": "Wh"
+    },
+    {
+     "name": "Energie de la session",
+     "cluster": "FF10",
+     "attribut": 1,
+     "json": "wh",
+     "mqtt_device_class": "energy",
+     "mqtt_state_class": "total",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Wh"
+    },
+    {
+     "name": "Courant de charge",
+     "cluster": "FF10",
+     "attribut": 2,
+     "json": "amp",
+     "mqtt_device_class": "current",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "A",
+     "writable": true,
+     "typewritable": 32,
+     "set": "/api/set?amp={value}"
+    },
+    {
+     "name": "Forcage (0 auto, 1 arret, 2 marche)",
+     "cluster": "FF10",
+     "attribut": 3,
+     "json": "frc",
+     "type": "numeric",
+     "visible": 1,
+     "writable": true,
+     "typewritable": 48,
+     "set": "/api/set?frc={value}"
+    },
+    {
+     "name": "Phases (0 auto, 1 mono, 2 tri)",
+     "cluster": "FF10",
+     "attribut": 5,
+     "json": "psm",
+     "type": "numeric",
+     "visible": 1,
+     "writable": true,
+     "typewritable": 48,
+     "set": "/api/set?psm={value}"
+    },
+    {
+     "name": "Code d'erreur",
+     "cluster": "FF10",
+     "attribut": 4,
+     "json": "err",
+     "type": "numeric",
+     "visible": 1
+    },
+    {
+     "name": "Temperature",
+     "cluster": "0402",
+     "attribut": 0,
+     "json": "tma[0]",
+     "scale": 100,
+     "coefficient": 0.01,
+     "mqtt_device_class": "temperature",
+     "mqtt_state_class": "measurement",
+     "type": "float",
+     "visible": 1,
+     "unit": "°C"
+    }
+   ],
+   "action": [
+    {
+     "name": "ON",
+     "command": 146,
+     "endpoint": 1,
+     "value": 1,
+     "http": "/api/set?frc=0"
+    },
+    {
+     "name": "OFF",
+     "command": 146,
+     "endpoint": 1,
+     "value": 0,
+     "http": "/api/set?frc=1"
+    },
+    {
+     "name": "Forcer la charge",
+     "command": 501,
+     "endpoint": 1,
+     "value": 2,
+     "http": "/api/set?frc=2"
+    },
+    {
+     "name": "Courant de charge",
+     "command": 500,
+     "endpoint": 1,
+     "value": 16,
+     "http": "/api/set?amp={value}"
+    }
+   ]
+  }
+ ],
+ "Freebox": [
+  {
+   "http": {
+    "label": "Freebox (serveur Delta, Pop, Revolution...)",
+    "vendor": "Free",
+    "driver": "freebox",
+    "auth": "none",
+    "poll": [
+     "freebox"
+    ],
+    "detect": [
+     {
+      "url": "/api_version",
+      "path": "api_domain"
+     },
+     {
+      "url": "/api_version",
+      "path": "api_base_url"
+     }
+    ],
+    "serial": {
+     "url": "/api_version",
+     "path": "uid"
+    },
+    "name": {
+     "url": "/api_version",
+     "path": "device_name"
+    }
+   },
+   "status": [
+    {
+     "name": "WiFi",
+     "cluster": "0006",
+     "attribut": 0,
+     "json": "wifi.enabled",
+     "visible": 1,
+     "mqtt_device_class": "switch",
+     "mqtt_icon": "wifi"
+    },
+    {
+     "name": "Internet (1 en ligne, 0 coupe)",
+     "cluster": "FF20",
+     "attribut": 0,
+     "json": "connection.state",
+     "map": {
+      "up": 1,
+      "down": 0,
+      "going_up": 0,
+      "going_down": 0
+     },
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "web"
+    },
+    {
+     "name": "Debit descendant",
+     "cluster": "FF20",
+     "attribut": 1,
+     "json": "connection.rate_down",
+     "scale": 0.008,
+     "type": "numeric",
+     "visible": 1,
+     "unit": "kb/s",
+     "mqtt_state_class": "measurement"
+    },
+    {
+     "name": "Debit montant",
+     "cluster": "FF20",
+     "attribut": 2,
+     "json": "connection.rate_up",
+     "scale": 0.008,
+     "type": "numeric",
+     "visible": 1,
+     "unit": "kb/s",
+     "mqtt_state_class": "measurement"
+    },
+    {
+     "name": "Bande passante descendante",
+     "cluster": "FF20",
+     "attribut": 3,
+     "json": "connection.bandwidth_down",
+     "scale": 1e-06,
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Mb/s"
+    },
+    {
+     "name": "Bande passante montante",
+     "cluster": "FF20",
+     "attribut": 4,
+     "json": "connection.bandwidth_up",
+     "scale": 1e-06,
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Mb/s"
+    },
+    {
+     "name": "Quelqu'un a la maison",
+     "cluster": "0406",
+     "attribut": 0,
+     "json": "home.any",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_device_class": "occupancy"
+    },
+    {
+     "name": "Telephones presents",
+     "cluster": "FF20",
+     "attribut": 5,
+     "json": "home.count",
+     "type": "numeric",
+     "visible": 1
+    },
+    {
+     "name": "En marche depuis",
+     "cluster": "FF20",
+     "attribut": 6,
+     "json": "system.uptime_val",
+     "scale": 0.000277778,
+     "type": "numeric",
+     "visible": 1,
+     "unit": "h"
+    },
+    {
+     "name": "Temperature",
+     "cluster": "0402",
+     "attribut": 0,
+     "json": "system.temp_cpum",
+     "scale": 100,
+     "coefficient": 0.01,
+     "type": "float",
+     "visible": 1,
+     "unit": "°C",
+     "mqtt_device_class": "temperature"
+    }
+   ],
+   "action": [
+    {
+     "name": "WiFi ON",
+     "command": 146,
+     "endpoint": 1,
+     "value": 1,
+     "http": "fbx:wifi_on"
+    },
+    {
+     "name": "WiFi OFF",
+     "command": 146,
+     "endpoint": 1,
+     "value": 0,
+     "http": "fbx:wifi_off"
+    },
+    {
+     "name": "Redemarrer la Freebox",
+     "command": 501,
+     "endpoint": 1,
+     "value": 1,
+     "http": "fbx:reboot"
+    }
+   ]
+  }
+ ],
+ "Freebox-Presence": [
+  {
+   "http": {
+    "label": "Presence (appareil vu par la Freebox)",
+    "vendor": "Free",
+    "driver": "freebox",
+    "auth": "none",
+    "poll": [
+     "host"
+    ]
+   },
+   "status": [
+    {
+     "name": "Presence",
+     "cluster": "0406",
+     "attribut": 0,
+     "json": "present",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_device_class": "presence"
+    },
+    {
+     "name": "Derniere activite (min)",
+     "cluster": "FF20",
+     "attribut": 10,
+     "json": "minutes_since",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "min"
+    }
+   ],
+   "action": []
+  }
  ]
 }

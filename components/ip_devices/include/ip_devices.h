@@ -122,6 +122,43 @@ esp_err_t ip_devices_send_onoff(uint64_t ieee, bool on);
 /** Action nommee du template (sans la casse), ex. "Chauffage" d'un thermostat. */
 esp_err_t ip_devices_send_named_action(uint64_t ieee, const char *name);
 
+/**
+ * Modeles personnels (tpu/ip.json : page "Creer un modele", assistant IA) :
+ *  - ip_devices_model_json : JSON d'un modele (personnel, sinon livre), NULL si inconnu ;
+ *  - ip_devices_save_model : verifie puis enregistre un modele dans tpu/ip.json
+ *    (json : l'objet {"http","status","action"}), recharge les modeles et la
+ *    fiche des appareils qui l'utilisent. summary : bilan lisible (ou erreur) ;
+ *  - ip_devices_fetch : GET d'une adresse du reseau local (exploration de
+ *    l'API d'un appareil), corps de 8 Ko au plus, NULL et err en cas d'echec.
+ *    auth : "none", "basic", "digest", "tasmota" ; NULL : basic si user est donne.
+ * A liberer par free().
+ */
+char *ip_devices_model_json(const char *key);
+
+/**
+ * Appareil ajoute sans detection (pilote : telephone suivi par la Freebox) :
+ * ref = reference du pilote (id de l'hote Freebox), mac = sa MAC (cle).
+ */
+esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref, const char *mac,
+                             const char *alias, int interval_s, uint64_t *ieee_out, char *err, size_t err_len);
+
+/**
+ * Ecriture d'une mesure modifiable ("set" du modele : URL avec {value}) :
+ * raw = valeur brute rangee (celle que la fiche envoie, apres division par le
+ * coefficient) ; la valeur de l'appareil est raw / scale. Mise en file : ESP_OK
+ * si acceptee, l'appareil est relu apres l'envoi.
+ */
+esp_err_t ip_devices_write(uint64_t ieee, uint16_t cluster, uint16_t attr, const char *raw, char *err, size_t err_len);
+
+/** Cle d'appareil d'une MAC (EUI-64), 0 si invalide. */
+uint64_t ip_devices_mac_key(const char *mac);
+
+/** Operation du pilote Freebox (fbx_op_t) confiee a la tache ipdev. */
+esp_err_t ip_devices_fbx_op(int op);
+esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary, size_t len);
+char *ip_devices_fetch(const char *ip, uint16_t port, const char *path, const char *auth,
+                       const char *user, const char *pass, char *err, size_t err_len);
+
 #ifdef __cplusplus
 }
 #endif

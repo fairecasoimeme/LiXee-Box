@@ -198,7 +198,9 @@
       '<div class="container py-3">' +
         '<h4>Appareils IP</h4>' +
         '<p class="text-muted small">Prises, relais et compteurs WiFi/Ethernet pilotés par leur API HTTP locale (Shelly, Tasmota). ' +
-          'Leurs mesures et leurs actions apparaissent dans <a href="#devices">Appareils</a>, les règles et les groupes d\'actions.</p>' +
+          'Leurs mesures et leurs actions apparaissent dans <a href="#devices">Appareils</a>, les règles et les groupes d\'actions. ' +
+          'Appareil non reconnu ? <a href="#ipModel">Créer un modèle</a> à partir de son API. ' +
+          'Freebox : Config &gt; <a href="#freebox">Freebox</a> (connexion, WiFi, présence des téléphones).</p>' +
         '<div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="ipd-enabled">' +
           '<label class="form-check-label" for="ipd-enabled">Module Appareils IP actif</label></div>' +
         '<div id="ipd-msg" class="mb-2"></div>' +

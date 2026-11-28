@@ -1373,6 +1373,19 @@ static bool body_cluster_attr(const cJSON *j, long *cl, long *at)
  */
 static esp_err_t post_write(httpd_req_t *req, cJSON *j)
 {
+    // Appareil IP : URL "set" de la mesure dans son modele (ip_devices_write)
+    uint64_t ip_ieee;
+    if (parse_ieee(json_str(j, "ieee"), &ip_ieee) && ip_devices_is_ip(ip_ieee)) {
+        long cl, at;
+        if (!body_cluster_attr(j, &cl, &at)) return send_bad(req, "cluster / attr invalides");
+        const cJSON *v = cJSON_GetObjectItem(j, "value");
+        char text[32] = "";
+        if (cJSON_IsNumber(v)) snprintf(text, sizeof(text), "%g", v->valuedouble);
+        else if (cJSON_IsString(v)) strlcpy(text, v->valuestring, sizeof(text));
+        char err[96] = "";
+        esp_err_t e = ip_devices_write(ip_ieee, (uint16_t)cl, (uint16_t)at, text, err, sizeof(err));
+        return e == ESP_OK ? send_ok(req) : send_bad(req, err);
+    }
     zigate_device_t *d = body_device(j);
     if (!d) return send_not_found(req, "Appareil inconnu");
     long cl, at, type;
@@ -1423,6 +1436,12 @@ static esp_err_t post_write(httpd_req_t *req, cJSON *j)
 /** Lecture d'attribut (portage de /ZigbeeReadAttribut, /ZigbeeSendRequest). */
 static esp_err_t post_read(httpd_req_t *req, cJSON *j)
 {
+    // Appareil IP : pas de lecture d'un attribut isole, releve complet
+    uint64_t ip_ieee;
+    if (parse_ieee(json_str(j, "ieee"), &ip_ieee) && ip_devices_is_ip(ip_ieee)) {
+        ip_devices_poll_now(ip_ieee);
+        return send_ok(req);
+    }
     zigate_device_t *d = body_device(j);
     if (!d) return send_not_found(req, "Appareil inconnu");
     long cl, at;

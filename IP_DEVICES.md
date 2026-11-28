@@ -256,3 +256,65 @@ Toutes ces routes demandent la session (sauf `/api/ip/wake`) et passent par les 
 - pontée dans Matter (endpoint 17).
 
 **Corrigé pendant ce test :** le relevé par `Status 0` (3 Ko) prenait 2,7 à 4,3 s sur cet ESP8266 au signal faible, au-delà du délai HTTP de 3 s : la prise passait injoignable alors que les commandes passaient. Le modèle relève maintenant `Status 10` (mesures) et `Status 11` (état), 0,15 s chacun.
+
+## 14. Appareils sans MAC, actions à valeur, modèles créés par un assistant (28/11/2026)
+
+**Identité par numéro de série.** Certaines API ne donnent pas d'adresse MAC (chargeur go-e). Le modèle déclare alors `"serial": {"url", "path"}` à la place de `"mac"`. La clé de l'appareil est dérivée du SHA-256 de `<fabricant>:<numéro de série>` : 8 octets, premier octet marqué « administré localement » pour ne jamais tomber sur une adresse IEEE réelle. Elle reste stable si l'IP change. La MAC reste prioritaire quand le modèle en donne une. Un numéro de série numérique dans le JSON est accepté.
+
+**Actions à valeur.** Une action dont l'URL contient `{value}` accepte n'importe quelle valeur pour sa commande : la valeur demandée (règle, MCP, fiche) remplace `{value}` (`/api/set?amp={value}`). La valeur du template sert au bouton de la fiche. Convention : commande 500 pour une action à valeur, 501 et suivantes pour les autres actions propres au modèle.
+
+**Modèle go-e Charger** (`go-e-Charger`, API HTTP v2 à activer dans l'application go-e) :
+- relevé `/api/status?filter=alw,car,nrg,eto,wh,amp,frc,err,tma,sse,fna` (la réponse complète dépasse 8 Ko) ;
+- charge autorisée (0006, `alw`), état du véhicule (`car`), puissance `nrg[11]`, tension `nrg[0]`, courant `nrg[4]`, index `eto` (0702, sous-compteur), énergie de la session `wh`, courant réglé `amp`, forçage `frc`, erreur `err`, température `tma[0]` ;
+- ON = `frc=0` (charge autorisée, mode automatique), OFF = `frc=1` (délestage, règles, Matter), « Forcer la charge » = `frc=2`, « Courant de charge » = `amp={value}` (16 A par le bouton).
+
+Testé contre un faux go-e (serveur Python reproduisant l'API) : détection, numéro de série, relevés, ON/OFF, forçage et courant réglé relus. **Pas encore testé sur un vrai chargeur.**
+
+**Outils MCP** (assistant IA, page Config > Assistants IA) :
+- lecture : `get_ip_models`, `get_ip_model` (modèle livré ou personnel, sert d'exemple) ;
+- droit avancé : `fetch_ip_device_api` (GET d'une adresse du réseau local, 8 Ko au plus), `save_ip_model` (vérifie puis écrit `tpu/ip.json`, recharge les modèles par la tâche `ipdev`), `add_ip_device`.
+
+`save_ip_model` refuse un modèle sans `poll`, sans `detect` ou sans identité (`mac` ou `serial`), une URL de plus de 111 caractères, un chemin JSON de plus de 63, plus de 16 mesures ou 8 actions ; il signale les noms tronqués (49 caractères).
+
+## 15. Page « Créer un modèle » (28/11/2026)
+
+Réseau > Appareils IP > « Créer un modèle » (`#ipModel`, `page_ipmodel.js`), pour un appareil qui a une API HTTP en JSON :
+1. **Interroger** une URL de l'appareil (`POST /api/ip/fetch {ip, port, path, auth, user, pass}` : corps JSON, taille, durée ; 8 Ko au plus) ;
+2. **choisir le rôle** de chaque champ lu : marche/arrêt (avec textes allumé/éteint si la valeur est du texte), puissance, tension, courant, index (Wh ou kWh), température, humidité, autre valeur (unité, décimales), identité (MAC ou numéro de série, une seule), nom, détection. La MAC, le numéro de série et le nom sont proposés d'après le nom du champ ;
+3. **commandes** GET (ON, OFF, TOGGLE, action à valeur `{value}`, autres), avec un bouton Tester qui envoie vraiment la commande ;
+4. **enregistrer** (`POST /api/ip/model {key, model}` → `tpu/ip.json`, mêmes vérifications que pour l'assistant) et, au choix, ajouter l'appareil. `GET /api/ip/model?key=` relit un modèle.
+
+Un modèle sans mesure ni commande est admis (présence seule : l'appareil répond ou non).
+
+**Corrigé :** une réponse d'erreur sans longueur (404 fermant la connexion) rendait l'appareil « injoignable » dès le premier modèle essayé par la détection. Le code HTTP reçu est maintenant gardé, et la détection essaie les autres modèles.
+
+Testé sur la Pro avec une fausse TV Google TV (`/setup/eureka_info` du Chromecast intégré) : interrogation, rôles proposés, JSON généré, enregistrement, détection automatique du modèle personnel, ajout, état relevé.
+
+## 16. Pilote Freebox (28/11/2026)
+
+Page Config > **Freebox** (`#freebox`, `page_freebox.js`). Le pilote (`components/ip_devices/fbx.cpp`) parle à l'API locale Freebox OS ; la Freebox et chaque téléphone suivi sont des **appareils IP ordinaires** (modèles `Freebox` et `Freebox-Presence`, `"driver":"freebox"`), donc fiche, règles, délestage, Matter et MCP sans code de plus. Le relevé appelle `fbx_fetch()` au lieu d'un GET HTTP : il rend un JSON synthétique auquel s'appliquent les chemins du modèle. Les actions `fbx:wifi_on`, `fbx:wifi_off`, `fbx:reboot` passent par `fbx_action()`.
+
+**API Freebox OS** (https://dev.freebox.fr/sdk/os/) :
+- découverte `GET http://<freebox>/api_version` (`api_base_url`, `api_version`, `uid` = numéro de série → clé, `device_name`) ; c'est aussi la détection du modèle `Freebox` ;
+- **HTTPS obligatoire**, chaîne vérifiée contre les deux racines Freebox (`fbx_ca.h`, ECC et RSA, valables jusqu'en 2035), nom du certificat non contrôlé (adresse IP ou `mafreebox.freebox.fr`) ; connexion TLS gardée entre deux requêtes (fermée après 60 s d'inactivité) ; pile de la tâche `ipdev` passée à 9 Ko ;
+- autorisation : `POST login/authorize/` → `app_token` + `track_id`, à valider sur l'écran de la Freebox (3 min), suivi par `GET login/authorize/<id>` toutes les 2 s ;
+- session : `GET login/` (challenge), `POST login/session/` avec `password = hex(HMAC-SHA1(app_token, challenge))`, en-tête `X-Fbx-App-Auth` ; `auth_required` : session rouverte une fois ; `invalid_token` : accès révoqué, nouvelle autorisation demandée ;
+- `connection/`, `wifi/config/` (GET, PUT `{"enabled"}`), `system/`, `system/reboot/`, `lan/browser/pub/` (liste) et `lan/browser/pub/<id>/` (un appareil).
+
+WiFi et redémarrage demandent le droit **Modification des réglages**, accordé par l'utilisateur dans Freebox OS (Paramètres > Gestion des accès > Applications) ; la page le signale. Le WiFi invité n'est pas dans l'API documentée : pas pris en charge.
+
+**Présence** : un appareil suivi est présent s'il est `active` ou `reachable`, ou si sa dernière activité date de moins de *awayMin* (15 min par défaut, réglable) : un téléphone en veille se tait. Clé = EUI-64 de sa MAC. L'appareil Freebox donne aussi « Quelqu'un à la maison » (0406) et le nombre de téléphones présents.
+
+**Configuration** : `/littlefs/config/freebox.json` (`host`, jeton d'application sous la clé `key`, masquée par l'API fichiers, `awayMin`, état de l'autorisation), `enabled`).
+
+**Module optionnel** : la Freebox s'active dans Config > **Modules** (§18) et nécessite Appareils IP. Inactive (défaut, sauf si un jeton existait déjà) : aucun appel à la Freebox, modèles Freebox ignorés par la détection, routes `POST /api/ip/fbx/*` refusées, menu masqué ; les appareils Freebox restent dans la liste mais ne sont plus relevés.
+
+**Routes** (`web_ipdev.cpp`) : `GET /api/ip/fbx/status`, `GET /api/ip/fbx/hosts` ; `POST /api/ip/fbx/setup {host}`, `authorize`, `hosts` (actualisation), `track {ref, mac, name, on}`, `config {awayMin}`, `forget`. Les opérations réseau sont confiées à la tâche `ipdev` (`ip_devices_fbx_op`).
+
+**Testé** sur la Pro contre une fausse Freebox (serveur Python HTTP 80 + HTTPS 443, certificat signé par une autorité de test ajoutée à une version de test du firmware seulement) : découverte, détection, autorisation (attente puis accord), session avec HMAC vérifié, relevés (débits, bande passante, durée, température, WiFi), liste des appareils, suivi de deux téléphones (présent / absent), WiFi OFF puis ON depuis la fiche et par MCP, redémarrage puis réouverture de session, accès révoqué détecté, nouvelle autorisation depuis la page. **Pas encore testé sur une vraie Freebox** (certificat réel, version d'API réelle, écran de validation).
+
+## 17. Valeurs réglables (28/11/2026)
+
+Une mesure d'un modèle devient modifiable avec `"writable": true` et `"set"` : URL avec `{value}`, la valeur de l'appareil (valeur brute rangée / `scale`). La fiche affiche alors le champ et le bouton « Écrire » : `POST /api/zigbee/write` reconnaît un appareil IP et passe par `ip_devices_write()` (mise en file, envoi par la tâche `ipdev`, puis relevé). « Lire » relève l'appareil (`/api/zigbee/read`). L'outil MCP `save_ip_model` connaît ces champs ; `save_ip_model` vérifie la longueur de `set`.
+
+Modèle go-e : **courant de charge** (`amp`), **forçage** (`frc` 0 auto, 1 arrêt, 2 marche) et **phases** (`psm` 0 auto, 1 monophasé, 2 triphasé, ajouté au relevé) sont réglables. Testé contre le faux go-e : écritures par la route et par le bouton de la fiche, valeurs relues ; refus d'une mesure non réglable et d'une valeur non numérique.

@@ -29,9 +29,20 @@ void ip_devices_register_removed_cb(ipdev_removed_cb_t) {}
 bool ip_devices_has_cluster(uint64_t, uint16_t) { return false; }
 esp_err_t ip_devices_send_onoff(uint64_t, bool) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ip_devices_send_named_action(uint64_t, const char *) { return ESP_ERR_NOT_SUPPORTED; }
+char *ip_devices_model_json(const char *) { return NULL; }
+esp_err_t ip_devices_add_ref(const char *, const char *, const char *, const char *, const char *, int, uint64_t *,
+                             char *err, size_t err_len) { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
+uint64_t ip_devices_mac_key(const char *) { return 0; }
+esp_err_t ip_devices_fbx_op(int) { return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t ip_devices_write(uint64_t, uint16_t, uint16_t, const char *, char *err, size_t err_len)
+{ if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t ip_devices_save_model(const char *, const char *, char *, size_t) { return ESP_ERR_NOT_SUPPORTED; }
+char *ip_devices_fetch(const char *, uint16_t, const char *, const char *, const char *, const char *, char *err, size_t err_len)
+{ if (err && err_len) strlcpy(err, "module IP absent", err_len); return NULL; }
 #else
 
 #include "device_data.h"
+#include "fbx.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -42,6 +53,7 @@ esp_err_t ip_devices_send_named_action(uint64_t, const char *) { return ESP_ERR_
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "cJSON.h"
+#include "mbedtls/sha256.h"
 #include "lwip/inet.h"
 #include <math.h>
 #include <stdio.h>
@@ -49,6 +61,8 @@ esp_err_t ip_devices_send_named_action(uint64_t, const char *) { return ESP_ERR_
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <stdarg.h>
+#include <sys/stat.h>
 
 static const char *TAG = "IPDEV";
 
@@ -60,7 +74,7 @@ static const char *TAG = "IPDEV";
 #define RESEND_S       300          // valeur inchangee republiee au moins toutes les 5 min
 #define BACKOFF_MAX_S  300
 
-#define M_MAX     16
+#define M_MAX     24
 #define ST_MAX    16
 #define ACT_MAX   8
 #define POLL_MAX  6
@@ -86,6 +100,7 @@ typedef struct {
     int      nmap;
     char     mtxt[MAP_MAX][12];
     int32_t  mval[MAP_MAX];
+    char     set[URL_LEN];      // mesure modifiable : URL avec {value} (valeur de l'appareil)
 } mstatus_t;
 
 typedef struct {
@@ -105,6 +120,8 @@ typedef struct {
     int       ndet;
     urlpath_t det[DET_MAX];
     urlpath_t mac, name;
+    urlpath_t serial;           // sans MAC dans l'API : numero de serie (cle derivee)
+    bool      fbx;              // "driver":"freebox" : releves et commandes par le pilote Freebox (fbx.cpp)
     int       nst;
     mstatus_t st[ST_MAX];
     int       nact;
@@ -128,6 +145,7 @@ typedef struct {
     char     pass[64];
     uint16_t interval;
     char     key[33];               // cle de reveil (lot 3)
+    char     ref[40];               // reference du pilote (Freebox : id de l'hote suivi)
     uint16_t matter_ep;
     // Etat (non enregistre)
     bool     online;
@@ -149,8 +167,10 @@ static QueueHandle_t     s_q;
 static ipdev_report_cb_t s_cb;
 static ipdev_removed_cb_t s_removed_cb;
 
-typedef enum { JOB_POLL = 1, JOB_ACTION } job_kind_t;
+typedef enum { JOB_POLL = 1, JOB_ACTION, JOB_RELOAD, JOB_FBX, JOB_WRITE } job_kind_t;
 typedef struct { job_kind_t kind; uint64_t ieee; int command; uint8_t endpoint; int32_t value; } job_t;
+
+static void reload_models_now(void);
 
 static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGiveRecursive(s_mx); }
@@ -227,6 +247,9 @@ static void add_models(const char *path)
         jstr(h, "label", md->label, sizeof(md->label));
         if (!md->label[0]) strlcpy(md->label, md->key, sizeof(md->label));
         jstr(h, "vendor", md->vendor, sizeof(md->vendor));
+        char drv[16] = "";
+        jstr(h, "driver", drv, sizeof(drv));
+        md->fbx = !strcmp(drv, "freebox");
         char a[12] = "";
         jstr(h, "auth", a, sizeof(a));
         md->auth = !strcmp(a, "basic") ? AUTH_BASIC : !strcmp(a, "digest") ? AUTH_DIGEST
@@ -240,6 +263,7 @@ static void add_models(const char *path)
         }
         parse_urlpath(cJSON_GetObjectItem(h, "mac"), &md->mac);
         parse_urlpath(cJSON_GetObjectItem(h, "name"), &md->name);
+        parse_urlpath(cJSON_GetObjectItem(h, "serial"), &md->serial);
         cJSON_ArrayForEach(p, cJSON_GetObjectItem(m, "status")) {
             const cJSON *path = cJSON_GetObjectItem(p, "json");
             const cJSON *cl = cJSON_GetObjectItem(p, "cluster");
@@ -253,6 +277,7 @@ static void add_models(const char *path)
             // reponse a lire quand plusieurs URL donnent les memes noms (voies EM1)
             s->src = (int8_t)jnum(p, "src", -1);
             s->is_bool = s->cluster == 0x0006 && s->attr == 0x0000;
+            jstr(p, "set", s->set, sizeof(s->set));
             const cJSON *mp, *e;
             if (cJSON_IsObject(mp = cJSON_GetObjectItem(p, "map"))) {
                 cJSON_ArrayForEach(e, mp) {
@@ -412,7 +437,9 @@ static esp_err_t http_get(const char *ip, uint16_t port, const char *path, auth_
     esp_err_t err = esp_http_client_perform(c);
     int st = esp_http_client_get_status_code(c);
     esp_http_client_cleanup(c);
-    if (status) *status = err == ESP_OK ? st : 0;
+    // Code recu meme si la lecture echoue ensuite (404 sans longueur, connexion
+    // fermee) : l'appareil repond, la detection peut essayer les autres modeles
+    if (status) *status = (err == ESP_OK || (st >= 100 && st != 200)) ? st : 0;
     if (err != ESP_OK) return err;
     if (st != 200) return ESP_FAIL;
     if (b.overflow) return ESP_ERR_INVALID_SIZE;
@@ -453,6 +480,33 @@ static uint64_t mac_to_eui64(const char *mac)
     if (n != 12) return 0;
     return ((uint64_t)b[0] << 56) | ((uint64_t)b[1] << 48) | ((uint64_t)b[2] << 40) |
            (0xFFULL << 32) | (0xFEULL << 24) | ((uint64_t)b[3] << 16) | ((uint64_t)b[4] << 8) | b[5];
+}
+
+/**
+ * Cle d'un appareil dont l'API ne donne pas de MAC (chargeur go-e...) :
+ * SHA-256 de "<fabricant>:<numero de serie>", 8 octets, premier octet marque
+ * "administre localement" (bit 1) et individuel (bit 0 a 0), comme une MAC
+ * locale : jamais une adresse IEEE attribuee a un fabricant. Stable tant que
+ * le numero de serie ne change pas, meme si l'IP change.
+ */
+static uint64_t serial_to_eui64(const model_t *m, const char *serial)
+{
+    if (!serial || !serial[0]) return 0;
+    char src[96];
+    snprintf(src, sizeof(src), "%s:%s", m->vendor[0] ? m->vendor : m->key, serial);
+    uint8_t h[32];
+    mbedtls_sha256((const unsigned char *)src, strlen(src), h, 0);
+    h[0] = (uint8_t)((h[0] & 0xFC) | 0x02);
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v = (v << 8) | h[i];
+    return v;
+}
+
+/** Cle de l'appareil : MAC si le modele en donne une, sinon numero de serie. */
+static uint64_t device_key(const model_t *m, const char *mac, const char *serial)
+{
+    uint64_t k = mac_to_eui64(mac);
+    return k ? k : serial_to_eui64(m, serial);
 }
 
 static void set_basic_string(uint64_t ieee, uint16_t attr, const char *s)
@@ -508,6 +562,7 @@ static void save_list(void)
         cJSON_AddStringToObject(o, "pass", d->pass);      // masque par l'API fichiers ("pass*")
         cJSON_AddNumberToObject(o, "interval", d->interval);
         cJSON_AddStringToObject(o, "key", d->key);        // masque aussi ("key")
+        if (d->ref[0]) cJSON_AddStringToObject(o, "ref", d->ref);
         cJSON_AddNumberToObject(o, "ep", d->matter_ep);
         cJSON_AddItemToArray(arr, o);
     }
@@ -551,6 +606,7 @@ static void load_list(void)
         jstr(o, "pass", d->pass, sizeof(d->pass));
         d->interval = (uint16_t)jnum(o, "interval", 15);
         jstr(o, "key", d->key, sizeof(d->key));
+        jstr(o, "ref", d->ref, sizeof(d->ref));
         d->matter_ep = (uint16_t)jnum(o, "ep", 0);
         d->next_us = now_us() + (int64_t)(2 + k) * 1000000;   // premiers releves echelonnes
     }
@@ -584,7 +640,7 @@ static void emit(uint64_t ieee, const mstatus_t *s, int32_t v)
 }
 
 /** Copie des parametres d'un appareil (la requete HTTP se fait sans verrou). */
-typedef struct { uint64_t ieee; char ip[40]; uint16_t port; char model[32]; char user[32]; char pass[64]; } dev_ref_t;
+typedef struct { uint64_t ieee; char ip[40]; uint16_t port; char model[32]; char user[32]; char pass[64]; char ref[40]; } dev_ref_t;
 
 static bool take_ref(uint64_t ieee, dev_ref_t *r)
 {
@@ -597,6 +653,7 @@ static bool take_ref(uint64_t ieee, dev_ref_t *r)
         strlcpy(r->model, d->model, sizeof(r->model));
         strlcpy(r->user, d->user, sizeof(r->user));
         strlcpy(r->pass, d->pass, sizeof(r->pass));
+        strlcpy(r->ref, d->ref, sizeof(r->ref));
     }
     unlock();
     return d != NULL;
@@ -617,8 +674,15 @@ static void poll_device(uint64_t ieee)
     if (ok && !buf) { ok = false; strlcpy(err_txt, "m\u00e9moire", sizeof(err_txt)); }
     for (int p = 0; ok && p < m->npoll; p++) {
         int status = 0;
-        esp_err_t e = http_get(r.ip, r.port, m->poll[p], m->auth, r.user, r.pass, buf, RESP_MAX, &status);
-        if (e != ESP_OK) { ok = false; http_error_text(e, status, err_txt, sizeof(err_txt)); break; }
+        esp_err_t e;
+        if (m->fbx) {
+            // Pilote Freebox : "freebox" ou "host" (ref = hote suivi), JSON synthetique
+            e = fbx_fetch(r.ip, m->poll[p], r.ref, buf, RESP_MAX, err_txt, sizeof(err_txt));
+            if (e != ESP_OK) { ok = false; break; }
+        } else {
+            e = http_get(r.ip, r.port, m->poll[p], m->auth, r.user, r.pass, buf, RESP_MAX, &status);
+            if (e != ESP_OK) { ok = false; http_error_text(e, status, err_txt, sizeof(err_txt)); break; }
+        }
         cJSON *root = cJSON_Parse(buf);
         if (!root) { ok = false; strlcpy(err_txt, "r\u00e9ponse non JSON", sizeof(err_txt)); break; }
         for (int s = 0; s < m->nst; s++) {
@@ -676,7 +740,9 @@ static void run_action(const job_t *j)
     const maction_t *a = NULL;
     for (int i = 0; m && i < m->nact; i++) {
         const maction_t *x = &m->act[i];
-        if (x->command != j->command || x->value != j->value) continue;
+        // Action a valeur ("{value}" dans l'URL) : toute valeur de cette commande
+        bool any = strstr(x->url, "{value}") != NULL;
+        if (x->command != j->command || (!any && x->value != j->value)) continue;
         if (j->endpoint && x->endpoint && x->endpoint != j->endpoint) continue;
         a = x;
         break;
@@ -686,17 +752,57 @@ static void run_action(const job_t *j)
                  j->command, (long)j->value);
         return;
     }
+    // "{value}" remplace par la valeur demandee (courant de charge, consigne...)
+    char url[URL_LEN + 16];
+    const char *ph = strstr(a->url, "{value}");
+    if (ph) {
+        snprintf(url, sizeof(url), "%.*s%ld%s", (int)(ph - a->url), a->url, (long)j->value, ph + 7);
+    } else {
+        strlcpy(url, a->url, sizeof(url));
+    }
     int status = 0;
-    esp_err_t e = http_get(r.ip, r.port, a->url, m->auth, r.user, r.pass, NULL, 0, &status);
-    ESP_LOGI(TAG, "%016llX : %s -> %s", (unsigned long long)j->ieee, a->url,
+    esp_err_t e;
+    if (!strncmp(url, "fbx:", 4)) {
+        char ferr[112] = "";
+        e = fbx_action(r.ip, url + 4, ferr, sizeof(ferr));
+        status = e == ESP_OK ? 200 : 400;
+    } else {
+        e = http_get(r.ip, r.port, url, m->auth, r.user, r.pass, NULL, 0, &status);
+    }
+    ESP_LOGI(TAG, "%016llX : %s -> %s", (unsigned long long)j->ieee, url,
              e == ESP_OK ? "ok" : (status ? "refus" : "injoignable"));
     // Etat relu aussitot
+    poll_device(j->ieee);
+}
+
+/** Ecriture d'une mesure (job : command = index de la mesure, value = valeur brute). */
+static void run_write(const job_t *j)
+{
+    dev_ref_t r;
+    if (!take_ref(j->ieee, &r)) return;
+    const model_t *m = find_model(r.model);
+    if (!m || j->command < 0 || j->command >= m->nst || !m->st[j->command].set[0]) return;
+    const mstatus_t *s = &m->st[j->command];
+    // Valeur de l'appareil : brute / scale (entier si possible)
+    double v = s->scale != 0 ? (double)j->value / s->scale : (double)j->value;
+    char num[24];
+    if (fabs(v - lround(v)) < 1e-9) snprintf(num, sizeof(num), "%ld", lround(v));
+    else snprintf(num, sizeof(num), "%g", v);
+    char url[URL_LEN + 24];
+    const char *ph = strstr(s->set, "{value}");
+    if (ph) snprintf(url, sizeof(url), "%.*s%s%s", (int)(ph - s->set), s->set, num, ph + 7);
+    else strlcpy(url, s->set, sizeof(url));
+    int status = 0;
+    esp_err_t e = http_get(r.ip, r.port, url, m->auth, r.user, r.pass, NULL, 0, &status);
+    ESP_LOGI(TAG, "%016llX : %s -> %s", (unsigned long long)j->ieee, url,
+             e == ESP_OK ? "ok" : (status ? "refus" : "injoignable"));
     poll_device(j->ieee);
 }
 
 static void ipdev_task(void *arg)
 {
     for (;;) {
+        fbx_tick();
         // Prochain releve du
         int64_t t = now_us(), next = t + 1000000;
         uint64_t due = 0;
@@ -713,12 +819,33 @@ static void ipdev_task(void *arg)
         TickType_t wait = due ? 0 : pdMS_TO_TICKS((next - t) / 1000 > 0 ? (next - t) / 1000 : 10);
         if (wait > pdMS_TO_TICKS(1000)) wait = pdMS_TO_TICKS(1000);
         if (xQueueReceive(s_q, &j, wait) == pdTRUE) {
+            if (j.kind == JOB_RELOAD) { reload_models_now(); continue; }
+            if (j.kind == JOB_FBX) { fbx_run_op(j.command); continue; }
             if (!s_enabled) continue;
             if (j.kind == JOB_ACTION) run_action(&j);
+            else if (j.kind == JOB_WRITE) run_write(&j);
             else poll_device(j.ieee);
             continue;
         }
         if (due) poll_device(due);
+    }
+}
+
+/**
+ * Modeles relus et fiches des appareils rechargees : par la tache ipdev
+ * (seule a utiliser les modeles pendant un releve), ou directement si elle
+ * ne tourne pas.
+ */
+static void reload_models_now(void)
+{
+    load_models();
+    ipdev_entry_t copy[1];
+    for (int i = 0; i < IPDEV_MAX; i++) {
+        lock();
+        bool used = s_dev[i].used;
+        if (used) copy[0] = s_dev[i];
+        unlock();
+        if (used) ensure_device_data(&copy[0], NULL);
     }
 }
 
@@ -728,7 +855,8 @@ static void start_task(void)
     if (!s_q) s_q = xQueueCreate(16, sizeof(job_t));
     // Pile interne : la tache ecrit la flash (fiche, liste), fait du reseau et
     // cree l'endpoint Matter d'un appareil ajoute (7 Ko, comme la tache LoRa)
-    if (xTaskCreate(ipdev_task, "ipdev", 7168, NULL, 3, &s_task) != pdPASS) {
+    // 9 Ko : connexion TLS du pilote Freebox (poignee de main mbedTLS)
+    if (xTaskCreate(ipdev_task, "ipdev", 9216, NULL, 3, &s_task) != pdPASS) {
         s_task = NULL;
         ESP_LOGE(TAG, "Tache ipdev impossible");
     }
@@ -746,6 +874,7 @@ esp_err_t ip_devices_init(void)
         if (!s_dev) s_dev = (ipdev_entry_t *)calloc(IPDEV_MAX, sizeof(ipdev_entry_t));
         if (!s_dev) return ESP_ERR_NO_MEM;
     }
+    fbx_init();
     load_models();
     load_list();
     for (int i = 0; i < IPDEV_MAX; i++) if (s_dev[i].used) ensure_device_data(&s_dev[i], NULL);
@@ -953,6 +1082,7 @@ static void probe_text(probe_t *p, const urlpath_t *up, auth_t auth, char *out, 
     if (!up->url[0]) return;
     const cJSON *v = jpath(probe_get(p, up->url, auth), up->path);
     if (cJSON_IsString(v) && v->valuestring) strlcpy(out, v->valuestring, len);
+    else if (cJSON_IsNumber(v)) snprintf(out, len, "%.0f", v->valuedouble);
 }
 
 static void probe_free(probe_t *p)
@@ -964,8 +1094,9 @@ static void probe_free(probe_t *p)
 /** Detection : modele, MAC, nom. false si l'appareil n'est pas reconnu. */
 static bool probe(const char *ip, uint16_t port, const char *user, const char *pass,
                   const model_t **m_out, char *mac, size_t mac_len, char *name, size_t name_len,
-                  char *err, size_t err_len)
+                  char *serial, size_t serial_len, char *err, size_t err_len)
 {
+    serial[0] = '\0';
     probe_t p = {};
     p.ip = ip; p.port = port; p.user = user; p.pass = pass;
     p.buf = resp_buf();
@@ -974,6 +1105,7 @@ static bool probe(const char *ip, uint16_t port, const char *user, const char *p
     if (m) {
         probe_text(&p, &m->mac, m->auth, mac, mac_len);
         probe_text(&p, &m->name, m->auth, name, name_len);
+        probe_text(&p, &m->serial, m->auth, serial, serial_len);
     } else if (p.unreachable) {
         strlcpy(err, "Appareil injoignable \u00e0 cette adresse", err_len);
     } else if (p.auth_needed) {
@@ -990,7 +1122,8 @@ static bool probe(const char *ip, uint16_t port, const char *user, const char *p
 static bool local_address(const char *ip)
 {
     struct in_addr a;
-    if (!inet_aton(ip, &a)) return strchr(ip, '.') == NULL || strstr(ip, ".local") != NULL;
+    if (!inet_aton(ip, &a)) return strchr(ip, '.') == NULL || strstr(ip, ".local") != NULL ||
+                                   !strcasecmp(ip, "mafreebox.freebox.fr");
     uint32_t h = ntohl(a.s_addr);
     return (h >> 24) == 10 || (h >> 20) == 0xAC1 || (h >> 16) == 0xC0A8 || (h >> 16) == 0xA9FE;
 }
@@ -998,16 +1131,18 @@ static bool local_address(const char *ip)
 char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, const char *pass)
 {
     cJSON *root = cJSON_CreateObject();
-    char err[96] = "", mac[24] = "", name[48] = "";
+    char err[96] = "", mac[24] = "", name[48] = "", serial[40] = "";
     const model_t *m = NULL;
     if (!ip || !ip[0] || !local_address(ip)) {
         strlcpy(err, "Adresse du r\u00e9seau local attendue", sizeof(err));
-    } else if (probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), err, sizeof(err))) {
+    } else if (probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), serial, sizeof(serial),
+                     err, sizeof(err))) {
         cJSON_AddStringToObject(root, "model", m->key);
         cJSON_AddStringToObject(root, "label", m->label);
         cJSON_AddStringToObject(root, "mac", mac);
+        if (serial[0]) cJSON_AddStringToObject(root, "serial", serial);
         cJSON_AddStringToObject(root, "name", name);
-        uint64_t ieee = mac_to_eui64(mac);
+        uint64_t ieee = device_key(m, mac, serial);
         if (ieee) {
             char id[20];
             snprintf(id, sizeof(id), "%016llX", (unsigned long long)ieee);
@@ -1032,19 +1167,21 @@ esp_err_t ip_devices_add(const char *ip, uint16_t port, const char *model, const
         return ESP_ERR_INVALID_ARG;
     }
     if (interval_s < 5 || interval_s > 600) interval_s = 15;
-    // Detection : modele et MAC (la MAC fait la cle de l'appareil)
+    // Detection : modele et MAC (la MAC fait la cle de l'appareil ; a defaut,
+    // le numero de serie, voir serial_to_eui64)
     const model_t *m = NULL;
-    char mac[24] = "", name[48] = "";
-    if (!probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), err, err_len)) {
+    char mac[24] = "", name[48] = "", serial[40] = "";
+    if (!probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), serial, sizeof(serial),
+               err, err_len)) {
         return ESP_FAIL;
     }
+    uint64_t ieee = device_key(m, mac, serial);       // modele detecte : meme cle que l'apercu
     if (model && model[0]) {
         const model_t *forced = find_model(model);
         if (!forced) { strlcpy(err, "Mod\u00e8le inconnu", err_len); return ESP_ERR_INVALID_ARG; }
         m = forced;
     }
-    uint64_t ieee = mac_to_eui64(mac);
-    if (!ieee) { strlcpy(err, "Adresse MAC de l'appareil introuvable", err_len); return ESP_FAIL; }
+    if (!ieee) { strlcpy(err, "Ni adresse MAC ni num\u00e9ro de s\u00e9rie dans l'API de l'appareil", err_len); return ESP_FAIL; }
 
     lock();
     if (find_dev(ieee)) { unlock(); strlcpy(err, "Appareil d\u00e9j\u00e0 ajout\u00e9", err_len); return ESP_ERR_INVALID_STATE; }
@@ -1160,6 +1297,233 @@ esp_err_t ip_devices_send_named_action(uint64_t ieee, const char *name)
         if (strcasecmp(a->name, name) == 0) return ip_devices_send_action(ieee, a->command, a->endpoint, a->value);
     }
     return ESP_ERR_NOT_FOUND;
+}
+
+// ----------------------------------------------------------------------------
+// Modeles personnels (assistant IA, MCP)
+// ----------------------------------------------------------------------------
+
+static cJSON *read_json_file(const char *path)
+{
+    char *txt = read_file(path, 64 * 1024);
+    if (!txt) return NULL;
+    cJSON *j = cJSON_Parse(txt);
+    free(txt);
+    return j;
+}
+
+char *ip_devices_model_json(const char *key)
+{
+    if (!key || !key[0]) return NULL;
+    const char *files[] = { TPL_USER, TPL_BASE };
+    for (int f = 0; f < 2; f++) {
+        cJSON *root = read_json_file(files[f]);
+        const cJSON *m = cJSON_GetObjectItem(root, key);
+        if (m) {
+            cJSON *out = cJSON_CreateObject();
+            cJSON_AddStringToObject(out, "key", key);
+            cJSON_AddStringToObject(out, "source", f == 0 ? "personnel (tpu/ip.json)" : "livre (tp/ip.json)");
+            cJSON_AddItemToObject(out, "model", cJSON_Duplicate(cJSON_IsArray(m) ? cJSON_GetArrayItem(m, 0) : m, true));
+            cJSON_Delete(root);
+            char *s = cJSON_PrintUnformatted(out);
+            cJSON_Delete(out);
+            return s;
+        }
+        cJSON_Delete(root);
+    }
+    return NULL;
+}
+
+/** Ajoute une ligne au bilan. */
+static void sum_add(char *s, size_t len, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void sum_add(char *s, size_t len, const char *fmt, ...)
+{
+    size_t l = strlen(s);
+    if (l + 2 >= len) return;
+    if (l) { s[l++] = ' '; s[l] = '\0'; }
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s + l, len - l, fmt, ap);
+    va_end(ap);
+}
+
+esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary, size_t len)
+{
+    summary[0] = '\0';
+    if (!key || !key[0] || strlen(key) >= sizeof(((model_t *)0)->key)) {
+        strlcpy(summary, "Cl\u00e9 du mod\u00e8le : 1 \u00e0 31 caract\u00e8res", len);
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const char *p = key; *p; p++) {
+        if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_' && *p != '.') {
+            strlcpy(summary, "Cl\u00e9 du mod\u00e8le : lettres, chiffres, - _ . seulement", len);
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    cJSON *m = cJSON_Parse(json);
+    if (cJSON_IsArray(m) && cJSON_GetArraySize(m) == 1) {      // forme du fichier : [ {...} ]
+        cJSON *o = cJSON_DetachItemFromArray(m, 0);
+        cJSON_Delete(m);
+        m = o;
+    }
+    const cJSON *h = cJSON_GetObjectItem(m, "http");
+    const char *bad = NULL;
+    if (!cJSON_IsObject(m) || !cJSON_IsObject(h)) bad = "Objet {\"http\", \"status\", \"action\"} attendu";
+    else if (cJSON_GetArraySize(cJSON_GetObjectItem(h, "poll")) < 1) bad = "http.poll : au moins une URL de relev\u00e9";
+    else if (cJSON_GetArraySize(cJSON_GetObjectItem(h, "detect")) < 1) bad = "http.detect : au moins une condition de d\u00e9tection";
+    else if (!cJSON_IsObject(cJSON_GetObjectItem(h, "mac")) && !cJSON_IsObject(cJSON_GetObjectItem(h, "serial")))
+        bad = "http.mac ou http.serial requis (identit\u00e9 de l'appareil)";
+    if (bad) { strlcpy(summary, bad, len); cJSON_Delete(m); return ESP_ERR_INVALID_ARG; }
+
+    // Limites du format (sinon la valeur serait tronquee ou ignoree en silence)
+    char warn[256] = "";
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(h, "poll")) {
+        if (!cJSON_IsString(e) || strlen(e->valuestring) >= URL_LEN) { bad = "URL de relev\u00e9 trop longue (111 caract\u00e8res au plus)"; break; }
+    }
+    int nst = 0, nact = 0;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(m, "status")) {
+        const cJSON *js = cJSON_GetObjectItem(e, "json"), *cl = cJSON_GetObjectItem(e, "cluster"), *nm = cJSON_GetObjectItem(e, "name");
+        if (!cJSON_IsString(js) || !cJSON_IsString(cl) || !cJSON_IsString(nm)) { bad = "status : name, cluster (hexa, ex. \"0B04\") et json requis"; break; }
+        if (strlen(js->valuestring) >= PATH_LEN) { bad = "status.json : chemin trop long (63 au plus)"; break; }
+        const cJSON *st = cJSON_GetObjectItem(e, "set");
+        if (st && (!cJSON_IsString(st) || strlen(st->valuestring) >= URL_LEN)) { bad = "status.set : URL trop longue (111 au plus)"; break; }
+        if (strlen(nm->valuestring) >= DEVDATA_NAME_LEN) sum_add(warn, sizeof(warn), "Nom tronqu\u00e9 : %.20s...", nm->valuestring);
+        nst++;
+    }
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(m, "action")) {
+        const cJSON *u = cJSON_GetObjectItem(e, "http");
+        if (!cJSON_IsString(u) || !cJSON_IsNumber(cJSON_GetObjectItem(e, "command"))) { bad = "action : name, command, value et http requis"; break; }
+        if (strlen(u->valuestring) >= URL_LEN) { bad = "action.http : URL trop longue (111 au plus)"; break; }
+        nact++;
+    }
+    if (!bad && nst > ST_MAX) bad = "16 mesures au plus";
+    if (!bad && nact > ACT_MAX) bad = "8 actions au plus";
+    if (bad) { strlcpy(summary, bad, len); cJSON_Delete(m); return ESP_ERR_INVALID_ARG; }
+
+    // Enregistrement dans tpu/ip.json (les autres modeles personnels sont gardes)
+    cJSON *root = read_json_file(TPL_USER);
+    if (!cJSON_IsObject(root)) { cJSON_Delete(root); root = cJSON_CreateObject(); }
+    cJSON *arr = cJSON_CreateArray();
+    cJSON_AddItemToArray(arr, m);
+    if (cJSON_GetObjectItem(root, key)) cJSON_ReplaceItemInObject(root, key, arr);
+    else cJSON_AddItemToObject(root, key, arr);
+    char *txt = cJSON_Print(root);
+    cJSON_Delete(root);
+    if (!txt) { strlcpy(summary, "M\u00e9moire insuffisante", len); return ESP_ERR_NO_MEM; }
+    mkdir("/littlefs/tpu", 0775);
+    bool ok = false;
+    FILE *f = fopen(TPL_USER ".tmp", "w");
+    if (f) {
+        size_t n = strlen(txt);
+        ok = fwrite(txt, 1, n, f) == n;
+        ok = (fclose(f) == 0) && ok;
+        if (ok) { remove(TPL_USER); ok = rename(TPL_USER ".tmp", TPL_USER) == 0; }
+    }
+    cJSON_free(txt);
+    if (!ok) { strlcpy(summary, "\u00c9criture de tpu/ip.json impossible", len); return ESP_FAIL; }
+
+    // Rechargement par la tache (qui lit les modeles pendant les releves)
+    job_t j = { JOB_RELOAD, 0, 0, 0, 0 };
+    if (!s_task || !s_q || xQueueSend(s_q, &j, pdMS_TO_TICKS(500)) != pdTRUE) reload_models_now();
+    ESP_LOGI(TAG, "Modele personnel %s enregistre (%d mesures, %d actions)", key, nst, nact);
+    snprintf(summary, len, "Mod\u00e8le %s enregistr\u00e9 : %d mesure(s), %d action(s).%s%s", key, nst, nact,
+             warn[0] ? " " : "", warn);
+    return ESP_OK;
+}
+
+char *ip_devices_fetch(const char *ip, uint16_t port, const char *path, const char *auth,
+                       const char *user, const char *pass, char *err, size_t err_len)
+{
+    err[0] = '\0';
+    if (!ip || !ip[0] || !local_address(ip)) { strlcpy(err, "Adresse du r\u00e9seau local attendue", err_len); return NULL; }
+    if (!path || path[0] != '/' || strlen(path) >= 200) { strlcpy(err, "Chemin attendu, commen\u00e7ant par /", err_len); return NULL; }
+    char *buf = resp_buf();
+    if (!buf) { strlcpy(err, "M\u00e9moire insuffisante", err_len); return NULL; }
+    int status = 0;
+    auth_t a = user && user[0] ? AUTH_BASIC : AUTH_NONE;
+    if (auth && auth[0]) {
+        a = !strcmp(auth, "basic") ? AUTH_BASIC : !strcmp(auth, "digest") ? AUTH_DIGEST
+          : !strcmp(auth, "tasmota") ? AUTH_TASMOTA : AUTH_NONE;
+    }
+    esp_err_t e = http_get(ip, port, path, a, user, pass, buf, RESP_MAX, &status);
+    if (e != ESP_OK) {
+        http_error_text(e, status, err, err_len);
+        free(buf);
+        return NULL;
+    }
+    return buf;
+}
+
+// ----------------------------------------------------------------------------
+// Pilote Freebox : appareils ajoutes par la page Freebox
+// ----------------------------------------------------------------------------
+
+uint64_t ip_devices_mac_key(const char *mac) { return mac ? mac_to_eui64(mac) : 0; }
+
+esp_err_t ip_devices_write(uint64_t ieee, uint16_t cluster, uint16_t attr, const char *raw, char *err, size_t err_len)
+{
+    if (!s_dev) { strlcpy(err, "module non initialis\u00e9", err_len); return ESP_ERR_INVALID_STATE; }
+    char model[32] = "";
+    lock();
+    ipdev_entry_t *d = find_dev(ieee);
+    if (d) strlcpy(model, d->model, sizeof(model));
+    unlock();
+    if (!d) { strlcpy(err, "Appareil inconnu", err_len); return ESP_ERR_NOT_FOUND; }
+    const model_t *m = find_model(model);
+    int idx = -1;
+    for (int i = 0; m && i < m->nst && idx < 0; i++) if (m->st[i].cluster == cluster && m->st[i].attr == attr) idx = i;
+    if (idx < 0 || !m->st[idx].set[0]) { strlcpy(err, "Valeur non modifiable sur cet appareil", err_len); return ESP_ERR_NOT_SUPPORTED; }
+    char *end = NULL;
+    double v = raw ? strtod(raw, &end) : 0;
+    if (!raw || end == raw || (*end && *end != ' ')) { strlcpy(err, "Valeur num\u00e9rique attendue", err_len); return ESP_ERR_INVALID_ARG; }
+    if (!s_task || !s_q) { strlcpy(err, "Module Appareils IP arr\u00eat\u00e9", err_len); return ESP_ERR_INVALID_STATE; }
+    job_t j = { JOB_WRITE, ieee, idx, 0, (int32_t)lround(v) };
+    return xQueueSend(s_q, &j, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref, const char *mac,
+                             const char *alias, int interval_s, uint64_t *ieee_out, char *err, size_t err_len)
+{
+    if (!s_dev) { strlcpy(err, "module non initialis\u00e9", err_len); return ESP_ERR_INVALID_STATE; }
+    const model_t *m = model ? find_model(model) : NULL;
+    if (!m) { strlcpy(err, "Mod\u00e8le inconnu", err_len); return ESP_ERR_INVALID_ARG; }
+    if (!ip || !ip[0] || strlen(ip) >= sizeof(s_dev[0].ip) || !ref || !ref[0] || strlen(ref) >= sizeof(s_dev[0].ref)) {
+        strlcpy(err, "Param\u00e8tres invalides", err_len);
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint64_t ieee = mac_to_eui64(mac ? mac : "");
+    if (!ieee) { strlcpy(err, "Adresse MAC invalide", err_len); return ESP_ERR_INVALID_ARG; }
+    if (interval_s < 5 || interval_s > 600) interval_s = 30;
+    lock();
+    if (find_dev(ieee)) { unlock(); strlcpy(err, "Appareil d\u00e9j\u00e0 suivi", err_len); return ESP_ERR_INVALID_STATE; }
+    ipdev_entry_t *d = NULL;
+    for (int i = 0; i < IPDEV_MAX && !d; i++) if (!s_dev[i].used) d = &s_dev[i];
+    if (!d) { unlock(); snprintf(err, err_len, "%d appareils IP au plus", IPDEV_MAX); return ESP_ERR_NO_MEM; }
+    memset(d, 0, sizeof(*d));
+    d->used = true;
+    d->ieee = ieee;
+    strlcpy(d->ip, ip, sizeof(d->ip));
+    d->port = 443;
+    strlcpy(d->model, m->key, sizeof(d->model));
+    strlcpy(d->ref, ref, sizeof(d->ref));
+    d->interval = (uint16_t)interval_s;
+    d->next_us = now_us() + 2000000;
+    ipdev_entry_t copy = *d;
+    unlock();
+    save_list();
+    ensure_device_data(&copy, alias);
+    device_data_save(ieee);
+    if (ieee_out) *ieee_out = ieee;
+    ESP_LOGI(TAG, "%016llX ajout\u00e9 (%s, %s)", (unsigned long long)ieee, m->key, ref);
+    return ESP_OK;
+}
+
+esp_err_t ip_devices_fbx_op(int op)
+{
+    if (!s_task || !s_q) return ESP_ERR_INVALID_STATE;          // module Appareils IP arrete
+    job_t j = { JOB_FBX, 0, op, 0, 0 };
+    return xQueueSend(s_q, &j, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 #endif  // CONFIG_LIXEE_IP_DEVICES
