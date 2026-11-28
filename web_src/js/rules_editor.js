@@ -108,7 +108,7 @@
     ['time_range', 'Plage horaire'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']
   ];
-  var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'],
+  var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
                    ['actiongroup', 'Groupe d\'actions'], ['notification', 'Notification'], ['led', 'LED de la box']];
   var LED_MODES = [['on', 'Allumer'], ['blink', 'Clignoter'], ['breathe', 'Respiration (effet Wanadoo)'], ['off', 'Éteindre']];
   var OPS = [['==', '=='], ['!=', '!='], ['<', '&lt;'], ['<=', '&le;'], ['>', '&gt;'], ['>=', '&ge;']];
@@ -142,6 +142,30 @@
 
   function statesOf(ieee) { var d = dev(ieee); return (d && d.status) || []; }
   function actionsOf(ieee) { var d = dev(ieee); return (d && d.action) || []; }
+  // Valeurs reglables d'un appareil (bouton "Ecrire" de sa fiche) : action "write"
+  function writablesOf(ieee) { return statesOf(ieee).filter(function(s) { return s.w; }); }
+  function writableKey(s) { return parseInt(s.cluster, 16) + ':' + parseInt(s.attribut, 10); }
+  function writableByKey(ieee, key) { return writablesOf(ieee).filter(function(s) { return writableKey(s) === key; })[0] || null; }
+  function writableOptions(ieee, sel) {
+    var h = '<option value="">-- Choisir --</option>';
+    writablesOf(ieee).forEach(function(s) {
+      var k = writableKey(s);
+      h += '<option value="' + k + '"' + (k === sel ? ' selected' : '') + '>' + esc(s.name + (usable(s.unit) ? ' (' + s.unit + ')' : '')) + '</option>';
+    });
+    return h + '<option value="adv"' + (sel === 'adv' ? ' selected' : '') + '>Autre attribut (avancé)…</option>';
+  }
+  var ZCL_TYPES = [[16, 'booléen (0x10)'], [24, 'bitmap8 (0x18)'], [32, 'uint8 (0x20)'], [33, 'uint16 (0x21)'], [35, 'uint32 (0x23)'],
+                   [40, 'int8 (0x28)'], [41, 'int16 (0x29)'], [43, 'int32 (0x2B)'], [48, 'enum8 (0x30)'], [49, 'enum16 (0x31)'],
+                   [57, 'float (0x39)'], [66, 'texte (0x42)'], [1, 'Tuya EF00 : booléen (DP 1)'], [2, 'Tuya EF00 : valeur (DP 2)'],
+                   [4, 'Tuya EF00 : enum (DP 4)']];
+  /** Valeur affichee d'une valeur brute (coefficient du modele). */
+  function writeShown(s, raw) {
+    var c = s && parseFloat(s.coefficient);
+    var f = parseFloat(raw);
+    if (!s || !c || c === 1 || isNaN(f)) return raw === undefined ? '' : String(raw);
+    return String(Math.round(f * c * 1e6) / 1e6);
+  }
+
   function hasCluster0006(ieee) { return statesOf(ieee).some(function(s) { return String(s.cluster).toUpperCase() === '0006'; }); }
 
   function deviceOptions(sel, filter) {
@@ -607,6 +631,26 @@
           '<div class="form-text">Valeur envoyée = valeur de la source &times; coeff + offset (arrondie).</div></div>');
         card.find('.a-pos-col').hide();
         break;
+      case 'write': {
+        var cur = d.IEEE && d.cluster !== undefined ? writableByKey(d.IEEE, parseInt(d.cluster, 10) + ':' + parseInt(d.attribute, 10)) : null;
+        var wsel = cur ? writableKey(cur) : (d.IEEE && d.cluster ? 'adv' : '');
+        w.html(row(
+            col(4, lbl('Appareil') + '<select class="form-select form-select-sm a-dev" required>' + deviceOptions(d.IEEE || '') + '</select>') +
+            col(5, lbl('Valeur réglable') + '<select class="form-select form-select-sm a-wsel" required>' + writableOptions(d.IEEE, wsel) + '</select>') +
+            col(3, lbl('Valeur') + '<div class="input-group input-group-sm"><input type="text" class="form-control a-wval" required value="' +
+                esc(cur ? writeShown(cur, d.value) : (d.value || '')) + '"><span class="input-group-text a-wunit"></span></div>')) +
+          '<div class="row g-2 mt-1 a-wadv">' +
+            col(2, lbl('Endpoint') + '<input type="number" class="form-control form-control-sm a-wep" min="0" value="' + esc(d.endpoint || 0) + '" title="0 : celui qui porte le cluster">') +
+            col(2, lbl('Cluster (hexa)') + '<input type="text" class="form-control form-control-sm a-wcl" value="' + (d.cluster ? hex4(d.cluster) : '') + '" placeholder="0102">') +
+            col(2, lbl('Attribut (hexa)') + '<input type="text" class="form-control form-control-sm a-wat" value="' + (d.cluster ? hex4(d.attribute) : '') + '" placeholder="0017">') +
+            col(4, lbl('Type') + selectHtml('a-wtype', ZCL_TYPES.map(function(x) { return [String(x[0]), x[1]]; }), String(d.zclType || 32))) +
+            col(2, lbl('Code fabricant') + '<input type="text" class="form-control form-control-sm a-wmfr" value="' + (d.mfr ? hex4(d.mfr) : '') + '" placeholder="aucun">') +
+          '</div>' +
+          '<div class="form-text small a-whelp"></div>');
+        card.find('.a-pos-col').hide();
+        onWriteSel(card);
+        break;
+      }
       case 'actiongroup': {
         var gl = [['', '-- Choisir --']].concat(S.groups.map(function(g) { return [g.name, esc(g.name)]; }));
         if (d.actionName && !S.groups.some(function(g) { return g.name === d.actionName; })) gl.push([d.actionName, esc(d.actionName) + ' (absent)']);
@@ -640,6 +684,18 @@
         w.html('<div class="small text-muted pt-4">Action de type non géré par l\'éditeur (conservée telle quelle).</div>');
         card.data('raw', d);
     }
+  }
+
+  // Valeur reglable choisie : unite, ou champs avances
+  function onWriteSel(card) {
+    var sel = card.find('.a-wsel').val(), adv = sel === 'adv';
+    var s = adv ? null : writableByKey(card.find('.a-dev').val(), sel);
+    card.find('.a-wadv').toggle(adv);
+    card.find('.a-wcl, .a-wat').prop('required', adv);
+    card.find('.a-wunit').text(s && usable(s.unit) ? s.unit : '').toggle(!!(s && usable(s.unit)));
+    card.find('.a-whelp').html(adv
+      ? 'Écriture brute (valeur sans coefficient) : attribut ZCL d\'un appareil Zigbee, ou DP Tuya (cluster EF00, attribut = numéro de DP).'
+      : 'Valeurs que la fiche de l\'appareil permet d\'écrire. Valeur dans l\'unité affichée.');
   }
 
   function onLedMode(card, changed) {
@@ -680,6 +736,27 @@
         a.coefficient = parseFloat(card.find('.a-coef').val());
         if (isNaN(a.coefficient)) a.coefficient = 1;
         a.offset = parseFloat(card.find('.a-off').val()) || 0;
+      }
+    } else if (t === 'write') {
+      a.IEEE = card.find('.a-dev').val();
+      var wsel = card.find('.a-wsel').val(), wv = $.trim(card.find('.a-wval').val());
+      if (wsel === 'adv') {
+        a.endpoint = parseInt(card.find('.a-wep').val(), 10) || 0;
+        a.cluster = parseInt(card.find('.a-wcl').val(), 16) || 0;
+        a.attribute = parseInt(card.find('.a-wat').val(), 16) || 0;
+        a.zclType = parseInt(card.find('.a-wtype').val(), 10) || 0;
+        a.mfr = parseInt(card.find('.a-wmfr').val(), 16) || 0;
+        a.value = wv;
+      } else {
+        var ws = writableByKey(a.IEEE, wsel) || {};
+        a.endpoint = parseInt(ws.ep, 10) || 0;
+        a.cluster = parseInt(ws.cluster, 16) || 0;
+        a.attribute = parseInt(ws.attribut, 10) || 0;
+        a.zclType = parseInt(ws.wt, 10) || 0;
+        a.mfr = 0;
+        // Valeur saisie dans l'unite affichee : brute = valeur / coefficient (comme la fiche)
+        var c = parseFloat(ws.coefficient), f = parseFloat(wv.replace(',', '.'));
+        a.value = (c && c !== 1 && !isNaN(f)) ? String(Math.round(f / c)) : wv;
       }
     } else if (t === 'onoff') {
       a.IEEE = card.find('.a-dev').val();
@@ -815,6 +892,12 @@
         if (a.offset) t += (a.offset >= 0 ? '+' : '') + esc(a.offset);
         return t + ' via <b>' + esc(a.actionName || '?') + '</b> sur <i>' + esc(devLabel(a.IEEE)) + '</i>';
       }
+      case 'write': {
+        var s = writableByKey(a.IEEE, parseInt(a.cluster, 10) + ':' + parseInt(a.attribute, 10));
+        var what = s ? '<b>' + esc(s.name) + '</b>' : 'l\'attribut <b>0x' + hex4(a.cluster) + '/0x' + hex4(a.attribute) + '</b>';
+        return 'écrire <b>' + esc(s ? writeShown(s, a.value) : a.value) + (s && usable(s.unit) ? ' ' + esc(s.unit) : '') + '</b> dans ' +
+          what + ' sur <i>' + esc(devLabel(a.IEEE)) + '</i>';
+      }
       case 'onoff':
         return (a.value === '1' ? 'allumer' : a.value === '0' ? 'éteindre' : 'basculer') + ' <i>' + esc(devLabel(a.IEEE)) + '</i>';
       case 'notification': return 'envoyer la notification « ' + esc(a.title || '...') + ' »';
@@ -929,12 +1012,18 @@
     });
     f.on('change', '.a-dev', function() {
       var card = $(this).closest('.action-item'), ieee = $(this).val();
+      if (card.find('.a-type').val() === 'write') {
+        card.find('.a-wsel').html(writableOptions(ieee, writablesOf(ieee).length ? '' : 'adv'));
+        onWriteSel(card);
+        return;
+      }
       card.find('.a-name').html(actionNameOptions(ieee, ''));
       card.find('.a-ep').val(defaultEndpoint(ieee));
       onActionName(card, false);
     });
     f.on('change', '.a-name', function() { onActionName($(this).closest('.action-item'), true); });
     f.on('change', '.a-led-mode', function() { onLedMode($(this).closest('.action-item'), true); });
+    f.on('change', '.a-wsel', function() { onWriteSel($(this).closest('.action-item')); });
     f.on('change', '.a-src', function() {
       var card = $(this).closest('.action-item');
       card.find('.a-scl').html(clusterOptions($(this).val()));

@@ -483,6 +483,10 @@ void rule_action_from_json(const cJSON *a, rule_action_t *act)
     act->brightness = (int32_t)jint(a, "brightness", 30);
     act->period     = (int32_t)jint(a, "period", 1000);
     act->duration   = (int32_t)jint(a, "duration", 0);
+    act->wcluster   = (int32_t)jint(a, "cluster", 0);
+    act->wattr      = (int32_t)jint(a, "attribute", 0);
+    act->wtype      = (int32_t)jint(a, "zclType", 0);
+    act->wmfr       = (int32_t)jint(a, "mfr", 0);
 }
 
 bool rule_action_from_text(const char *text, size_t len, rule_action_t *act)
@@ -523,6 +527,12 @@ void rule_action_to_json(sb_t *sb, const rule_action_t *a, act_style_t style)
         sb_knum(sb, "coefficient", a->coefficient);
         sb_knum(sb, "offset", a->offset);
     }
+    if (!strcmp(a->type, "write")) {
+        sb_kint(sb, "cluster", a->wcluster);
+        sb_kint(sb, "attribute", a->wattr);
+        sb_kint(sb, "zclType", a->wtype);
+        sb_kint(sb, "mfr", a->wmfr);
+    }
     if (!strcmp(a->type, "led")) {
         sb_kstr(sb, "mode", a->ledMode);
         sb_kstr(sb, "color", a->color);
@@ -543,7 +553,7 @@ esp_err_t rule_action_led(const rule_action_t *a)
 bool rule_action_is_radio(const rule_action_t *a)
 {
     return strcmp(a->type, "device") == 0 || strcmp(a->type, "dynamic") == 0 ||
-           strcmp(a->type, "onoff") == 0;
+           strcmp(a->type, "onoff") == 0 || strcmp(a->type, "write") == 0;
 }
 
 // ----------------------------------------------------------------------------

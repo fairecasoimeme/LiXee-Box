@@ -1852,6 +1852,12 @@ static void rules_device_entry(sb_t *sb, uint64_t ieee_addr, const char *alias, 
         sb_kstr(sb, "unit", s->unit);
         sb_knum(sb, "coefficient", s->coefficient);
         sb_kstr(sb, "type", s->type);
+        if (s->writable) {
+            // Valeur reglable (bouton "Ecrire" de la fiche) : action "write" des regles
+            sb_kint(sb, "w", 1);
+            sb_kint(sb, "wt", s->type_writable);
+            if (s->endpoint) sb_kint(sb, "ep", s->endpoint);
+        }
         sb_close(sb, '}');
         sb_putc(sb, ',');
     }

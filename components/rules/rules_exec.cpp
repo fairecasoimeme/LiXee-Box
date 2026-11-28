@@ -18,6 +18,7 @@
 #include "action_groups.h"
 #include "zigate_driver.h"
 #include "zigate_devices.h"
+#include "zigate_actions.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -512,6 +513,14 @@ static bool exec_radio_action(const rules_job_t *job, uint16_t *sa_out, uint16_t
     uint64_t ieee = rules_parse_ieee(a->IEEE);
     // Appareil IP (Shelly, Tasmota...) : action du template envoyee par HTTP,
     // sans trame radio a cadencer (la file des regles passe a la suivante)
+    if (ieee && ip_devices_is_ip(ieee) && strcmp(a->type, "write") == 0) {
+        // Valeur reglable d'un appareil IP ("set" de son modele)
+        char err[96] = "";
+        esp_err_t e = ip_devices_write(ieee, (uint16_t)a->wcluster, (uint16_t)a->wattr, a->value, err, sizeof(err));
+        ESP_LOGI(TAG, "[Action] %s : ecriture %s (IP) %04lX/%ld = %s %s", org, a->IEEE, (unsigned long)a->wcluster,
+                 (long)a->wattr, a->value, e == ESP_OK ? "" : err);
+        return false;   // rien a attendre de la ZiGate
+    }
     if (ieee && ip_devices_is_ip(ieee)) {
         const devdata_template_action_t *ta = a->actionName[0] ? find_tpl_action(ieee, a->actionName) : NULL;
         int command = a->command >= 0 ? a->command : (ta ? ta->command : -1);
@@ -533,6 +542,38 @@ static bool exec_radio_action(const rules_job_t *job, uint16_t *sa_out, uint16_t
         return false;
     }
     uint16_t sa = z->short_addr;
+    if (strcmp(a->type, "write") == 0) {
+        // Ecriture d'attribut Zigbee (comme le bouton "Ecrire" de la fiche)
+        uint16_t cl = (uint16_t)a->wcluster;
+        if (cl == 0xEF00) {
+            char *end;
+            long long iv = strtoll(a->value, &end, 0);
+            if (end == a->value) { ESP_LOGE(TAG, "[Action] %s : valeur Tuya invalide '%s'", org, a->value); return false; }
+            esp_err_t e = zigate_tuya_dp_set(sa, (uint8_t)(a->endpoint > 0 ? a->endpoint : 1), (uint8_t)a->wattr,
+                                             (uint8_t)a->wtype, (uint32_t)iv);
+            ESP_LOGI(TAG, "[Action] %s : %s DP%ld = %lld %s", org, a->IEEE, (long)a->wattr, iv, e == ESP_OK ? "" : esp_err_to_name(e));
+            if (e != ESP_OK) return false;
+            *sa_out = sa;
+            *zcmd_out = 0;
+            return true;
+        }
+        uint8_t buf[72];
+        int n = zigate_zcl_encode((uint8_t)a->wtype, a->value, buf, sizeof(buf));
+        if (n <= 0) {
+            ESP_LOGE(TAG, "[Action] %s : valeur '%s' incompatible avec le type 0x%02lX", org, a->value, (unsigned long)a->wtype);
+            return false;
+        }
+        uint8_t kep = 0;
+        uint16_t zat = device_data_resolve_key(ieee, cl, (uint16_t)a->wattr, &kep);
+        uint8_t ep = kep ? kep : (a->endpoint > 0 ? (uint8_t)a->endpoint : zigate_device_cluster_ep(z, cl));
+        esp_err_t e = zigate_write_attribute_mfr(sa, ep, cl, zat, (uint8_t)a->wtype, buf, (uint16_t)n, (uint16_t)a->wmfr);
+        ESP_LOGI(TAG, "[Action] %s : ecriture %s ep%u %04X/%04X type 0x%02lX = %s %s", org, a->IEEE, (unsigned)ep, cl, zat,
+                 (unsigned long)a->wtype, a->value, e == ESP_OK ? "" : esp_err_to_name(e));
+        if (e != ESP_OK) return false;
+        *sa_out = sa;
+        *zcmd_out = ZIGATE_CMD_WRITE_ATTRIBUTE;
+        return true;
+    }
     rules_command_fn_t fn = s_cmd_fn ? s_cmd_fn : rules_default_command_executor;
     char value[32];
     int command, endpoint;

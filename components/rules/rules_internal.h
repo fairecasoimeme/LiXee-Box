@@ -35,7 +35,7 @@
 // Action (meme structure pour les regles et les groupes d'actions)
 // ----------------------------------------------------------------------------
 typedef struct {
-    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led
+    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led, write
     char    IEEE[RULES_IEEE_LEN];
     char    actionName[RULES_ACTNAME_LEN];
     int32_t endpoint;
@@ -54,6 +54,12 @@ typedef struct {
     int32_t brightness;                   // 0-100
     int32_t period;                       // ms, periode complete (blink)
     int32_t duration;                     // s, 0 : sans fin
+    // "write" : ecriture d'attribut (Zigbee ZCL, DP Tuya si cluster EF00, ou
+    // valeur reglable "set" d'un appareil IP) ; value = valeur brute
+    int32_t wcluster;                     // "cluster"
+    int32_t wattr;                        // "attribute"
+    int32_t wtype;                        // "zclType" (type ZCL, ou type de DP Tuya)
+    int32_t wmfr;                         // "mfr" (0 : aucun)
 } rule_action_t;
 
 /** Style d'ecriture d'une action : celui de web.cpp (regles) ou d'actionGroups.cpp. */

@@ -419,6 +419,38 @@ Groupe d'actions → Absence
 { "type": "actiongroup", "actionName": "Fermeture des volets" }
 ```
 
+### 6.5 Écrire un attribut (`write`)
+
+*À partir de la v3.4.*
+
+Écrit une valeur dans un attribut d'un appareil, comme le bouton **Écrire** de sa fiche : réglage d'un appareil Zigbee, datapoint Tuya, ou valeur réglable d'un appareil IP (courant de charge d'un chargeur go-e...).
+
+| Champ | Description |
+|---|---|
+| **Appareil** | Appareil Zigbee ou IP |
+| **Valeur réglable** | Une des valeurs que la fiche de l'appareil permet d'écrire (modèle : `writable`), ou **Autre attribut (avancé)** |
+| **Valeur** | Valeur à écrire, dans l'unité affichée pour une valeur réglable (le coefficient du modèle est appliqué) |
+| **Avancé** | Endpoint (0 : celui qui porte le cluster), cluster et attribut (hexadécimal), type ZCL, code fabricant ; valeur brute. Cluster `EF00` : datapoint Tuya, attribut = numéro de DP, type = type de DP |
+
+**Exemples :**
+```
+Écrire un attribut → go-e Charger → Courant de charge = 10 A
+Écrire un attribut → Volet cuisine → avancé : cluster 0102, attribut 0017, bitmap8, valeur 1 (moteur inversé)
+```
+
+**Bon à savoir :**
+- Zigbee : trame d'écriture d'attribut (ZiGate `0x0110`), cadencée comme les autres actions radio
+- Appareil IP : appel de l'URL `set` de la valeur dans son modèle (`IP_DEVICES.md` §17)
+- Une valeur non réglable sur un appareil IP, ou incompatible avec le type choisi, est refusée et journalisée
+- Utilisable aussi en **action SINON**
+- Le résumé affiche « écrire *10 A* dans *Courant de charge* sur *Appareil* »
+
+**Format JSON :**
+```json
+{ "type": "write", "IEEE": "0AD60253A79976EA", "endpoint": 0, "cluster": 65296, "attribute": 2, "zclType": 32, "mfr": 0, "value": "10" }
+```
+Cluster et attribut sont en décimal ; `value` est la valeur brute (valeur affichée ÷ coefficient).
+
 ---
 
 ## 7. Actions contraires (SINON)
