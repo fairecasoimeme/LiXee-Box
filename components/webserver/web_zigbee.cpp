@@ -46,6 +46,7 @@
 #include "zigate_ota.h"
 #include "zigate_ir.h"
 #include "zigate_isp.h"
+#include "zigate_netmap.h"
 #include "board.h"
 #include "maintenance.h"
 #include <sys/stat.h>
@@ -1179,6 +1180,83 @@ static esp_err_t get_console(httpd_req_t *req)
     return jw_send(req, &w);
 }
 
+/**
+ * Carte du reseau (tables de voisinage) : etat de l'analyse et dernier
+ * resultat. Noms des appareils connus de la base Zigbee.
+ */
+static esp_err_t get_network(httpd_req_t *req)
+{
+    netmap_info_t info;
+    netmap_node_t *nodes = (netmap_node_t *)heap_caps_malloc(NETMAP_MAX_NODES * sizeof(netmap_node_t),
+                                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    netmap_link_t *links = (netmap_link_t *)heap_caps_malloc(NETMAP_MAX_LINKS * sizeof(netmap_link_t),
+                                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!nodes || !links) {
+        free(nodes);
+        free(links);
+        return send_status(req, "500 Internal Server Error", "Memoire insuffisante");
+    }
+    zigate_netmap_copy(&info, nodes, NETMAP_MAX_NODES, links, NETMAP_MAX_LINKS);
+
+    static const char *const STATES[] = { "idle", "running", "done" };
+    jw_t w = {};
+    jw_obj(&w);
+    jw_kstr(&w, "state", STATES[info.state <= NETMAP_DONE ? info.state : 0]);
+    jw_kint(&w, "startedEpoch", info.started_epoch);
+    jw_kint(&w, "duration", info.state == NETMAP_RUNNING ? (long long)(zigate_uptime_s() - info.started_s)
+                                                          : (long long)(info.ended_s - info.started_s));
+    jw_kint(&w, "queried", info.queried);
+    jw_kint(&w, "toQuery", info.to_query);
+    jw_key(&w, "nodes");
+    jw_arr(&w);
+    for (int i = 0; i < info.node_count; i++) {
+        const netmap_node_t *n = &nodes[i];
+        jw_obj(&w);
+        jw_kint(&w, "short", n->short_addr);
+        if (n->ieee) jw_kieee(&w, "ieee", n->ieee); else jw_kstr(&w, "ieee", "");
+        jw_kint(&w, "type", n->type);
+        jw_kint(&w, "status", n->status);
+        jw_kint(&w, "entries", n->entries);
+        const zigate_device_t *d = n->ieee ? zigate_devices_find_by_ieee(n->ieee) : NULL;
+        if (!d) d = zigate_devices_find_by_short(n->short_addr);
+        jw_kbool(&w, "known", d != NULL || n->type == NETMAP_COORD);
+        if (d) {
+            char name[34], model[34];
+            strlcpy(name, d->alias[0] ? d->alias : d->model, sizeof(name));
+            strlcpy(model, d->model, sizeof(model));
+            jw_kstr(&w, "name", name);
+            jw_kstr(&w, "model", model);
+            jw_kint(&w, "deviceId", d->device_id);
+            jw_kint(&w, "radio", d->radio_status);
+            jw_kint(&w, "lqi", d->lqi);
+            jw_kint(&w, "ago", d->last_rx_s ? (long long)(zigate_uptime_s() - d->last_rx_s) : -1);
+        } else {
+            jw_kstr(&w, "name", n->type == NETMAP_COORD ? "Coordinateur (ZiGate)" : "");
+        }
+        jw_obj_end(&w);
+    }
+    jw_arr_end(&w);
+    jw_key(&w, "links");
+    jw_arr(&w);
+    for (int i = 0; i < info.link_count; i++) {
+        const netmap_link_t *l = &links[i];
+        jw_obj(&w);
+        jw_kint(&w, "from", l->from);
+        jw_kint(&w, "to", l->to);
+        jw_kint(&w, "lqi", l->lqi);
+        jw_kint(&w, "rel", l->rel);
+        jw_kint(&w, "depth", l->depth);
+        jw_kint(&w, "type", l->type);
+        jw_kbool(&w, "rx", l->rx_idle);
+        jw_obj_end(&w);
+    }
+    jw_arr_end(&w);
+    jw_obj_end(&w);
+    free(nodes);
+    free(links);
+    return jw_send(req, &w);
+}
+
 // ============================================================================
 // POST
 // ============================================================================
@@ -1588,6 +1666,10 @@ static esp_err_t post_cmd(httpd_req_t *req, cJSON *j)
         err = zigate_request_active_endpoints((uint16_t)value);
     } else if (!strcasecmp(cmd, "CleanGhosts")) {
         err = zigate_clean_ghosts();
+    } else if (!strcasecmp(cmd, "NetworkScan")) {
+        // Carte du reseau : tables de voisinage, une requete a la fois
+        err = zigate_netmap_start();
+        if (err == ESP_ERR_INVALID_STATE) return send_bad(req, "Analyse deja en cours, ou reseau non demarre");
     } else if (!strcasecmp(cmd, "ClearConsole")) {
         zigate_console_clear();
         err = ESP_OK;
@@ -1943,6 +2025,7 @@ static esp_err_t zigbee_get_handler(httpd_req_t *req)
     if (!strcmp(r, "read_value"))   return get_read_value(req);
     if (!strcmp(r, "coordinator"))  return get_coordinator(req);
     if (!strcmp(r, "console"))      return get_console(req);
+    if (!strcmp(r, "network"))      return get_network(req);
     if (!strcmp(r, "ota/status"))   return get_ota_status(req);
     if (!strcmp(r, "ir"))           return get_ir(req);
     if (!strcmp(r, "firmware/status")) return get_firmware_status(req);

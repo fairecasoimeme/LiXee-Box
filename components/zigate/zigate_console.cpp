@@ -98,6 +98,7 @@ static const char *cmd_label(uint16_t cmd)
     case 0x0030: return "Bind";
     case 0x0043: return "SimpleDescReq";
     case 0x0045: return "ActiveEpReq";
+    case 0x004E: return "MgmtLqiReq";
     case 0x0049: return "PermitJoin";
     case 0x004C: return "LeaveReq";
     case 0x004D: return "DeviceAnnounce";
@@ -122,6 +123,7 @@ static const char *cmd_label(uint16_t cmd)
     case 0x8042: return "NodeDesc";
     case 0x8043: return "SimpleDesc";
     case 0x8045: return "ActiveEp";
+    case 0x804E: return "MgmtLqi";
     case 0x8048: return "Leave";
     case 0x8100: return "ReadAttrResp";
     case 0x8101: return "DefaultResp";

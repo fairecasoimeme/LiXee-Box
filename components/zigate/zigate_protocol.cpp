@@ -9,6 +9,7 @@
 #include "zigate_actions.h"     // zigate_zcl_type_size()
 #include "zigate_ota.h"
 #include "zigate_ir.h"
+#include "zigate_netmap.h"
 #include "esp_log.h"
 #include <string.h>
 #include <time.h>
@@ -244,6 +245,7 @@ void zigate_register_radio_cb(zigate_radio_cb_t cb)   { s_radio_cb = cb; }
 static zigate_sleepy_cb_t s_sleepy_cb = NULL;
 static bool s_fail_quiet;                  // tache de traitement ZiGate seule
 void zigate_register_sleepy_cb(zigate_sleepy_cb_t cb) { s_sleepy_cb = cb; }
+bool zigate_device_is_sleepy(uint64_t ieee) { return s_sleepy_cb && s_sleepy_cb(ieee); }
 bool zigate_radio_fail_quiet(void) { return s_fail_quiet; }
 
 static void notify_radio(uint16_t msg, uint16_t short_addr, uint8_t status)
@@ -1149,6 +1151,12 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
 
     case 0x8602: {
         handle_recovery_table(pkt);
+        break;
+    }
+
+    case 0x804E: {
+        // Table de voisinage (Mgmt_Lqi_rsp) : carte du reseau, si demandee
+        zigate_netmap_on_response(pkt->payload, pkt->length);
         break;
     }
 

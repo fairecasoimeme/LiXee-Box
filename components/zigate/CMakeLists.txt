@@ -8,6 +8,7 @@ idf_component_register(
         "zigate_ota.cpp"
         "zigate_ir.cpp"
         "zigate_isp.cpp"
+        "zigate_netmap.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

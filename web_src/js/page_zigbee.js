@@ -136,6 +136,29 @@
     var b = 'img/icon_' + (Number(d.deviceId) || 0) + '.png';
     return '<img src="' + esc(a) + '" data-alt="' + esc(b) + '" onerror="window._zbImgErr(this)" alt="">';
   }
+  // Meme chaine pour une icone SVG (carte du reseau) : sinon disque vide
+  window._zbSvgImgErr = function(img) {
+    var alt = img.getAttribute('data-alt');
+    if (alt) { img.removeAttribute('data-alt'); img.setAttribute('href', alt); }
+    else {
+      // Ni icone du modele ni du DeviceId : module generique (une initiale se
+      // confondait avec la pastille R / T)
+      img.onerror = null;
+      img.setAttribute('visibility', 'hidden');
+      var NS = 'http://www.w3.org/2000/svg';
+      var x = Number(img.getAttribute('x')) + 13, y = Number(img.getAttribute('y')) + 13;
+      var box = document.createElementNS(NS, 'rect');
+      box.setAttribute('x', x - 8); box.setAttribute('y', y - 10); box.setAttribute('width', 16); box.setAttribute('height', 20);
+      box.setAttribute('rx', 3); box.setAttribute('fill', '#e9ecef'); box.setAttribute('stroke', '#6c757d'); box.setAttribute('stroke-width', 1.5);
+      var led = document.createElementNS(NS, 'circle');
+      led.setAttribute('cx', x); led.setAttribute('cy', y + 4); led.setAttribute('r', 2.5); led.setAttribute('fill', '#6c757d');
+      var bar = document.createElementNS(NS, 'rect');
+      bar.setAttribute('x', x - 4); bar.setAttribute('y', y - 6); bar.setAttribute('width', 8); bar.setAttribute('height', 4);
+      bar.setAttribute('rx', 1); bar.setAttribute('fill', '#adb5bd');
+      var ref = img.nextSibling;      // ordre garde : boitier, puis ecran et voyant par-dessus
+      [box, bar, led].forEach(function(e) { img.parentNode.insertBefore(e, ref); });
+    }
+  };
   window._zbImgErr = function(img) {
     var alt = img.getAttribute('data-alt');
     if (alt) { img.removeAttribute('data-alt'); img.src = alt; }
@@ -704,6 +727,7 @@
     card: '<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 16 16"><path d="M14.5 3a.5.5 0 0 1 .5.5v9a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5zm-13-1A1.5 1.5 0 0 0 0 3.5v9A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 14.5 2z"/><path d="M5 8a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 5 8m0-2.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5m0 5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7a.5.5 0 0 1-.5-.5m-1-5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0M4 8a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0m0 2.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0"/></svg>',
     mqtt: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor"><path d="M10.657 23.994h-9.45A1.212 1.212 0 0 1 0 22.788v-9.18h0.071c5.784 0 10.504 4.65 10.586 10.386Zm7.606 0h-4.045C14.135 16.246 7.795 9.977 0 9.942V6.038h0.071c9.983 0 18.121 8.044 18.192 17.956Zm4.53 0h-0.97C21.754 12.071 11.995 2.407 0 2.372v-1.16C0 0.55 0.544 0.006 1.207 0.006h7.64C15.733 2.49 21.257 7.789 24 14.508v8.291c0 0.663 -0.544 1.195 -1.207 1.195ZM16.713 0.006h6.092A1.19 1.19 0 0 1 24 1.2v5.914c-0.91 -1.242 -2.046 -2.65 -3.158 -3.762C19.588 2.11 18.122 0.987 16.714 0.005Z"/></svg>',
     ota: '<svg xmlns="http://www.w3.org/2000/svg" style="width:16px;" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M7.646 10.854a.5.5 0 0 0 .708 0l2-2a.5.5 0 0 0-.708-.708L8.5 9.293V5.5a.5.5 0 0 0-1 0v3.793L6.354 8.146a.5.5 0 1 0-.708.708z"/><path d="M4.406 3.342A5.53 5.53 0 0 1 8 2c2.69 0 4.923 2 5.166 4.579C14.758 6.804 16 8.137 16 9.773 16 11.569 14.502 13 12.687 13H3.781C1.708 13 0 11.366 0 9.318c0-1.763 1.266-3.223 2.942-3.593.143-.863.698-1.723 1.464-2.383"/></svg>',
+    network: '<svg xmlns="http://www.w3.org/2000/svg" style="width:16px;" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor"><line x1="8" y1="8" x2="3" y2="3" stroke-width="1.2"/><line x1="8" y1="8" x2="13" y2="4" stroke-width="1.2"/><line x1="8" y1="8" x2="4" y2="13" stroke-width="1.2"/><line x1="8" y1="8" x2="13" y2="12" stroke-width="1.2"/><circle cx="8" cy="8" r="2.5"/><circle cx="3" cy="3" r="1.6"/><circle cx="13" cy="4" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="13" cy="12" r="1.6"/></svg>',
     trash: '<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>'
   };
 
@@ -721,12 +745,252 @@
           side('devices', '#zigbee?tab=devices', ICO.devices, 'Appareils') +
           side('coordinator', '#zigbee?tab=coordinator', ICO.config, 'Config') +
           side('console', '#logs', ICO.refresh, 'Console') +
+          side('network', '#zigbee?tab=network', ICO.network, 'Réseau') +
         '</div></div>' +
         '<div class="col-sm-10" id="zb-tab"></div>' +
       '</div>');
     if (tab === 'coordinator') coordinatorTab();
     else if (tab === 'console') consoleTab();
+    else if (tab === 'network') networkTab();
     else devicesTab();
+  }
+
+  // --------------------------------------------------------------------------
+  // Carte du reseau : tables de voisinage du coordinateur et des routeurs
+  // (/api/zigbee/network), analyse a la demande
+  // --------------------------------------------------------------------------
+
+  var NET_TYPE = ['Coordinateur', 'Routeur', 'Terminal', 'Inconnu'];
+
+  function lqiColor(q) { return q >= 150 ? '#198754' : (q >= 80 ? '#fd7e14' : '#dc3545'); }
+
+  function networkTab() {
+    $('#zb-tab').html(
+      '<h4>Réseau Zigbee</h4>' +
+      '<p class="small text-muted mb-2">Tables de voisinage du coordinateur et de chaque routeur : qui entend qui, ' +
+        'et avec quelle qualité de lien (LQI, 0 à 255). Ce n\'est pas forcément le chemin emprunté par les trames. ' +
+        'Les appareils sur pile ne sont pas interrogés : ils apparaissent par leur parent.</p>' +
+      '<div class="d-flex flex-wrap gap-3 mb-2 align-items-center">' +
+        '<button class="btn btn-sm btn-primary" id="zn-scan">Analyser le réseau</button>' +
+        '<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="zn-all">' +
+          '<label class="form-check-label small" for="zn-all">Tous les voisins</label></div>' +
+        '<span id="zn-status" class="small"></span>' +
+      '</div>' +
+      '<div id="zn-graph" class="mb-3"></div>' +
+      '<div id="zn-table"></div>');
+    var running = false, cur = null, focus = null;
+    function draw() { if (cur && cur.state !== 'idle') renderNetwork(cur, $('#zn-all').is(':checked'), focus); }
+    function load() {
+      if (!$('#zn-graph').length) return;
+      $.getJSON('/api/zigbee/network').done(function(d) {
+        running = d.state === 'running';
+        $('#zn-scan').prop('disabled', running);
+        var when = d.startedEpoch ? new Date(d.startedEpoch * 1000).toLocaleString() : '';
+        $('#zn-status').html(d.state === 'idle' ? 'Aucune analyse depuis le démarrage.' :
+          running ? '<span class="spinner-border spinner-border-sm"></span> Analyse en cours : ' + d.queried + ' / ' + d.toQuery + ' appareil(s) interrogé(s), ' + d.duration + ' s' :
+          'Analyse du ' + esc(when) + ' : ' + d.nodes.length + ' appareil(s), ' + d.links.length + ' lien(s), en ' + d.duration + ' s');
+        cur = d;
+        draw();
+      });
+    }
+    $('#zn-scan').on('click', function() {
+      $(this).prop('disabled', true);
+      post('/api/zigbee/cmd', { cmd: 'NetworkScan' }).then(load, function(xhr) {
+        $('#zn-scan').prop('disabled', false);
+        A.showAlert(esc(errMsg(xhr)), 'danger');
+      });
+    });
+    $('#zn-all').on('change', draw);
+    // Clic sur un appareil (graphe ou tableau) : ses liens, les autres estompes
+    $('#zb-tab').on('click', '[data-sa]', function() {
+      var sa = Number($(this).attr('data-sa'));
+      focus = focus === sa ? null : sa;
+      draw();
+    });
+    load();
+    A.pageInterval(function() { if (running) load(); }, 2000);
+  }
+
+  function fmtAgo(s) {
+    if (s == null || s < 0) return '-';
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.round(s / 60) + ' min';
+    if (s < 172800) return Math.round(s / 3600) + ' h';
+    return Math.round(s / 86400) + ' j';
+  }
+
+  function renderNetwork(d, showAll, focus) {
+    var nodes = d.nodes || [], links = d.links || [];
+    var byAddr = {};
+    nodes.forEach(function(n) { byAddr[n.short] = n; n.adj = []; n.kids = []; n.up = null; n.depthL = null; });
+    // Liens non orientes : qualite vue de chaque cote
+    var pairs = {};
+    links.forEach(function(l) {
+      if (!byAddr[l.from] || !byAddr[l.to] || l.from === l.to) return;
+      var a = Math.min(l.from, l.to), b = Math.max(l.from, l.to), k = a + '-' + b;
+      var p = pairs[k] || (pairs[k] = { a: a, b: b, q: {}, parent: false });
+      p.q[l.from] = l.lqi;
+      if (l.rel === 0 || l.rel === 1) p.parent = true;
+    });
+    Object.keys(pairs).forEach(function(k) {
+      var p = pairs[k];
+      p.lqi = Math.max(p.q[p.a] || 0, p.q[p.b] || 0);
+      byAddr[p.a].adj.push(p); byAddr[p.b].adj.push(p);
+    });
+    function other(p, n) { return byAddr[p.a === n.short ? p.b : p.a]; }
+
+    // Nombre de sauts depuis le coordinateur (un terminal ne relaie pas), puis
+    // rattachement de chaque appareil a son meilleur parent possible au saut
+    // precedent : lien parent / enfant declare d'abord, sinon meilleur LQI
+    var root = nodes.filter(function(n) { return n.type === 0; })[0];
+    if (root) {
+      root.depthL = 0;
+      var queue = [root];
+      while (queue.length) {
+        var n = queue.shift();
+        if (n.type === 2 && n !== root) continue;
+        n.adj.forEach(function(p) {
+          var o = other(p, n);
+          if (o.depthL == null) { o.depthL = n.depthL + 1; queue.push(o); }
+        });
+      }
+      nodes.forEach(function(n) {
+        if (!n.depthL) return;
+        var best = null;
+        n.adj.forEach(function(p) {
+          var o = other(p, n);
+          if (o.depthL !== n.depthL - 1 || (o.type === 2 && o !== root)) return;
+          if (!best || (p.parent - best.parent) > 0 || (p.parent === best.parent && p.lqi > best.lqi)) best = p;
+        });
+        if (best) { n.up = best; other(best, n).kids.push(n); }
+      });
+      nodes.forEach(function(n) { n.kids.sort(function(x, y) { return x.short - y.short; }); });
+    }
+    function leaves(n) { return n.kids.length ? n.kids.reduce(function(s, k) { return s + leaves(k); }, 0) : 1; }
+    // Anneaux : un par saut, plus serres quand le reseau est profond
+    var maxDepth = 0;
+    nodes.forEach(function(n) { if (n.depthL > maxDepth) maxDepth = n.depthL; });
+    var ring = maxDepth ? Math.max(95, Math.min(160, 300 / maxDepth)) : 95;
+    function place(n, a0, a1) {
+      var a = (a0 + a1) / 2, r = n.depthL * ring;
+      n.x = r * Math.cos(a); n.y = r * Math.sin(a) * 0.75;
+      var t = leaves(n), c = a0;
+      n.kids.forEach(function(k) { var span = (a1 - a0) * leaves(k) / t; place(k, c, c + span); c += span; });
+    }
+    nodes.forEach(function(n) { n.x = null; n.y = null; });
+    if (root) place(root, -Math.PI, Math.PI);
+    // Appareils absents des tables de voisinage : en bas, a part
+    var lost = nodes.filter(function(n) { return n.x == null; });
+    var minX = -60, maxX = 60, minY = -40, maxY = 40;
+    nodes.forEach(function(n) {
+      if (n.x == null) return;
+      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x); minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
+    });
+    var lostY = maxY + 70;
+    lost.forEach(function(n, i) {
+      n.x = minX + (i % 6) * 110; n.y = lostY + 30 + Math.floor(i / 6) * 60;
+      maxX = Math.max(maxX, n.x); maxY = Math.max(maxY, n.y);
+    });
+
+    // Appareil mis en avant : ses voisins restent nets, le reste s'estompe
+    var near = {};
+    if (focus != null && byAddr[focus]) {
+      near[focus] = true;
+      byAddr[focus].adj.forEach(function(p) { near[other(p, byAddr[focus]).short] = true; });
+    } else {
+      focus = null;
+    }
+
+    var vx = minX - 70, vy = minY - 30, vw = maxX - minX + 140, vh = maxY - minY + 60;
+    var svg = '<svg viewBox="' + vx.toFixed(0) + ' ' + vy.toFixed(0) + ' ' + vw.toFixed(0) + ' ' + vh.toFixed(0) +
+      '" style="width:100%;max-width:' + Math.round(vw * 1.4) + 'px;height:auto;font-size:11px">';
+    var labels = '';
+    Object.keys(pairs).forEach(function(k) {
+      var p = pairs[k], A1 = byAddr[p.a], B1 = byAddr[p.b];
+      var tree = (A1.up === p || B1.up === p);
+      var mine = focus != null && (p.a === focus || p.b === focus);
+      if (!tree && !mine && !showAll) return;
+      var dim = focus != null && !mine;
+      var title = (A1.name || hex4(A1.short)) + ' ↔ ' + (B1.name || hex4(B1.short)) + ' : LQI ' +
+        (p.q[p.a] != null ? p.q[p.a] : '?') + ' / ' + (p.q[p.b] != null ? p.q[p.b] : '?');
+      svg += '<line x1="' + A1.x.toFixed(1) + '" y1="' + A1.y.toFixed(1) + '" x2="' + B1.x.toFixed(1) + '" y2="' + B1.y.toFixed(1) +
+        '" stroke="' + lqiColor(p.lqi) + '" stroke-width="' + (tree || mine ? 2.5 : 1) + '"' +
+        (tree || mine ? '' : ' stroke-dasharray="4 3"') + ' opacity="' + (dim ? 0.15 : (tree || mine ? 1 : 0.6)) + '">' +
+        '<title>' + esc(title) + '</title></line>';
+      if (mine) {
+        labels += '<text x="' + ((A1.x + B1.x) / 2).toFixed(1) + '" y="' + ((A1.y + B1.y) / 2 - 3).toFixed(1) +
+          '" text-anchor="middle" font-weight="bold" fill="' + lqiColor(p.lqi) + '" stroke="var(--bs-body-bg, #fff)" stroke-width="3" paint-order="stroke">' +
+          p.lqi + '</text>';
+      }
+    });
+    svg += labels;
+    if (lost.length) {
+      svg += '<text x="' + (minX - 60).toFixed(0) + '" y="' + lostY.toFixed(0) + '" fill="currentColor" opacity="0.7">' +
+        'Absents des tables de voisinage (aucun routeur ne les déclare) :</text>';
+    }
+    // Appareil : son icone (modele, puis DeviceId, comme les cartes) sur un
+    // disque blanc ; pastille du type (C coordinateur, R routeur, T terminal)
+    var BADGE = [['C', '#0d6efd'], ['R', '#198754'], ['T', '#6c757d'], ['?', '#adb5bd']];
+    nodes.forEach(function(n) {
+      var x = n.x.toFixed(1), y = n.y.toFixed(1), R = 17;
+      var stroke = n.short === focus ? '#0d6efd' : (n.status === 2 ? '#dc3545' : '#adb5bd');
+      var label = n.type === 0 ? 'ZiGate' : (n.name || hex4(n.short));
+      if (label.length > 16) label = label.slice(0, 15) + '…';
+      var inner;
+      if (n.type === 0) {
+        inner = '<image href="img/logo.png" x="' + (n.x - 13).toFixed(1) + '" y="' + (n.y - 13).toFixed(1) + '" width="26" height="26" preserveAspectRatio="xMidYMid meet"/>';
+      } else if (n.known) {
+        var a = 'img/icon_' + encodeURIComponent(n.model || '-') + '.png';
+        var b = 'img/icon_' + (Number(n.deviceId) || 0) + '.png';
+        inner = '<image href="' + esc(a) + '" data-alt="' + esc(b) + '" data-ini="' + esc(n.name || n.model || '?') +
+          '" onerror="window._zbSvgImgErr(this)" x="' + (n.x - 13).toFixed(1) +
+          '" y="' + (n.y - 13).toFixed(1) + '" width="26" height="26" preserveAspectRatio="xMidYMid meet"/>';
+      } else {
+        inner = '<text x="' + x + '" y="' + (n.y + 5).toFixed(1) + '" text-anchor="middle" font-size="15" font-weight="bold" fill="#6c757d">?</text>';
+      }
+      var bd = BADGE[n.type] || BADGE[3];
+      var dim = focus != null && !near[n.short];
+      svg += '<g data-sa="' + n.short + '" style="cursor:pointer" opacity="' + (dim ? 0.3 : 1) + '"><title>' +
+          esc((n.type === 0 ? 'ZiGate' : (n.name || n.ieee || '')) + ' ' + hex4(n.short) + ' – ' + NET_TYPE[n.type] +
+          (n.status === 2 ? ' – sans réponse' : '') + ' (cliquer : ses liens)') + '</title>' +
+        '<circle cx="' + x + '" cy="' + y + '" r="' + R + '" fill="#fff" stroke="' + stroke +
+          '" stroke-width="' + (n.status === 2 || n.short === focus ? 3 : 1.5) + '"/>' + inner +
+        '<circle cx="' + (n.x + 13).toFixed(1) + '" cy="' + (n.y - 13).toFixed(1) + '" r="7" fill="' + bd[1] + '" stroke="#fff" stroke-width="1.5"/>' +
+        '<text x="' + (n.x + 13).toFixed(1) + '" y="' + (n.y - 10).toFixed(1) + '" text-anchor="middle" font-size="9" font-weight="bold" fill="#fff">' + bd[0] + '</text>' +
+        '<text x="' + x + '" y="' + (n.y + R + 12).toFixed(1) + '" text-anchor="middle" fill="currentColor"' +
+          ' stroke="var(--bs-body-bg, #fff)" stroke-width="3" stroke-linejoin="round" paint-order="stroke">' + esc(label) + '</text></g>';
+    });
+    svg += '</svg>' +
+      '<div class="small text-muted">Pastille : <b style="color:#0d6efd">C</b> coordinateur, <b style="color:#198754">R</b> routeur, ' +
+      '<b style="color:#6c757d">T</b> terminal (end device). ' +
+      'Lien plein : rattachement de chaque appareil à son meilleur voisin plus proche du coordinateur ; pointillé : autre voisin. ' +
+      'Couleur : <span style="color:#198754">LQI ≥ 150</span>, <span style="color:#fd7e14">80 à 149</span>, <span style="color:#dc3545">&lt; 80</span>. ' +
+      'Contour rouge : routeur qui n\'a pas répondu. Cliquer sur un appareil affiche tous ses liens.</div>';
+    $('#zn-graph').html(svg);
+
+    var STATUS = ['à interroger', 'table lue', 'sans réponse', 'non interrogé'];
+    var rows = nodes.slice().sort(function(x, y) {
+      return (x.depthL == null) - (y.depthL == null) || (x.depthL || 0) - (y.depthL || 0) || x.short - y.short;
+    }).map(function(n) {
+      var nb = n.adj.slice().sort(function(x, y) { return y.lqi - x.lqi; }).map(function(p) {
+        var o = other(p, n);
+        return '<span class="text-nowrap">' + esc(o.type === 0 ? 'ZiGate' : (o.name || hex4(o.short))) +
+          ' <span style="color:' + lqiColor(p.lqi) + '">' + p.lqi + '</span></span>';
+      });
+      var parent = n.up ? other(n.up, n) : null;
+      var seenTxt = n.ago != null && n.ago >= 0 ? 'il y a ' + fmtAgo(n.ago) + (n.lqi ? ' (LQI ' + n.lqi + ')' : '') : '-';
+      return '<tr data-sa="' + n.short + '" style="cursor:pointer" class="' + (n.short === focus ? 'table-primary' : (n.status === 2 ? 'table-danger' : '')) + '">' +
+        '<td>' + (n.type === 0 ? 'Coordinateur (ZiGate)' : n.known ? esc(n.name || '-') : '<small class="text-muted">Inconnu de la box</small><br><small>' + esc(n.ieee || '-') + '</small>') + '</td>' +
+        '<td>' + hex4(n.short) + '</td><td>' + NET_TYPE[n.type] + '</td><td>' + (n.depthL != null ? n.depthL : '-') + '</td>' +
+        '<td>' + (parent ? esc(parent.type === 0 ? 'ZiGate' : (parent.name || hex4(parent.short))) : '-') + '</td>' +
+        '<td>' + STATUS[n.status] + (n.status === 1 ? ' (' + n.entries + ')' : '') + '</td>' +
+        '<td class="small">' + seenTxt + '</td>' +
+        '<td class="small">' + (nb.join(', ') || '-') + '</td></tr>';
+    });
+    $('#zn-table').html('<div class="table-responsive"><table class="table table-sm align-middle">' +
+      '<thead><tr><th>Appareil</th><th>Adresse</th><th>Type</th><th>Sauts</th><th>Rattaché à</th><th>Table</th>' +
+      '<th>Dernière trame</th><th>Voisins (LQI)</th></tr></thead><tbody>' +
+      rows.join('') + '</tbody></table></div>');
   }
 
   // Console des trames ZiGate (/logs + /getLogBuffer de la LiXee-Box) :

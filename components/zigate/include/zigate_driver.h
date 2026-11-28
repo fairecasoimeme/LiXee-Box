@@ -414,6 +414,8 @@ void zigate_register_radio_cb(zigate_radio_cb_t cb);
  */
 typedef bool (*zigate_sleepy_cb_t)(uint64_t ieee);
 void zigate_register_sleepy_cb(zigate_sleepy_cb_t cb);
+/** Appareil sur pile d'apres le callback ci-dessus (faux sans callback) */
+bool zigate_device_is_sleepy(uint64_t ieee);
 
 /**
  * Pendant l'appel du callback radio d'un 0x8702 : vrai si l'echec vient d'une
