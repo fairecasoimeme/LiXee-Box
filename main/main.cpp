@@ -888,12 +888,20 @@ static const char *radio_fail_reason(uint8_t status)
 
 /**
  * Accuses radio : regles, et bandeau d'erreur pour un paquet non remis a un
- * appareil (0x8702, comme la LiXee-Box), au plus un par appareil et par minute.
+ * appareil (0x8702), au plus un par appareil et par minute. Seulement apres
+ * une commande de l'utilisateur vers cet appareil : un echec du trafic de fond
+ * (poll, lectures, configuration) n'est pas actionnable et reste au journal
+ * (et dans l'etat radio de l'appareil, page Zigbee).
  */
+#define RADIO_FAIL_USER_WINDOW_S 15
 static void on_zigate_radio(uint16_t msg_type, uint16_t short_addr, uint8_t status)
 {
     rules_on_zigate_radio_result(msg_type, short_addr, status);
     if (msg_type != 0x8702 || status == 0 || zigate_radio_fail_quiet()) return;
+    if (!zigate_user_command_recent(short_addr, RADIO_FAIL_USER_WINDOW_S)) {
+        ESP_LOGI(TAG, "Erreur paquet %02x vers 0x%04X (trafic de fond) : pas de bandeau", status, short_addr);
+        return;
+    }
     static uint16_t last_sa;
     static int64_t last_us;
     int64_t now = esp_timer_get_time();
@@ -942,7 +950,9 @@ static bool device_on_battery(uint64_t ieee)
 static void on_zigbee_device_announce(uint16_t short_addr, uint64_t ieee_addr)
 {
     ESP_LOGI(TAG, "ZB device announce: short=0x%04X ieee=0x%016llX", short_addr, ieee_addr);
-    {
+    // Pendant un appairage seulement : hors fenetre, c'est un appareil connu
+    // qui revient (remise sous tension, changement de parent)
+    if (zigate_permit_join_open()) {
         char msg[96];
         snprintf(msg, sizeof(msg), "Appareil détecté : %016llX", (unsigned long long)ieee_addr);
         notifications_toast(2, msg);

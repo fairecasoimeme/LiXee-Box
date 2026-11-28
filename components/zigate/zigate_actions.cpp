@@ -260,6 +260,7 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
     // prenaient jusqu'ici n'importe quel statut pour le leur.
     uint16_t opcode = 0;
     if (zigate_cmd_out) *zigate_cmd_out = 0;
+    zigate_note_user_command(short_addr);
     esp_err_t err;
     switch (command) {
     case ZB_ACT_ONOFF:

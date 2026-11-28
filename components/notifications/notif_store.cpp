@@ -155,11 +155,15 @@ typedef struct {
 } notif_entry_t;
 
 typedef struct {
-    int8_t state;
-    char   msg[120];
+    int8_t  state;
+    int64_t at_us;                      // date d'ajout (esp_timer)
+    char    msg[120];
 } notif_toast_t;
 
-#define TOAST_MAX 8
+#define TOAST_MAX    8
+// Un bandeau est une information du moment : non lu dans ce delai (aucune
+// page ouverte), il est perdu au lieu de s'afficher en rafale a la connexion
+#define TOAST_TTL_US (30LL * 1000000)
 
 static notif_entry_t   *s_items = NULL;        // du plus ancien au plus recent (PSRAM)
 static int              s_count = 0;
@@ -855,6 +859,7 @@ void notifications_toast(int state, const char *msg)
     }
     notif_toast_t *t = &s_toasts[(s_toast_head + s_toast_n) % TOAST_MAX];
     t->state = (int8_t)state;
+    t->at_us = esp_timer_get_time();
     copy_utf8(t->msg, msg, sizeof(t->msg));
     s_toast_n++;
     unlock();
@@ -865,6 +870,11 @@ bool notifications_toast_take(int *state, char *msg, size_t len)
     if (!s_toasts) return false;
     bool ok = false;
     lock();
+    const int64_t now = esp_timer_get_time();
+    while (s_toast_n > 0 && now - s_toasts[s_toast_head].at_us > TOAST_TTL_US) {
+        s_toast_head = (s_toast_head + 1) % TOAST_MAX;
+        s_toast_n--;
+    }
     if (s_toast_n > 0) {
         notif_toast_t *t = &s_toasts[s_toast_head];
         if (state) *state = t->state;

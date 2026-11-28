@@ -426,6 +426,22 @@ bool zigate_device_is_sleepy(uint64_t ieee);
  */
 bool zigate_radio_fail_quiet(void);
 
+/**
+ * Fenetre d'appairage ouverte (permit join), ou fermee depuis moins de 30 s :
+ * un appareil appaire juste avant la fermeture finit son annonce apres.
+ */
+bool zigate_permit_join_open(void);
+
+/**
+ * Commandes envoyees a un appareil pour l'utilisateur (interface, Matter,
+ * MQTT, regles : zigate_action_send). Un echec de remise 0x8702 n'est
+ * signale en bandeau que s'il suit l'une d'elles ; les echecs du trafic de
+ * fond (lectures, poll, configuration) restent dans le journal.
+ */
+void zigate_note_user_command(uint16_t short_addr);
+/** Commande utilisateur vers short_addr dans les 'window_s' dernieres secondes */
+bool zigate_user_command_recent(uint16_t short_addr, uint32_t window_s);
+
 // --- Enregistrement de callbacks ---
 void zigate_register_attribute_cb(zigate_attribute_cb_t cb);
 void zigate_register_device_announce_cb(zigate_device_announce_cb_t cb);

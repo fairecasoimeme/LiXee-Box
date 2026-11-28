@@ -38,6 +38,9 @@ esp_err_t device_setup_init(void);
  */
 void device_setup_request(uint64_t ieee_addr, bool force);
 
+/** Reconfiguration demandee par l'utilisateur (page Zigbee) : etapes en bandeau. */
+void device_setup_request_user(uint64_t ieee_addr);
+
 /**
  * Au demarrage : charge le template de chaque appareil connu (coefficients,
  * liste de poll) et configure ceux qui ne l'ont jamais ete -- par exemple

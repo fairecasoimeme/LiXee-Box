@@ -44,6 +44,7 @@ static const char *TAG = "DEV_SETUP";
 typedef struct {
     uint64_t ieee;
     bool     force;
+    bool     verbose;   // etapes en bandeau : appairage ou demande de l'utilisateur
 } setup_request_t;
 
 static QueueHandle_t s_queue = NULL;
@@ -347,13 +348,14 @@ static void setup_device(const setup_request_t *req)
                  tmpl->bind_count, tmpl->report_count);
 
         int linky_mode = is_zlinky(&snap) ? zlinky_specific(&snap) : -1;
-        if (s_progress_cb) s_progress_cb(snap.ieee_addr, "Bind en cours...");
+        const bool show = req->verbose && s_progress_cb;
+        if (show) s_progress_cb(snap.ieee_addr, "Bind en cours...");
         send_binds(&snap, tmpl);
-        if (s_progress_cb) s_progress_cb(snap.ieee_addr, "Configuration des rapports...");
+        if (show) s_progress_cb(snap.ieee_addr, "Configuration des rapports...");
         send_reports(&snap, tmpl, linky_mode);
         if (!is_zlinky(&snap)) send_initial_reads(&snap, tmpl);
         zigate_devices_set_configured(snap.ieee_addr, true);
-        if (s_progress_cb) s_progress_cb(snap.ieee_addr, "Configuration OK");
+        if (show) s_progress_cb(snap.ieee_addr, "Configuration OK");
     }
 
     // Version logicielle, lue a l'appairage comme la LiXee-Box. Au demarrage
@@ -413,14 +415,26 @@ esp_err_t device_setup_init(void)
     return ESP_OK;
 }
 
-void device_setup_request(uint64_t ieee_addr, bool force)
+static void request(uint64_t ieee_addr, bool force, bool verbose)
 {
     if (!s_queue) return;
-    setup_request_t req = { ieee_addr, force };
+    setup_request_t req = { ieee_addr, force, verbose };
     if (xQueueSend(s_queue, &req, 0) != pdTRUE) {
         ESP_LOGW(TAG, "File de configuration pleine, 0x%016llX ignore",
                  (unsigned long long)ieee_addr);
     }
+}
+
+void device_setup_request(uint64_t ieee_addr, bool force)
+{
+    // Etapes affichees pendant un appairage seulement : une configuration de
+    // fond (demarrage, modele recu tard) ne concerne pas l'utilisateur
+    request(ieee_addr, force, zigate_permit_join_open());
+}
+
+void device_setup_request_user(uint64_t ieee_addr)
+{
+    request(ieee_addr, true, true);
 }
 
 void device_setup_register_template_cb(device_setup_template_cb_t cb) { s_template_cb = cb; }

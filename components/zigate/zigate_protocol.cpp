@@ -248,6 +248,48 @@ void zigate_register_sleepy_cb(zigate_sleepy_cb_t cb) { s_sleepy_cb = cb; }
 bool zigate_device_is_sleepy(uint64_t ieee) { return s_sleepy_cb && s_sleepy_cb(ieee); }
 bool zigate_radio_fail_quiet(void) { return s_fail_quiet; }
 
+#define PERMIT_JOIN_GRACE_S 30
+bool zigate_permit_join_open(void)
+{
+    const uint32_t until = g_zigate_coord.permit_join_until;
+    if (until == UINT32_MAX) return true;
+    return until && zigate_uptime_s() < until + PERMIT_JOIN_GRACE_S;
+}
+
+// Dernieres commandes utilisateur (adresse, date) : petit anneau
+#define USER_CMD_SLOTS 8
+static portMUX_TYPE s_user_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint16_t s_user_sa[USER_CMD_SLOTS];
+static uint32_t s_user_s[USER_CMD_SLOTS];
+static uint8_t  s_user_next;
+
+void zigate_note_user_command(uint16_t short_addr)
+{
+    const uint32_t now = zigate_uptime_s();
+    taskENTER_CRITICAL(&s_user_mux);
+    int slot = -1;
+    for (int i = 0; i < USER_CMD_SLOTS; i++)
+        if (s_user_s[i] && s_user_sa[i] == short_addr) { slot = i; break; }
+    if (slot < 0) {
+        slot = s_user_next;
+        s_user_next = (uint8_t)((s_user_next + 1) % USER_CMD_SLOTS);
+    }
+    s_user_sa[slot] = short_addr;
+    s_user_s[slot] = now ? now : 1;
+    taskEXIT_CRITICAL(&s_user_mux);
+}
+
+bool zigate_user_command_recent(uint16_t short_addr, uint32_t window_s)
+{
+    const uint32_t now = zigate_uptime_s();
+    bool hit = false;
+    taskENTER_CRITICAL(&s_user_mux);
+    for (int i = 0; i < USER_CMD_SLOTS && !hit; i++)
+        hit = s_user_s[i] && s_user_sa[i] == short_addr && now - s_user_s[i] <= window_s;
+    taskEXIT_CRITICAL(&s_user_mux);
+    return hit;
+}
+
 static void notify_radio(uint16_t msg, uint16_t short_addr, uint8_t status)
 {
     if (s_radio_cb) s_radio_cb(msg, short_addr, status);
@@ -736,8 +778,26 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
                 ieee = (ieee << 8) | pkt->payload[2 + i];
             }
             uint8_t mac_cap = pkt->payload[10];
-            ESP_LOGI(TAG, "Device Announce: short=0x%04X ieee=0x%016llX macCap=0x%02X",
-                     short_addr, ieee, mac_cap);
+            // 12e octet : type d'arrivee, seulement quand l'appareil s'associe
+            // directement a la ZiGate (evenement NWK "nouveau noeud", u8Rejoin :
+            // 0 association, sinon rejoin). Le Device_annce relaye par un routeur
+            // n'a que 11 octets.
+            const bool has_join_type = pkt->length >= 12;
+            const uint8_t join_type = has_join_type ? pkt->payload[11] : 0;
+            ESP_LOGI(TAG, "Device Announce: short=0x%04X ieee=0x%016llX macCap=0x%02X%s",
+                     short_addr, ieee, mac_cap,
+                     !has_join_type ? "" : (join_type ? " (rejoin)" : " (association)"));
+
+            // Appareil deja configure qui revient sur le reseau (remise sous
+            // tension, changement de parent) : il garde ses binds et ses
+            // rapports. Rejoin annonce par la ZiGate, ou annonce hors fenetre
+            // d'appairage (une nouvelle association est alors impossible).
+            // Seuls un appairage (fenetre ouverte) ou "Reconfigurer" relancent
+            // la decouverte et la configuration.
+            const zigate_device_t *known = zigate_devices_find_by_ieee(ieee);
+            const bool configured = known && known->configured && known->ep_count > 0;
+            const bool rejoin = configured &&
+                (has_join_type ? join_type != 0 : !zigate_permit_join_open());
 
             // Pour l'assistant d'appairage : appareil arrive ou revenu
             g_zigate_coord.last_join_ieee  = ieee;
@@ -757,6 +817,10 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
             // Callback
             if (s_announce_cb) {
                 s_announce_cb(short_addr, ieee);
+            }
+            if (rejoin) {
+                ESP_LOGI(TAG, "0x%04X : retour d'un appareil configure, configuration conservee", short_addr);
+                break;
             }
 
             // Protection contre la double decouverte:

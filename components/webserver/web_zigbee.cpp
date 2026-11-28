@@ -1460,7 +1460,7 @@ static esp_err_t post_configure(httpd_req_t *req, cJSON *j)
 {
     zigate_device_t *d = body_device(j);
     if (!d) return send_not_found(req, "Appareil inconnu");
-    device_setup_request(d->ieee_addr, true);
+    device_setup_request_user(d->ieee_addr);
     return send_status(req, "200 OK", "Configuration (bind, reporting) relancee");
 }
 
