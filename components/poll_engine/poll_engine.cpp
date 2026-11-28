@@ -10,6 +10,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <dirent.h>
 
 #include "freertos/FreeRTOS.h"
@@ -228,6 +229,56 @@ static void scan_all_devices(void)
  * Mais dans les templates originaux, "poll" peut etre en nombre de cycles (1 = 60s).
  * On detecte: si poll < 1000, c'est en cycles (on multiplie par 60000).
  */
+/** Cluster ecrit en decimal puis relu en hexadecimal, tronque a 16 bits ("1794" -> 0x1794, "65382" -> 0x5382). */
+static uint16_t decimal_read_as_hex(uint16_t cluster)
+{
+    char s[8];
+    snprintf(s, sizeof(s), "%u", (unsigned)cluster);
+    return (uint16_t)strtoul(s, NULL, 16);
+}
+
+/**
+ * Repare une poll list abimee par un ancien firmware : le cluster d'un
+ * fichier Arduino ("1794" pour 0x0702) avait ete relu en hexadecimal puis
+ * reenregistre ("0x1794"). La lecture des fichiers est corrigee, mais ces
+ * entrees, gardees telles quelles, lisaient chaque cycle des clusters
+ * inexistants (ZLinky : 0x5382, 0x2820, 0x1794, 0x2817) et les vrais
+ * attributs (0B01, 0702/0020, FF66...) n'etaient plus relus.
+ * Seule une entree dont le cluster est absent du template et qui correspond
+ * exactement a un cluster du template ainsi deforme est reparee, ou retiree
+ * si la bonne lecture existe deja. Renvoie le nombre d'entrees touchees.
+ */
+static int repair_decimal_clusters(device_data_t *dd)
+{
+    const devdata_template_t *tmpl = dd->tmpl;
+    int fixed = 0;
+    for (int k = 0; k < dd->poll_count; ) {
+        devdata_poll_item_t *pi = &dd->poll_list[k];
+        bool in_tmpl = false;
+        uint16_t good = 0;
+        for (int i = 0; i < tmpl->state_count && !in_tmpl; i++) {
+            uint16_t c = tmpl->states[i].cluster;
+            if (c == pi->cluster_id) in_tmpl = true;
+            else if (!good && c != decimal_read_as_hex(c) && decimal_read_as_hex(c) == pi->cluster_id) good = c;
+        }
+        if (in_tmpl || !good) { k++; continue; }
+        bool dup = false;
+        for (int j = 0; j < dd->poll_count && !dup; j++)
+            dup = j != k && dd->poll_list[j].cluster_id == good && dd->poll_list[j].attr_id == pi->attr_id;
+        ESP_LOGW(TAG, "Device 0x%016llX : lecture 0x%04X/0x%04X -> cluster 0x%04X%s",
+                 (unsigned long long)dd->ieee_addr, pi->cluster_id, pi->attr_id, good, dup ? " (doublon retire)" : "");
+        fixed++;
+        if (dup) {
+            memmove(pi, pi + 1, (size_t)(dd->poll_count - k - 1) * sizeof(*pi));
+            dd->poll_count--;
+        } else {
+            pi->cluster_id = good;
+            k++;
+        }
+    }
+    return fixed;
+}
+
 static esp_err_t load_poll_list_from_template(device_data_t *dd)
 {
     if (!dd || !dd->tmpl || !dd->tmpl->loaded) {
@@ -240,6 +291,7 @@ static esp_err_t load_poll_list_from_template(device_data_t *dd)
     // du template v3 : la puissance souscrite (0B01) n'etait alors jamais
     // relue apres un changement de contrat (issue #65).
     const bool merge = dd->poll_count > 0;
+    const int repaired = merge ? repair_decimal_clusters(dd) : 0;
 
     // Seuls les etats marques "poll" dans le template sont scrutes, a la
     // periode indiquee (en minutes, comme le cycle de 60 s de la passerelle
@@ -279,7 +331,7 @@ static esp_err_t load_poll_list_from_template(device_data_t *dd)
         ESP_LOGI(TAG, "Added %d poll items from template for device 0x%016llX",
                  added, (unsigned long long)dd->ieee_addr);
     }
-    if (merge && added > 0) device_data_save(dd->ieee_addr);
+    if (merge && (added > 0 || repaired > 0)) device_data_save(dd->ieee_addr);
     return ESP_OK;
 }
 
