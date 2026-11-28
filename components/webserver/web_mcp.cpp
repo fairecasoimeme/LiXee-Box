@@ -362,6 +362,17 @@ static void store_load(void)
     fclose(f);
 }
 
+static bool store_save(void);
+
+bool web_mcp_enabled(void) { return s_enabled; }
+
+esp_err_t web_mcp_set_enabled(bool on)
+{
+    s_enabled = on;
+    ESP_LOGI(TAG, "Serveur MCP %s", on ? "actif" : "desactive");
+    return store_save() ? ESP_OK : ESP_FAIL;
+}
+
 static bool store_save(void)
 {
     cJSON *doc = cJSON_CreateObject();

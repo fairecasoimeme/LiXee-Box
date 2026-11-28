@@ -156,7 +156,7 @@ Toutes ces routes demandent la session (sauf `/api/ip/wake`) et passent par les 
 ## 9. Activation et coût
 
 - **Compilation :** option Kconfig `LIXEE_IP_DEVICES`, activée par défaut. Désactivée, rien n'est compilé.
-- **Exécution :** module désactivé par défaut (`modules.ip` dans `/api/system/info`, case dans la page Réseau). Désactivé, la tâche n'est pas créée.
+- **Exécution :** module désactivé par défaut (`modules.ip` dans `/api/system/info`), activé depuis Config > **Modules** (§18) ou la page Appareils IP. Désactivé, la tâche n'est pas créée et le menu Appareils IP est masqué.
 - **Ressources :** une tâche, environ 10 Ko de RAM interne pendant un échange, environ 1 Ko de PSRAM par appareil. Au plus **32 appareils**.
 
 ## 10. Points validés (21/11/2026, priorité aux Shelly)
@@ -318,3 +318,14 @@ WiFi et redémarrage demandent le droit **Modification des réglages**, accordé
 Une mesure d'un modèle devient modifiable avec `"writable": true` et `"set"` : URL avec `{value}`, la valeur de l'appareil (valeur brute rangée / `scale`). La fiche affiche alors le champ et le bouton « Écrire » : `POST /api/zigbee/write` reconnaît un appareil IP et passe par `ip_devices_write()` (mise en file, envoi par la tâche `ipdev`, puis relevé). « Lire » relève l'appareil (`/api/zigbee/read`). L'outil MCP `save_ip_model` connaît ces champs ; `save_ip_model` vérifie la longueur de `set`.
 
 Modèle go-e : **courant de charge** (`amp`), **forçage** (`frc` 0 auto, 1 arrêt, 2 marche) et **phases** (`psm` 0 auto, 1 monophasé, 2 triphasé, ajouté au relevé) sont réglables. Testé contre le faux go-e : écritures par la route et par le bouton de la fiche, valeurs relues ; refus d'une mesure non réglable et d'une valeur non numérique.
+
+## 18. Page Config > Modules (28/11/2026)
+
+Page `#configModules` (`page_modules.js`), routes `GET/POST /api/modules` (`components/webserver/web_modules.cpp`). Premier niveau des plugins : on n'active que les modules utiles, un module inactif ne démarre ni tâche ni connexion et ses menus sont masqués (`data-mod` dans `index.html`, d'après `/api/system/info` → `modules`). Les réglages et appareils sont conservés.
+
+- **Matériel détecté** (lecture seule) : Zigbee, LoRa, Ethernet.
+- **Modules optionnels** : Matter (appliqué au redémarrage, `"reboot":true` tant que le réglage diffère de celui du démarrage), Appareils IP, Freebox (nécessite Appareils IP : 409 sinon ; couper Appareils IP coupe la Freebox), Assistants IA (MCP), MQTT (rechargé à chaud), notifications push (409 sans adresse de serveur, même règle que la page Web Push).
+- `POST /api/modules {"module":"mqtt","on":true}` rend l'état complet et un `message`. Les interrupteurs sont les mêmes réglages que ceux des pages de chaque module.
+- Les icônes de la page sont reprises des entrées du menu (mêmes dessins Zigbee, LoRa, Matter, MQTT…). `app.js` masque les menus (classe `d-none`) au lieu de les retirer ; `LixeeApp.refreshModules()` les réapplique après un changement.
+
+Testé sur la Pro : lecture, bascules Freebox / Assistants IA (`/mcp` répond 404 une fois coupé) / MQTT / Matter (drapeau de redémarrage), refus push sans serveur, refus Freebox sans Appareils IP, refus des routes Freebox module coupé, menus masqués selon l'état.

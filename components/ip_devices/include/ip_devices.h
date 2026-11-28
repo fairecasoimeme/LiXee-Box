@@ -155,6 +155,10 @@ uint64_t ip_devices_mac_key(const char *mac);
 
 /** Operation du pilote Freebox (fbx_op_t) confiee a la tache ipdev. */
 esp_err_t ip_devices_fbx_op(int op);
+
+/** Module Freebox (Config > Modules). L'activer necessite Appareils IP (ESP_ERR_INVALID_STATE). */
+bool ip_devices_fbx_enabled(void);
+esp_err_t ip_devices_fbx_set_enabled(bool on);
 esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary, size_t len);
 char *ip_devices_fetch(const char *ip, uint16_t port, const char *path, const char *auth,
                        const char *user, const char *pass, char *err, size_t err_len);

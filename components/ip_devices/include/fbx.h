@@ -17,6 +17,10 @@
 /** Configuration (/littlefs/config/freebox.json) lue au demarrage. */
 void fbx_init(void);
 
+/** Module Freebox (Config > Modules) : inactif, aucun appel a la Freebox. */
+bool fbx_enabled(void);
+void fbx_set_enabled(bool on);
+
 /**
  * Releve synthetique d'un appareil pilote par la Freebox, en JSON dans buf :
  *  what "freebox" : {"connection":{...},"wifi":{"enabled"},"system":{...},"home":{"any"}}

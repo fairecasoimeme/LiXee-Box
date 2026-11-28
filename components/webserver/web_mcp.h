@@ -19,6 +19,10 @@ extern "C" {
 /** Enregistre /mcp et /api/mcp (avant le handler des fichiers statiques). */
 void web_mcp_register(httpd_handle_t server);
 
+/** Serveur MCP actif (Config > Modules, page Assistants IA). */
+bool web_mcp_enabled(void);
+esp_err_t web_mcp_set_enabled(bool on);
+
 /**
  * Execution d'un outil. args : objet "arguments" de tools/call (jamais NULL,
  * objet vide a defaut). Renvoie le texte du resultat (JSON le plus souvent),

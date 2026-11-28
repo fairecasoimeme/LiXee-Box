@@ -63,6 +63,7 @@ static const char *TAG = "FBX";
 
 typedef struct {
     // Configuration (enregistree)
+    bool     enabled;           // module Freebox (Config > Modules)
     char     host[64];
     char     token[80];
     int      track_id;
@@ -112,6 +113,7 @@ static void save_config(void)
 {
     cJSON *o = cJSON_CreateObject();
     lock();
+    cJSON_AddBoolToObject(o, "enabled", S.enabled);
     cJSON_AddStringToObject(o, "host", S.host);
     cJSON_AddStringToObject(o, "key", S.token);           // masque par l'API fichiers
     cJSON_AddNumberToObject(o, "trackId", S.track_id);
@@ -151,10 +153,31 @@ void fbx_init(void)
     if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "trackId"))) S.track_id = v->valueint;
     if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "awayMin")) && v->valueint >= 1) S.away_min = v->valueint;
     if (cJSON_IsString(v = cJSON_GetObjectItem(o, "auth"))) strlcpy(S.auth, v->valuestring, sizeof(S.auth));
+    // Module : actif par defaut si une Freebox etait deja autorisee (fichier d'avant Config > Modules)
+    v = cJSON_GetObjectItem(o, "enabled");
+    S.enabled = cJSON_IsBool(v) ? cJSON_IsTrue(v) : S.token[0] != '\0';
     // Attente interrompue par un redemarrage : a refaire
     if (!strcmp(S.auth, "pending")) strlcpy(S.auth, S.token[0] ? "timeout" : "none", sizeof(S.auth));
     cJSON_Delete(o);
-    ESP_LOGI(TAG, "Freebox %s, acces %s", S.host[0] ? S.host : "non configuree", S.auth);
+    ESP_LOGI(TAG, "Module Freebox %s : %s, acces %s", S.enabled ? "actif" : "inactif",
+             S.host[0] ? S.host : "non configuree", S.auth);
+}
+
+bool fbx_enabled(void) { return S.enabled; }
+
+void fbx_set_enabled(bool on)
+{
+    lock();
+    S.enabled = on;
+    if (!on) {
+        S.session[0] = '\0';
+        if (!strcmp(S.auth, "pending")) strlcpy(S.auth, S.token[0] ? "timeout" : "none", sizeof(S.auth));
+        free(S.hosts_json);
+        S.hosts_json = NULL;
+    }
+    unlock();
+    save_config();
+    ESP_LOGI(TAG, "Module Freebox %s", on ? "actif" : "inactif");
 }
 
 const char *fbx_host(void) { return S.host; }
@@ -437,6 +460,7 @@ static void note_presence(const char *ref, bool present)
 esp_err_t fbx_fetch(const char *host, const char *what, const char *ref, char *buf, size_t cap,
                     char *err, size_t err_len)
 {
+    if (!S.enabled) { snprintf(err, err_len, "module Freebox désactivé"); return ESP_ERR_INVALID_STATE; }
     if (!s_buf) s_buf = (char *)heap_caps_malloc(BUF_CAP, MALLOC_CAP_SPIRAM);
     if (!s_buf) { snprintf(err, err_len, "mémoire"); return ESP_ERR_NO_MEM; }
     if (host && host[0] && strcmp(host, S.host)) fbx_set_host(host);
@@ -513,6 +537,7 @@ done:
 
 esp_err_t fbx_action(const char *host, const char *cmd, char *err, size_t err_len)
 {
+    if (!S.enabled) { snprintf(err, err_len, "module Freebox désactivé"); return ESP_ERR_INVALID_STATE; }
     if (!s_buf) s_buf = (char *)heap_caps_malloc(BUF_CAP, MALLOC_CAP_SPIRAM);
     if (!s_buf) { snprintf(err, err_len, "mémoire"); return ESP_ERR_NO_MEM; }
     if (host && host[0] && strcmp(host, S.host)) fbx_set_host(host);
@@ -635,6 +660,7 @@ static void hosts_refresh(void)
 
 void fbx_run_op(int op)
 {
+    if (!S.enabled) return;
     if (!s_buf) s_buf = (char *)heap_caps_malloc(BUF_CAP, MALLOC_CAP_SPIRAM);
     if (!s_buf) return;
     if (op == FBX_OP_AUTHORIZE) authorize_start();
@@ -643,7 +669,7 @@ void fbx_run_op(int op)
 
 void fbx_tick(void)
 {
-    if (!strcmp(S.auth, "pending") && now_us() >= S.auth_next_us && s_buf) authorize_poll();
+    if (S.enabled && !strcmp(S.auth, "pending") && now_us() >= S.auth_next_us && s_buf) authorize_poll();
     if (s_cli && now_us() - s_cli_used_us > IDLE_CLOSE_US) cli_close();
 }
 
@@ -654,6 +680,7 @@ void fbx_tick(void)
 void fbx_status_json(cJSON *out)
 {
     lock();
+    cJSON_AddBoolToObject(out, "enabled", S.enabled);
     cJSON_AddStringToObject(out, "host", S.host);
     cJSON_AddStringToObject(out, "auth", S.auth);
     cJSON_AddBoolToObject(out, "session", S.session[0] != '\0');
@@ -681,6 +708,8 @@ char *fbx_hosts_json(void)
 #include "fbx.h"
 #include <string.h>
 void fbx_init(void) {}
+bool fbx_enabled(void) { return false; }
+void fbx_set_enabled(bool) {}
 esp_err_t fbx_fetch(const char *, const char *, const char *, char *, size_t, char *, size_t) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t fbx_action(const char *, const char *, char *, size_t) { return ESP_ERR_NOT_SUPPORTED; }
 void fbx_tick(void) {}

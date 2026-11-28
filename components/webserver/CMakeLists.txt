@@ -16,6 +16,7 @@ idf_component_register(
         "web_mcp.cpp"
         "web_mcp_tools.cpp"
         "web_mcp_oauth.cpp"
+        "web_modules.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

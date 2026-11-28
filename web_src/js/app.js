@@ -133,7 +133,8 @@
     loadScripts: loadScripts,
     CHART_LIBS: CHART_LIBS,
     params: function() { return routeParams; },
-    modules: function() { return activeModules; }
+    modules: function() { return activeModules; },
+    refreshModules: refreshModules
   };
 
   window.addEventListener('hashchange', navigate);
@@ -181,16 +182,21 @@
   }
 
   // Menus propres a un module (attribut data-mod="lora" ou "zigbee,lora") :
-  // retires si aucun des modules listes n'est present, comme le faisait
-  // /modules.js sur la LiXee-Box.
+  // masques si aucun des modules listes n'est present ou actif, comme le
+  // faisait /modules.js sur la LiXee-Box. Masques et non retires : la page
+  // Config > Modules les reaffiche (refreshModules) et reprend leurs icones.
   var activeModules = {};
   function applyModules(mods) {
     activeModules = mods;
     $('[data-mod]').each(function() {
       var wanted = String($(this).attr('data-mod')).split(',');
       var present = wanted.some(function(m) { return mods[$.trim(m)]; });
-      if (!present) $(this).remove();
+      $(this).toggleClass('d-none', !present);
     });
+  }
+  function refreshModules() {
+    $.ajax({ url: '/api/system/info', dataType: 'json', global: false, cache: false })
+      .done(function(d) { applyModules(d.modules || {}); });
   }
 
   function updateClock() {

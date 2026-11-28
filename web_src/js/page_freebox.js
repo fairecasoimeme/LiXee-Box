@@ -76,6 +76,11 @@
   // ---------------------------------------------------------------- acces
   function renderAccess() {
     if (!st) return;
+    if (st.enabled === false) {
+      setHtml('#fbx-access', '<div class="alert alert-warning mb-0">Module Freebox inactif : activez-le dans ' +
+        '<a href="#configModules">Config &gt; Modules</a>.</div>');
+      return;
+    }
     if (!st.module) {
       setHtml('#fbx-access', '<div class="alert alert-warning mb-0">Activez d\'abord le module dans <a href="#ipDevices">Appareils IP</a> : ' +
         'la Freebox et les téléphones suivis en sont des appareils.</div>');

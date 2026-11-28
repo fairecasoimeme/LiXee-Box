@@ -34,6 +34,8 @@ esp_err_t ip_devices_add_ref(const char *, const char *, const char *, const cha
                              char *err, size_t err_len) { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
 uint64_t ip_devices_mac_key(const char *) { return 0; }
 esp_err_t ip_devices_fbx_op(int) { return ESP_ERR_NOT_SUPPORTED; }
+bool ip_devices_fbx_enabled(void) { return false; }
+esp_err_t ip_devices_fbx_set_enabled(bool) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ip_devices_write(uint64_t, uint16_t, uint16_t, const char *, char *err, size_t err_len)
 { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ip_devices_save_model(const char *, const char *, char *, size_t) { return ESP_ERR_NOT_SUPPORTED; }
@@ -1063,7 +1065,7 @@ static const model_t *probe_model(probe_t *p)
 {
     for (int i = 0; i < s_nmodels; i++) {
         const model_t *m = &s_models[i];
-        if (!m->ndet) continue;
+        if (!m->ndet || (m->fbx && !fbx_enabled())) continue;     // module Freebox inactif
         bool all = true;
         for (int k = 0; k < m->ndet && all; k++) {
             const cJSON *doc = probe_get(p, m->det[k].url, m->auth);
@@ -1519,8 +1521,18 @@ esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref,
     return ESP_OK;
 }
 
+bool ip_devices_fbx_enabled(void) { return fbx_enabled(); }
+
+esp_err_t ip_devices_fbx_set_enabled(bool on)
+{
+    if (on && !s_enabled) return ESP_ERR_INVALID_STATE;         // necessite Appareils IP
+    fbx_set_enabled(on);
+    return ESP_OK;
+}
+
 esp_err_t ip_devices_fbx_op(int op)
 {
+    if (!fbx_enabled()) return ESP_ERR_NOT_SUPPORTED;            // module Freebox inactif
     if (!s_task || !s_q) return ESP_ERR_INVALID_STATE;          // module Appareils IP arrete
     job_t j = { JOB_FBX, 0, op, 0, 0 };
     return xQueueSend(s_q, &j, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
