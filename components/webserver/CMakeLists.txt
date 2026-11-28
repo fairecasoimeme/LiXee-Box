@@ -13,6 +13,9 @@ idf_component_register(
         "web_maint.cpp"
         "web_thermostat.cpp"
         "web_compat.cpp"
+        "web_mcp.cpp"
+        "web_mcp_tools.cpp"
+        "web_mcp_oauth.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

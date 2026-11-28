@@ -6,6 +6,7 @@
 #include "web_server.h"
 #include "web_api.h"
 #include "web_tunnel.h"
+#include "web_mcp.h"
 #include "tunnel.h"
 #include "config_manager.h"
 #include "esp_log.h"
@@ -856,7 +857,9 @@ static esp_err_t options_handler(httpd_req_t *req)
     httpd_resp_set_status(req, "204 No Content");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+    // MCP-Protocol-Version et Mcp-Session-Id : client MCP d'une page web (MCP Inspector)
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers",
+                       "Content-Type, Authorization, X-Requested-With, MCP-Protocol-Version, Mcp-Session-Id");
     httpd_resp_set_hdr(req, "Access-Control-Max-Age", "600");
     return httpd_resp_send(req, NULL, 0);
 }
@@ -1074,6 +1077,16 @@ static esp_err_t plain_trampoline(httpd_req_t *req)
     esp_err_t ret = ((web_handler_fn)req->user_ctx)(req);
     chunked_body_end(req, chunked);
     return ret;
+}
+
+esp_err_t web_server_register_public(httpd_handle_t server, const httpd_uri_t *uri)
+{
+    if (!uri || !uri->handler) return ESP_ERR_INVALID_ARG;
+
+    httpd_uri_t wrapped = *uri;
+    wrapped.handler  = plain_trampoline;
+    wrapped.user_ctx = (void *)uri->handler;
+    return httpd_register_uri_handler(server, &wrapped);
 }
 
 esp_err_t web_server_register_uri(httpd_handle_t server, const httpd_uri_t *uri)
@@ -1366,6 +1379,7 @@ esp_err_t web_server_init(void)
 
     // Enregistrer les handlers API
     web_api_register_handlers(s_server);
+    web_mcp_register(s_server);         // serveur MCP (assistants IA), jeton Bearer
 
     // Handler generique pour les fichiers statiques (wildcard, doit etre le dernier)
     httpd_uri_t static_uri = {

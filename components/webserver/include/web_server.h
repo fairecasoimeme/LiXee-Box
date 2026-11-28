@@ -39,6 +39,13 @@ esp_err_t web_server_stop(void);
  */
 esp_err_t web_server_register_uri(httpd_handle_t server, const httpd_uri_t *uri);
 
+/**
+ * Enregistre un handler SANS le controle de session / Basic : le handler fait
+ * sa propre authentification (serveur MCP : jeton Bearer). Le user_ctx de
+ * l'URI n'est pas transmis.
+ */
+esp_err_t web_server_register_public(httpd_handle_t server, const httpd_uri_t *uri);
+
 httpd_handle_t web_server_get_handle(void);
 
 /** Requete du pont lui-meme (Origin / Referer absent ou egal a l'hote) : pour une route GET qui agit. */
