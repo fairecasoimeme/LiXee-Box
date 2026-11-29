@@ -329,3 +329,5 @@ Page `#configModules` (`page_modules.js`), routes `GET/POST /api/modules` (`comp
 - Les icônes de la page sont reprises des entrées du menu (mêmes dessins Zigbee, LoRa, Matter, MQTT…). `app.js` masque les menus (classe `d-none`) au lieu de les retirer ; `LixeeApp.refreshModules()` les réapplique après un changement.
 
 Testé sur la Pro : lecture, bascules Freebox / Assistants IA (`/mcp` répond 404 une fois coupé) / MQTT / Matter (drapeau de redémarrage), refus push sans serveur, refus Freebox sans Appareils IP, refus des routes Freebox module coupé, menus masqués selon l'état.
+
+**Mise à jour (28/11/2026, soir) :** la Freebox a quitté cette liste. C'est désormais un paquet livré avec le firmware, installé depuis la section Paquets de la même page (voir `PACKAGES.md`). Ses modèles ont quitté `tp/ip.json`.

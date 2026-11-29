@@ -37,7 +37,7 @@
 static const char *TAG = "MAINT_BK";
 
 // Ordre de la LiXee-Box, plus tpu/ (templates de l'utilisateur, issue #84)
-static const char *const BACKUP_DIRS[] = { "db", "config", "debug", "hst", "tp", "tpu", "ir", "bk" };
+static const char *const BACKUP_DIRS[] = { "db", "config", "debug", "hst", "tp", "tpu", "ir", "bk", "pkg" };
 
 #define BK_TMP_SUFFIX "~w"
 

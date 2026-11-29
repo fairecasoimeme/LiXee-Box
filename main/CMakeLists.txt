@@ -14,6 +14,7 @@ idf_component_register(
         notifications
         lora
         ip_devices
+        packages
         tunnel
         maintenance
         config_manager

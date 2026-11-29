@@ -17,6 +17,7 @@ idf_component_register(
         "web_mcp_tools.cpp"
         "web_mcp_oauth.cpp"
         "web_modules.cpp"
+        "web_packages.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -52,4 +53,5 @@ idf_component_register(
         mqtt_manager
         thermostat
         delestage
+        packages
 )

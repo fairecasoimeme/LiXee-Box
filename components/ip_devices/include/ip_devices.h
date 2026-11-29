@@ -83,6 +83,12 @@ char *ip_devices_list_json(void);
 char *ip_devices_models_json(void);
 
 /**
+ * Hote d'une base de service Internet "https://hote[:port]" (rien d'autre :
+ * ni chemin, ni identifiants "@"). false si la base n'a pas cette forme.
+ */
+bool ip_devices_base_host(const char *base, char *host, size_t len);
+
+/**
  * Detection (POST /api/ip/probe) : modele propose, MAC, nom. Bloquant
  * (quelques requetes HTTP de 3 s au plus). A liberer par free().
  */
@@ -159,6 +165,29 @@ esp_err_t ip_devices_fbx_op(int op);
 /** Module Freebox (Config > Modules). L'activer necessite Appareils IP (ESP_ERR_INVALID_STATE). */
 bool ip_devices_fbx_enabled(void);
 esp_err_t ip_devices_fbx_set_enabled(bool on);
+
+/**
+ * Paquets (components/packages) :
+ *  - modeles lus aussi dans /littlefs/pkg/<id>.models.json (meme format que
+ *    tp/ip.json) ; un modele avec "http.base" est un service Internet (HTTPS
+ *    vers cette adresse, certificats du bundle) ;
+ *  - variables {nom} des URL : {date}, {date+1}, sinon reglages du paquet
+ *    (callback, valeur encodee pour l'URL) ;
+ *  - appareil de service : cree sans detection, cle derivee de uid.
+ */
+typedef bool (*ipdev_var_cb_t)(const char *pkg, const char *name, char *out, size_t len);
+void ip_devices_set_var_cb(ipdev_var_cb_t cb);
+void ip_devices_reload_models(void);
+esp_err_t ip_devices_add_service(const char *model, const char *uid, const char *alias,
+                                 uint64_t *ieee_out, char *err, size_t err_len);
+/** Supprime les appareils de ce modele (fiches comprises), renvoie leur nombre. */
+int ip_devices_remove_model(const char *model);
+/** Appareils de ce modele (0 si aucun). */
+int ip_devices_count_model(const char *model);
+/** Releve immediat des appareils de ce modele. */
+void ip_devices_poll_model(const char *model);
+/** Modele connu (charge). */
+bool ip_devices_has_model(const char *key);
 esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary, size_t len);
 char *ip_devices_fetch(const char *ip, uint16_t port, const char *path, const char *auth,
                        const char *user, const char *pass, char *err, size_t err_len);

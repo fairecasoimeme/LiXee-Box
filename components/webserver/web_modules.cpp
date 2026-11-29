@@ -18,6 +18,7 @@
 #include "web_server.h"
 #include "web_mcp.h"
 #include "ip_devices.h"
+#include "packages.h"
 #include "config_manager.h"
 #include "mqtt_manager.h"
 #include "zigate_driver.h"
@@ -140,6 +141,8 @@ static esp_err_t modules_post(httpd_req_t *req)
     } else if (!strcmp(mod, "ip")) {
         if (!on && ip_devices_fbx_enabled()) ip_devices_fbx_set_enabled(false);   // la Freebox en depend
         e = ip_devices_set_enabled(on);
+        // Pilote Freebox rallume si son paquet est installe
+        if (e == ESP_OK && on && packages_is_installed("freebox")) ip_devices_fbx_set_enabled(true);
         msg = on ? "Appareils IP actifs" : "Appareils IP arrêtés";
     } else if (!strcmp(mod, "fbx")) {
         e = ip_devices_fbx_set_enabled(on);

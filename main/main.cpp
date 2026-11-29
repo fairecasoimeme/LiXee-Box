@@ -58,6 +58,7 @@
 #include "ip_devices.h"
 #include "energy_archive.h"
 #include "onoff_history.h"
+#include "packages.h"
 #include "power_stats.h"
 #include "zigate_ir.h"
 #include "group_matter.h"
@@ -1742,6 +1743,7 @@ extern "C" void app_main(void)
     ip_devices_register_report_cb(on_ip_report);
     ip_devices_register_removed_cb(on_ip_removed);
     ip_devices_init();
+    packages_init();            // paquets installes (Config > Modules), migration Freebox
 
     // Enregistrer les callbacks ZiGate
     zigate_register_attribute_cb(on_zigbee_attribute_report);

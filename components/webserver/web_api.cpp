@@ -13,6 +13,7 @@
 #include "web_lora.h"
 #include "web_ipdev.h"
 #include "web_modules.h"
+#include "web_packages.h"
 #include "web_mcp.h"
 #include "ip_devices.h"
 #include "web_thermostat.h"
@@ -2331,6 +2332,7 @@ esp_err_t web_api_register_handlers(httpd_handle_t server)
     web_lora_register(server);
     web_ipdev_register(server);
     web_modules_register(server);       // page Config > Modules
+    web_packages_register(server);      // paquets (catalogue, installation)
     web_notif_register(server);
     web_thermostat_register(server);
     web_compat_register(server);

@@ -1,0 +1,221 @@
+{
+ "id": "freebox",
+ "name": "Freebox",
+ "version": "1.0.0",
+ "author": "LiXee",
+ "category": "box",
+ "icon": "router",
+ "description": "Débits, WiFi et redémarrage de la Freebox, présence des téléphones sur le réseau. Accès à valider sur l'écran de la Freebox.",
+ "minFirmware": "3.4",
+ "page": "#freebox",
+ "requires": {
+  "modules": [
+   "ip"
+  ],
+  "driver": "freebox"
+ },
+ "permissions": {
+  "lan": true,
+  "internet": [],
+  "control": true
+ },
+ "settings": [],
+ "models": {
+  "Freebox": [
+   {
+    "http": {
+     "label": "Freebox (serveur Delta, Pop, Revolution...)",
+     "vendor": "Free",
+     "driver": "freebox",
+     "auth": "none",
+     "poll": [
+      "freebox"
+     ],
+     "detect": [
+      {
+       "url": "/api_version",
+       "path": "api_domain"
+      },
+      {
+       "url": "/api_version",
+       "path": "api_base_url"
+      }
+     ],
+     "serial": {
+      "url": "/api_version",
+      "path": "uid"
+     },
+     "name": {
+      "url": "/api_version",
+      "path": "device_name"
+     }
+    },
+    "status": [
+     {
+      "name": "WiFi",
+      "cluster": "0006",
+      "attribut": 0,
+      "json": "wifi.enabled",
+      "visible": 1,
+      "mqtt_device_class": "switch",
+      "mqtt_icon": "wifi"
+     },
+     {
+      "name": "Internet (1 en ligne, 0 coupe)",
+      "cluster": "FF20",
+      "attribut": 0,
+      "json": "connection.state",
+      "map": {
+       "up": 1,
+       "down": 0,
+       "going_up": 0,
+       "going_down": 0
+      },
+      "type": "numeric",
+      "visible": 1,
+      "mqtt_icon": "web"
+     },
+     {
+      "name": "Debit descendant",
+      "cluster": "FF20",
+      "attribut": 1,
+      "json": "connection.rate_down",
+      "scale": 0.008,
+      "type": "numeric",
+      "visible": 1,
+      "unit": "kb/s",
+      "mqtt_state_class": "measurement"
+     },
+     {
+      "name": "Debit montant",
+      "cluster": "FF20",
+      "attribut": 2,
+      "json": "connection.rate_up",
+      "scale": 0.008,
+      "type": "numeric",
+      "visible": 1,
+      "unit": "kb/s",
+      "mqtt_state_class": "measurement"
+     },
+     {
+      "name": "Bande passante descendante",
+      "cluster": "FF20",
+      "attribut": 3,
+      "json": "connection.bandwidth_down",
+      "scale": 1e-06,
+      "type": "numeric",
+      "visible": 1,
+      "unit": "Mb/s"
+     },
+     {
+      "name": "Bande passante montante",
+      "cluster": "FF20",
+      "attribut": 4,
+      "json": "connection.bandwidth_up",
+      "scale": 1e-06,
+      "type": "numeric",
+      "visible": 1,
+      "unit": "Mb/s"
+     },
+     {
+      "name": "Quelqu'un a la maison",
+      "cluster": "0406",
+      "attribut": 0,
+      "json": "home.any",
+      "type": "numeric",
+      "visible": 1,
+      "mqtt_device_class": "occupancy"
+     },
+     {
+      "name": "Telephones presents",
+      "cluster": "FF20",
+      "attribut": 5,
+      "json": "home.count",
+      "type": "numeric",
+      "visible": 1
+     },
+     {
+      "name": "En marche depuis",
+      "cluster": "FF20",
+      "attribut": 6,
+      "json": "system.uptime_val",
+      "scale": 0.000277778,
+      "type": "numeric",
+      "visible": 1,
+      "unit": "h"
+     },
+     {
+      "name": "Temperature",
+      "cluster": "0402",
+      "attribut": 0,
+      "json": "system.temp_cpum",
+      "scale": 100,
+      "coefficient": 0.01,
+      "type": "float",
+      "visible": 1,
+      "unit": "°C",
+      "mqtt_device_class": "temperature"
+     }
+    ],
+    "action": [
+     {
+      "name": "WiFi ON",
+      "command": 146,
+      "endpoint": 1,
+      "value": 1,
+      "http": "fbx:wifi_on"
+     },
+     {
+      "name": "WiFi OFF",
+      "command": 146,
+      "endpoint": 1,
+      "value": 0,
+      "http": "fbx:wifi_off"
+     },
+     {
+      "name": "Redemarrer la Freebox",
+      "command": 501,
+      "endpoint": 1,
+      "value": 1,
+      "http": "fbx:reboot"
+     }
+    ]
+   }
+  ],
+  "Freebox-Presence": [
+   {
+    "http": {
+     "label": "Presence (appareil vu par la Freebox)",
+     "vendor": "Free",
+     "driver": "freebox",
+     "auth": "none",
+     "poll": [
+      "host"
+     ]
+    },
+    "status": [
+     {
+      "name": "Presence",
+      "cluster": "0406",
+      "attribut": 0,
+      "json": "present",
+      "type": "numeric",
+      "visible": 1,
+      "mqtt_device_class": "presence"
+     },
+     {
+      "name": "Derniere activite (min)",
+      "cluster": "FF20",
+      "attribut": 10,
+      "json": "minutes_since",
+      "type": "numeric",
+      "visible": 1,
+      "unit": "min"
+     }
+    ],
+    "action": []
+   }
+  ]
+ },
+ "devices": []
+}

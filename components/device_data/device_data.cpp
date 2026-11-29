@@ -1363,6 +1363,11 @@ static char *read_template_file(const char *dir, const char *file)
  */
 static char *read_resolved_template(const char *file, const char *model, bool *user_tpl)
 {
+    // Chemin absolu : fichier de modeles d'un paquet (/littlefs/pkg/<id>.models.json)
+    if (file && file[0] == '/') {
+        *user_tpl = false;
+        return read_file(file, NULL);
+    }
     char *user = read_template_file(DEVDATA_TPU_DIR, file);
     char *stock = read_template_file(DEVDATA_TP_DIR, file);
     char *pick;
