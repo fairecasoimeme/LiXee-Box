@@ -327,7 +327,18 @@ typedef struct {
     int      ghost_result;       // -1 jamais lance, -2 pas de reponse, sinon nombre d'entrees effacees
     uint32_t frames_rx;
     uint32_t frames_tx;
+    uint32_t last_rx_s;          // derniere trame recue (secondes depuis le demarrage)
 } zigate_coord_info_t;
+
+/** Compteurs de la liaison UART (surveillance, diagnostic). */
+typedef struct {
+    uint32_t bytes_rx;           // octets recus
+    uint32_t last_byte_s;        // dernier octet recu (secondes depuis le demarrage)
+    uint32_t bad_frames;         // trames rejetees (somme de controle, longueur)
+    uint32_t dropped;            // trames perdues, file de traitement pleine
+    bool     suspended;          // liaison suspendue (programmation du module)
+} zigate_link_stats_t;
+void zigate_link_stats(zigate_link_stats_t *out);
 
 /** Copie de l'etat courant du coordinateur. */
 void zigate_get_coord_info(zigate_coord_info_t *out);

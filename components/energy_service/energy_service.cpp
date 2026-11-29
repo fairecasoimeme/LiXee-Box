@@ -21,6 +21,7 @@
 #include "device_data.h"
 #include "config_manager.h"
 #include "zigate_devices.h"
+#include "zigate_health.h"
 #include "poll_engine.h"
 #include "ntp_sync.h"
 
@@ -950,6 +951,22 @@ static bool zlinky_connected(uint64_t zl)
     return false;
 }
 
+/** Secondes depuis la derniere mesure de puissance du ZLinky, -1 si aucune. */
+static long zlinky_age(uint64_t zl)
+{
+    const device_data_t *dd = device_data_find(zl);
+    if (!dd) return -1;
+    uint32_t now = (uint32_t)(esp_log_timestamp() / 1000), best = 0;
+    for (int c = 0; c < dd->cluster_count; c++) {
+        if (dd->clusters[c].cluster_id != 0x0B04) continue;
+        for (int a = 0; a < dd->clusters[c].attr_count; a++) {
+            const devdata_attr_t *at = devdata_attr_at(&dd->clusters[c], a);
+            if ((at->attr_id == 1295 || at->attr_id == 0x0306) && at->last_update > best) best = at->last_update;
+        }
+    }
+    return best ? (long)(now - best) : -1;
+}
+
 static const char *overload_alert(uint64_t zl, int mode)
 {
     int64_t v;
@@ -997,6 +1014,14 @@ char *energy_summary_json(const char *period)
     cJSON_AddBoolToObject(root, "tri", L.tri);
     cJSON_AddBoolToObject(root, "producer", L.producer);
     cJSON_AddBoolToObject(root, "connected", zlinky_connected(r.zl));
+    // Bandeau du ZLinky : depuis quand, et la clé Zigbee en cause ou non (#125)
+    cJSON_AddNumberToObject(root, "lastSeenAgo", (double)zlinky_age(r.zl));
+    {
+        zigate_health_t zh;
+        zigate_health_get(&zh);
+        cJSON_AddBoolToObject(root, "zigbeeMute", zh.state == ZH_MUTE);
+        cJSON_AddBoolToObject(root, "zigbeeCanReset", zh.can_reset);
+    }
     const char *alert = overload_alert(r.zl, L.mode);
     if (alert) cJSON_AddStringToObject(root, "alert", alert);
     else cJSON_AddNullToObject(root, "alert");

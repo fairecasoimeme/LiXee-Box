@@ -76,6 +76,17 @@
     var h = '';
     HW.forEach(function(x) {
       var yes = !!d.hardware[x.k];
+      var txt = esc(yes ? x.yes : x.no), cls = 'text-muted';
+      var b = yes ? badge('bg-success', 'Détecté') : badge('bg-light text-muted border', 'Absent');
+      // Clé Zigbee muette (#125) : detectee, puis plus aucune reponse
+      if (x.k === 'zigbee' && d.hardware.zigbeeMute) {
+        var mn = Math.max(1, Math.round((d.hardware.zigbeeMuteFor || 0) / 60));
+        txt = 'Clé radio muette depuis ' + mn + ' min : ' + (d.hardware.zigbeeCanReset ?
+          'redémarrage de la clé' + (d.hardware.zigbeeResets ? ' (essai ' + d.hardware.zigbeeResets + ')' : '') :
+          'débranchez puis rebranchez la box');
+        cls = 'text-warning-emphasis';
+        b = badge('bg-warning text-dark', 'Muette');
+      }
       h += '<li class="list-group-item d-flex align-items-center gap-3">' + iconOf(x) +
         '<div class="flex-grow-1"><div class="fw-semibold">' + esc(x.name) + '</div>' +
         '<div class="small ' + cls + '">' + txt + '</div></div>' + b + '</li>';

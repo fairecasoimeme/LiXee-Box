@@ -64,6 +64,7 @@
 #include "group_matter.h"
 #include "rules.h"
 #include "notifications.h"
+#include "zigate_health.h"
 #include "lora.h"
 #include "esp_timer.h"
 #include "driver/gpio.h"
@@ -916,6 +917,30 @@ static const char *radio_fail_reason(uint8_t status)
  * (et dans l'etat radio de l'appareil, page Zigbee).
  */
 #define RADIO_FAIL_USER_WINDOW_S 15
+/**
+ * Apres un reset materiel de la ZiGate (surveillance, #125) : reseau, LED,
+ * version et etat, comme au demarrage (sans le reset logiciel).
+ */
+static void zigate_replay_start(void)
+{
+    zigate_send_command(ZIGATE_CMD_NETWORK_STATE, NULL, 0);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    zigate_start_network();
+    vTaskDelay(pdMS_TO_TICKS(200));
+    if (zigate_get_led_pref() >= 0) zigate_set_led(zigate_get_led_pref() != 0);
+    zigate_get_version();
+    vTaskDelay(pdMS_TO_TICKS(200));
+    zigate_get_network_state();
+}
+
+/** Evenements de la surveillance de la ZiGate : notifications, redemarrage. */
+static void on_zigate_health(zh_event_t ev, const char *msg)
+{
+    int type = ev == ZH_EV_RECOVERED ? NOTIF_INFO : ev == ZH_EV_MUTE ? NOTIF_WARNING : NOTIF_ERROR;
+    notifications_add_alert("Zigbee", msg, type, ev == ZH_EV_RECOVERED ? "zigbee_ok" : "zigbee_mute", 0, 0);
+    if (ev == ZH_EV_PROC_STUCK) maintenance_request_reboot(3000);   // traitement bloque : seul un redemarrage le relance
+}
+
 static void on_zigate_radio(uint16_t msg_type, uint16_t short_addr, uint8_t status)
 {
     rules_on_zigate_radio_result(msg_type, short_addr, status);
@@ -1759,6 +1784,8 @@ extern "C" void app_main(void)
 
     // LED de la ZiGate reglee par l'utilisateur : renvoyee a chaque redemarrage
     zigate_set_led_pref(cfg_get_general()->zigate_led);
+    zigate_health_set_restart_cb(zigate_replay_start);
+    zigate_health_set_event_cb(on_zigate_health);
 
     // Sequence d'init ZiGate identique au code de reference (ino.cpp setupZigbeeAndTasks):
     // 1. Reset logiciel (0x0011)
@@ -2027,6 +2054,7 @@ extern "C" void app_main(void)
 
         // Notifications : verifications d'alertes, ecriture differee en flash
         notifications_tick();
+        zigate_health_tick();       // ZiGate muette : verdict, relance (#125)
         onoff_history_tick();       // minutes allumees des prises, ecriture differee
 
         // Heure memorisee chaque heure : repli au demarrage sans NTP

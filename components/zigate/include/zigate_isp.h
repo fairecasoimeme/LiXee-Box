@@ -29,6 +29,13 @@ typedef void (*zigate_isp_progress_cb_t)(int percent, const char *step);
 bool zigate_isp_probe(void);
 
 /**
+ * Essai de la surveillance (#125) : JN5189 redemarre dans son bootloader et
+ * laisse ainsi, liaison active. La ZiGate se tait comme lors d'un blocage ;
+ * seul un reset materiel (surveillance, redemarrage) la relance. Pro seulement.
+ */
+bool zigate_isp_hold(void);
+
+/**
  * Verifie qu'une image ressemble a un firmware JN5189 (pointeur de pile en
  * RAM, vecteur de reset dans l'image). err recoit la raison du refus.
  */

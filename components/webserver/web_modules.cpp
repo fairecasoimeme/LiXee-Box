@@ -22,6 +22,7 @@
 #include "config_manager.h"
 #include "mqtt_manager.h"
 #include "zigate_driver.h"
+#include "zigate_health.h"
 #include "lora.h"
 #include "eth_manager.h"
 
@@ -49,6 +50,15 @@ static cJSON *modules_json(void)
     eth_mgr_get_status(&eth);
     cJSON *hw = cJSON_AddObjectToObject(r, "hardware");
     cJSON_AddBoolToObject(hw, "zigbee", zigate_is_detected());
+    {
+        // Clé muette (#125) : depuis quand, relance en cours ou non
+        zigate_health_t zh;
+        zigate_health_get(&zh);
+        cJSON_AddBoolToObject(hw, "zigbeeMute", zh.state == ZH_MUTE);
+        cJSON_AddNumberToObject(hw, "zigbeeMuteFor", zh.mute_for);
+        cJSON_AddNumberToObject(hw, "zigbeeResets", zh.attempts);
+        cJSON_AddBoolToObject(hw, "zigbeeCanReset", zh.can_reset);
+    }
     cJSON_AddBoolToObject(hw, "lora", lora_is_detected());
     cJSON_AddBoolToObject(hw, "ethernet", eth.detected);
 

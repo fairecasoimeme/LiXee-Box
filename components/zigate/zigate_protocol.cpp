@@ -725,6 +725,7 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
     // Log toutes les reponses en INFO pour le debug initial
     ESP_LOGD(TAG, "RX cmd=0x%04X len=%d lqi=%d", pkt->cmd, pkt->length, pkt->lqi);
     g_zigate_coord.frames_rx++;
+    g_zigate_coord.last_rx_s = zigate_uptime_s();
     zigate_console_frame('<', pkt);
 
     switch (pkt->cmd) {

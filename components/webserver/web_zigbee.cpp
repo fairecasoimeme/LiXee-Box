@@ -47,6 +47,7 @@
 #include "zigate_ir.h"
 #include "zigate_isp.h"
 #include "zigate_netmap.h"
+#include "zigate_health.h"
 #include "board.h"
 #include "maintenance.h"
 #include <sys/stat.h>
@@ -1128,6 +1129,22 @@ static esp_err_t get_coordinator(httpd_req_t *req)
     jw_kint(&w, "ghostResult", ci.ghost_result);
     jw_kint(&w, "framesRx", ci.frames_rx);
     jw_kint(&w, "framesTx", ci.frames_tx);
+    {
+        // Surveillance de la liaison (#125)
+        zigate_health_t zh;
+        zigate_health_get(&zh);
+        static const char *const ST[] = { "ok", "probing", "mute" };
+        jw_kstr(&w, "link", ST[zh.state]);
+        jw_kint(&w, "lastRxAgo", zh.last_rx_ago);
+        jw_kint(&w, "muteFor", zh.mute_for);
+        jw_kstr(&w, "muteCause", zh.cause);
+        jw_kbool(&w, "canReset", zh.can_reset);
+        jw_kint(&w, "resetAttempts", zh.attempts);
+        jw_kint(&w, "recoveries", zh.recoveries);
+        jw_kint(&w, "bytesRx", zh.bytes_rx);
+        jw_kint(&w, "badFrames", zh.bad_frames);
+        jw_kint(&w, "dropped", zh.dropped);
+    }
     jw_kint(&w, "devices", zigate_devices_count());
     jw_kint(&w, "joinSeq", ci.join_seq);
     if (ci.join_seq) {
@@ -1659,6 +1676,10 @@ static esp_err_t post_cmd(httpd_req_t *req, cJSON *j)
         err = zigate_soft_reset();
     } else if (!strcasecmp(cmd, "HardReset")) {
         err = zigate_reset();
+    } else if (!strcasecmp(cmd, "IspHold")) {
+        // Essai de la surveillance : ZiGate muette jusqu'au reset materiel (#125)
+        zigate_console_printf("Essai : JN5189 laisse dans son bootloader (ZiGate muette)");
+        err = zigate_isp_hold() ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
     } else if (!strcasecmp(cmd, "SetLed")) {
         if (!has_value) return send_bad(req, "value requis (0 ou 1)");
         err = zigate_set_led(value != 0);

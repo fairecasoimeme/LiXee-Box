@@ -823,6 +823,18 @@
   }
 
   function renderEnergyStatus(s) {
+    // Bandeau du ZLinky : depuis quand, et la clé Zigbee en cause (#125)
+    if (s.connected === false) {
+      var ago = s.lastSeenAgo, mn = ago > 0 ? Math.max(1, Math.round(ago / 60)) : 0;
+      var t;
+      if (s.zigbeeMute) {
+        t = 'ZLinky muet' + (mn ? ' depuis ' + mn + ' min' : '') + ' : la clé Zigbee ne répond plus. ' +
+          (s.zigbeeCanReset ? 'Redémarrage de la clé en cours.' : 'Débranchez puis rebranchez la box.');
+      } else {
+        t = 'ZLinky muet : ' + (mn ? 'aucune mesure depuis ' + mn + ' min' : 'aucune mesure reçue');
+      }
+      $('#energy-status').text(t);
+    }
     $('#energy-status').toggle(s.connected === false);
     if (s.alert) {
       $('#energyAlert').text('⚠ ' + s.alert);

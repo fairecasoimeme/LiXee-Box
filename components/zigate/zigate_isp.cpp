@@ -11,6 +11,7 @@
 
 #include "zigate_isp.h"
 #include "zigate_driver.h"
+#include "board.h"
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -173,6 +174,14 @@ bool zigate_isp_probe(void)
     bool ok = isp_unlock(2);    // ~0,6 s de plus au demarrage d'une ZiWiFi32
     ESP_LOGI(TAG, "Sonde ISP du JN5189 : %s", ok ? "bootloader present" : "pas de reponse");
     return ok;
+}
+
+bool zigate_isp_hold(void)
+{
+    if (!board_has_zigate_isp()) return false;
+    jn5189_reset(true);
+    ESP_LOGW(TAG, "JN5189 laisse dans son bootloader (essai de la surveillance)");
+    return true;
 }
 
 bool zigate_isp_image_valid(const uint8_t *img, size_t len, char *err, size_t err_len)

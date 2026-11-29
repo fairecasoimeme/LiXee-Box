@@ -48,6 +48,7 @@ static SemaphoreHandle_t s_tx_mutex = NULL;
 static TaskHandle_t  s_proc_task_handle = NULL;
 static QueueHandle_t s_proc_queue = NULL;
 static uint32_t      s_proc_dropped = 0;
+static volatile uint32_t s_bytes_rx, s_last_byte_s, s_bad_frames;   // surveillance (zigate_health)
 
 // Element special de la file : appel d'une fonction sur la tache de
 // traitement (zigate_run_on_proc). Reconnu par une longueur impossible pour
@@ -120,6 +121,8 @@ static void zigate_rx_task(void *arg)
         s_rx_parked = false;
         int len = uart_read_bytes(ZIGATE_UART_NUM, buf, sizeof(buf), pdMS_TO_TICKS(50));
         if (len <= 0) continue;
+        s_bytes_rx += (uint32_t)len;
+        s_last_byte_s = zigate_uptime_s();
 
         for (int i = 0; i < len; i++) {
             uint8_t c = buf[i];
@@ -148,6 +151,7 @@ static void zigate_rx_task(void *arg)
                                      pkt.cmd, (unsigned long)s_proc_dropped);
                         }
                     } else {
+                        s_bad_frames++;
                         ESP_LOGW(TAG, "Decode error (CRC?), dropping frame");
                     }
                 }
@@ -185,8 +189,12 @@ esp_err_t zigate_init(void)
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
     gpio_config(&io_conf);
+    // Entree ISP tiree au niveau haut (resistance interne) : en haute
+    // impedance apres la sonde ISP, la ligne pouvait rester basse et faire
+    // redemarrer le JN5189 dans son bootloader (ZiGate muette, #125)
     io_conf.mode = GPIO_MODE_INPUT;
     io_conf.pin_bit_mask = 1ULL << ZIGATE_FLASH_PIN;
+    io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&io_conf);
 
     // Config UART - buffer RX 4096 comme dans le code de reference
@@ -288,13 +296,24 @@ esp_err_t zigate_uart_suspend(bool suspend)
     return ESP_OK;
 }
 
+void zigate_link_stats(zigate_link_stats_t *out)
+{
+    out->bytes_rx = s_bytes_rx;
+    out->last_byte_s = s_last_byte_s;
+    out->bad_frames = s_bad_frames;
+    out->dropped = s_proc_dropped;
+    out->suspended = s_uart_suspended;
+}
+
 esp_err_t zigate_reset(void)
 {
     ESP_LOGI(TAG, "Resetting ZiGate...");
+    gpio_set_direction((gpio_num_t)ZIGATE_FLASH_PIN, GPIO_MODE_INPUT);   // demarrage du firmware, pas du bootloader
     gpio_set_level((gpio_num_t)ZIGATE_RESET_PIN, 0);
     vTaskDelay(pdMS_TO_TICKS(100));
     gpio_set_level((gpio_num_t)ZIGATE_RESET_PIN, 1);
     vTaskDelay(pdMS_TO_TICKS(1500));  // Attendre le boot de la ZiGate
+    uart_flush_input(ZIGATE_UART_NUM);
     ESP_LOGI(TAG, "ZiGate reset complete");
     return ESP_OK;
 }

@@ -34,6 +34,7 @@
 #include "mqtt_manager.h"
 #include "web_compat.h"
 #include "maintenance.h"
+#include "zigate_health.h"
 #include "board.h"
 #include "status_led.h"
 #include "ntp_sync.h"
@@ -872,6 +873,7 @@ static esp_err_t api_system_info_handler(httpd_req_t *req)
     cJSON_AddStringToObject(board, "power", board_usb_powered() ? "usb" : "poe");
     cJSON *mods = cJSON_AddObjectToObject(root, "modules");
     cJSON_AddBoolToObject(mods, "zigbee", zigate_is_detected());
+    cJSON_AddBoolToObject(mods, "zigbeeMute", zigate_health_is_mute());
     cJSON_AddBoolToObject(mods, "ethernet", eth.detected);
     cJSON_AddBoolToObject(mods, "lora", lora_is_detected());
     cJSON_AddBoolToObject(mods, "ip", ip_devices_enabled());
