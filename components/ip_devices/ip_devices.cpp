@@ -200,6 +200,7 @@ typedef enum { JOB_POLL = 1, JOB_ACTION, JOB_RELOAD, JOB_FBX, JOB_WRITE } job_ki
 typedef struct { job_kind_t kind; uint64_t ieee; int command; uint8_t endpoint; int32_t value; } job_t;
 
 static void reload_models_now(void);
+static SemaphoreHandle_t s_reload_done;     // rechargement fait par la tache ipdev
 
 static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGiveRecursive(s_mx); }
@@ -967,7 +968,7 @@ static void ipdev_task(void *arg)
         TickType_t wait = due ? 0 : pdMS_TO_TICKS((next - t) / 1000 > 0 ? (next - t) / 1000 : 10);
         if (wait > pdMS_TO_TICKS(1000)) wait = pdMS_TO_TICKS(1000);
         if (xQueueReceive(s_q, &j, wait) == pdTRUE) {
-            if (j.kind == JOB_RELOAD) { reload_models_now(); continue; }
+            if (j.kind == JOB_RELOAD) { reload_models_now(); if (s_reload_done) xSemaphoreGive(s_reload_done); continue; }
             if (j.kind == JOB_FBX) { fbx_run_op(j.command); continue; }
             if (!s_enabled) continue;
             if (j.kind == JOB_ACTION) run_action(&j);
@@ -1464,7 +1465,8 @@ esp_err_t ip_devices_scan_start(void)
     if (s_scan_running) return ESP_ERR_INVALID_STATE;
     if (!s_scan) s_scan = (scan_res_t *)heap_caps_calloc(SCAN_MAX, sizeof(scan_res_t), MALLOC_CAP_SPIRAM);
     if (!s_scan) return ESP_ERR_NO_MEM;
-    s_scan_n = s_scan_done = 0;
+    s_scan_n = 0;
+    s_scan_done = 0;
     s_scan_total = 254;
     s_scan_net[0] = '\0';
     s_scan_phase = "ports";
@@ -1878,8 +1880,16 @@ void ip_devices_set_var_cb(ipdev_var_cb_t cb) { s_var_cb = cb; }
 
 void ip_devices_reload_models(void)
 {
+    // Attendu : l'appelant (installation d'un paquet) cree ensuite ses
+    // services et lit la liste des modeles, qui ne doit plus etre en cours
+    // de rechargement
+    if (!s_reload_done) s_reload_done = xSemaphoreCreateBinary();
     job_t j = { JOB_RELOAD, 0, 0, 0, 0 };
-    if (!s_task || !s_q || xQueueSend(s_q, &j, pdMS_TO_TICKS(500)) != pdTRUE) reload_models_now();
+    if (!s_task || !s_q || xTaskGetCurrentTaskHandle() == s_task) { reload_models_now(); return; }
+    if (s_reload_done) xSemaphoreTake(s_reload_done, 0);
+    if (xQueueSend(s_q, &j, pdMS_TO_TICKS(500)) != pdTRUE) { reload_models_now(); return; }
+    if (s_reload_done && xSemaphoreTake(s_reload_done, pdMS_TO_TICKS(10000)) != pdTRUE)
+        ESP_LOGW(TAG, "Rechargement des modeles : pas de fin en 10 s");
 }
 
 esp_err_t ip_devices_add_service(const char *model, const char *uid, const char *alias,
