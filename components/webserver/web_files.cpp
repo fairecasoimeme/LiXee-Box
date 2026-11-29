@@ -24,6 +24,7 @@
 #include "zigate_devices.h"
 #include "device_setup.h"
 #include "device_data.h"
+#include "ip_devices.h"
 #include "lora.h"
 #include "energy_history.h"
 
@@ -410,6 +411,10 @@ static int reload_templates(void)
         snprintf(file, sizeof(file), "%s.json", lem[i].device_id);
         if (device_data_load_template(lem[i].ieee, file, lem[i].model) == ESP_OK) n++;
     }
+    // Appareils IP (#128) : modeles relus (tp/ip.json, tpu/ip.json, paquets)
+    // et templates reappliques ; avant, seulement au demarrage
+    ip_devices_reload_models();
+    n += ip_devices_count();
     ESP_LOGI(TAG, "Templates recharges : %d appareil(s)", n);
     return n;
 }
