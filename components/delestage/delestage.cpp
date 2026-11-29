@@ -365,7 +365,7 @@ esp_err_t delestage_init(void)
     for (int i = 0; i < AVG_SLOTS; i++) for (int c = 0; c < 4; c++) s_samp[i][c] = -1;
     load_file();
     // Pile en RAM interne : la tache ecrit l'etat en flash
-    if (xTaskCreate(delestage_task, "delestage", 4096, NULL, 4, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    if (xTaskCreate(delestage_task, "delestage", 3072, NULL, 4, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     return ESP_OK;
 }
 

@@ -1358,7 +1358,7 @@ esp_err_t thermostat_init(void)
     temp_history_init();
     // Pile en RAM interne : la tache envoie des trames ZiGate, publie vers
     // Matter et enregistre la configuration apres une commande Matter
-    if (xTaskCreate(regulation_task, "thermo", 6144, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    if (xTaskCreate(regulation_task, "thermo", 4608, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     return ESP_OK;
 }
 

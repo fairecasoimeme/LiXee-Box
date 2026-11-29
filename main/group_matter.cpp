@@ -164,7 +164,7 @@ void group_matter_start(void)
 {
     if (s_q) return;
     s_q = xQueueCreate(8, sizeof(gm_msg_t));
-    if (!s_q || xTaskCreate(task, "group_matter", 4096, NULL, 4, NULL) != pdPASS) {
+    if (!s_q || xTaskCreate(task, "group_matter", 4608, NULL, 4, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
         return;
     }

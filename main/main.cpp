@@ -1695,7 +1695,7 @@ extern "C" void app_main(void)
     ESP_ERROR_CHECK(zigate_init());
     wifi_mgr_mdns_update_board();       // carte identifiee par la sonde ISP
     if (board_type() == BOARD_PRO) {
-        xTaskCreate(pro_button_task, "pro_btn", 3072, NULL, 2, NULL);
+        xTaskCreate(pro_button_task, "pro_btn", 2560, NULL, 2, NULL);
     }
     ESP_ERROR_CHECK(zigate_devices_init());
 

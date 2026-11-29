@@ -41,7 +41,7 @@ extern "C" {
 #define POLL_ENGINE_TASK_PRIORITY          3
 
 /** Taille de la stack de la tache (suffisant pour cJSON + logs) */
-#define POLL_ENGINE_TASK_STACK_SIZE     6144    // chaque lecture ZiGate empile paquet + trame encodee + console
+#define POLL_ENGINE_TASK_STACK_SIZE     5120    // chaque lecture ZiGate empile paquet + trame encodee + console
 
 // ============================================================================
 // API publique

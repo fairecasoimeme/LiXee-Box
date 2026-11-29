@@ -997,8 +997,9 @@ static void start_task(void)
     if (!s_q) s_q = xQueueCreate(16, sizeof(job_t));
     // Pile interne : la tache ecrit la flash (fiche, liste), fait du reseau et
     // cree l'endpoint Matter d'un appareil ajoute (7 Ko, comme la tache LoRa)
-    // 9 Ko : connexion TLS du pilote Freebox (poignee de main mbedTLS)
-    if (xTaskCreate(ipdev_task, "ipdev", 9216, NULL, 3, &s_task) != pdPASS) {
+    // 8,5 Ko : TLS vers les services des paquets (chaine RSA possible) ;
+    // 5,7 Ko utilises sur la Pro (Shelly, Tasmota, go-e, Open-Meteo)
+    if (xTaskCreate(ipdev_task, "ipdev", 8704, NULL, 3, &s_task) != pdPASS) {
         s_task = NULL;
         ESP_LOGE(TAG, "Tache ipdev impossible");
     }

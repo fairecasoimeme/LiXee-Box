@@ -179,9 +179,159 @@ static esp_err_t modules_post(httpd_req_t *req)
     return send_obj(req, r, NULL);
 }
 
+// ----------------------------------------------------------------------------
+// GET /api/system/memory : ou part la RAM interne (diagnostic).
+//  - "internal" : total, libre, plus grand bloc, minimum atteint ;
+//  - "tasks" : pile de chaque tache (taille du bloc du tas qui la contient,
+//    0 si statique), en PSRAM ou non, marge jamais utilisee ;
+//  - "blocks" : blocs utilises du tas interne par taille, et les plus gros
+//    (proprietaire : pile ou TCB d'une tache si reconnu).
+// ----------------------------------------------------------------------------
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_private/freertos_debug.h"
+#include "esp_memory_utils.h"
+
+#define MEM_TASKS  48
+#define MEM_TOP    24
+
+typedef struct { uintptr_t ptr; size_t size; } mem_blk_t;
+typedef struct {
+    mem_blk_t top[MEM_TOP];
+    int       ntop;
+    size_t    used, count, bsz[5], bcnt[5];
+    const uintptr_t *stk; const char *const *stkname; int nstk;   // piles des taches (recherche du bloc)
+    size_t   *stksize;
+    struct { intptr_t start, end; size_t used, free; } heaps[12];      // regions du tas (reserve DMA...)
+    int       nheaps;
+} mem_walk_t;
+
+static bool mem_walk_cb(walker_heap_into_t hi, walker_block_info_t b, void *u)
+{
+    mem_walk_t *w = (mem_walk_t *)u;
+    int h = 0;
+    while (h < w->nheaps && w->heaps[h].start != hi.start) h++;
+    if (h == w->nheaps && h < 12) { w->heaps[h].start = hi.start; w->heaps[h].end = hi.end; w->nheaps++; }
+    if (h < 12) { if (b.used) w->heaps[h].used += b.size; else w->heaps[h].free += b.size; }
+    if (!b.used) return true;
+    w->used += b.size;
+    w->count++;
+    static const size_t LIM[] = { 64, 256, 1024, 4096, SIZE_MAX };
+    for (int i = 0; i < 5; i++) if (b.size <= LIM[i]) { w->bsz[i] += b.size; w->bcnt[i]++; break; }
+    uintptr_t p = (uintptr_t)b.ptr;
+    for (int i = 0; i < w->nstk; i++) if (w->stk[i] >= p && w->stk[i] < p + b.size) w->stksize[i] = b.size;
+    // Plus gros blocs (tri par insertion)
+    int k = w->ntop < MEM_TOP ? w->ntop++ : MEM_TOP - 1;
+    if (k == MEM_TOP - 1 && w->ntop == MEM_TOP && w->top[k].size >= b.size) return true;
+    while (k > 0 && w->top[k - 1].size < b.size) { w->top[k] = w->top[k - 1]; k--; }
+    w->top[k].ptr = p;
+    w->top[k].size = b.size;
+    return true;
+}
+
+static esp_err_t memory_get(httpd_req_t *req)
+{
+    TaskSnapshot_t *snap = (TaskSnapshot_t *)heap_caps_calloc(MEM_TASKS, sizeof(TaskSnapshot_t), MALLOC_CAP_SPIRAM);
+    uintptr_t *stk = (uintptr_t *)heap_caps_calloc(MEM_TASKS, sizeof(uintptr_t), MALLOC_CAP_SPIRAM);
+    uintptr_t *tcb = (uintptr_t *)heap_caps_calloc(MEM_TASKS, sizeof(uintptr_t), MALLOC_CAP_SPIRAM);
+    size_t *stksize = (size_t *)heap_caps_calloc(MEM_TASKS, sizeof(size_t), MALLOC_CAP_SPIRAM);
+    const char **names = (const char **)heap_caps_calloc(MEM_TASKS, sizeof(char *), MALLOC_CAP_SPIRAM);
+    mem_walk_t *w = (mem_walk_t *)heap_caps_calloc(1, sizeof(mem_walk_t), MALLOC_CAP_SPIRAM);
+    if (!snap || !stk || !tcb || !stksize || !names || !w) {
+        free(snap); free(stk); free(tcb); free(stksize); free(names); free(w);
+        return error_reply(req, "500 Internal Server Error", "Mémoire");
+    }
+    UBaseType_t tcb_size = 0;
+    uxTaskGetSnapshotAll(snap, 1, &tcb_size);          // taille d'un TCB seulement
+    // Copies faites par le noyau (nom, base de pile, marge) : une tache qui
+    // se termine pendant la requete ne laisse aucun pointeur perime
+    TaskStatus_t *ts = (TaskStatus_t *)heap_caps_calloc(MEM_TASKS, sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM);
+    char (*nbuf)[configMAX_TASK_NAME_LEN] = (char (*)[configMAX_TASK_NAME_LEN])heap_caps_calloc(MEM_TASKS, configMAX_TASK_NAME_LEN, MALLOC_CAP_SPIRAM);
+    uint32_t *hwm = (uint32_t *)heap_caps_calloc(MEM_TASKS, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+    int n = ts && nbuf && hwm ? (int)uxTaskGetSystemState(ts, MEM_TASKS, NULL) : 0;
+    for (int i = 0; i < n; i++) {
+        strlcpy(nbuf[i], ts[i].pcTaskName ? ts[i].pcTaskName : "?", configMAX_TASK_NAME_LEN);
+        names[i] = nbuf[i];
+        stk[i] = (uintptr_t)ts[i].pxStackBase;
+        tcb[i] = (uintptr_t)ts[i].xHandle;              // adresse comparee seulement, jamais lue
+        hwm[i] = ts[i].usStackHighWaterMark;
+    }
+    free(ts);
+    w->stk = stk; w->stkname = names; w->nstk = n; w->stksize = stksize;
+    heap_caps_walk(MALLOC_CAP_INTERNAL, mem_walk_cb, w);
+
+    cJSON *o = cJSON_CreateObject();
+    cJSON *in = cJSON_AddObjectToObject(o, "internal");
+    cJSON_AddNumberToObject(in, "total", (double)heap_caps_get_total_size(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(in, "free", (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(in, "largest", (double)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(in, "minFree", (double)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(in, "used", (double)w->used);
+    cJSON_AddNumberToObject(in, "usedBlocks", (double)w->count);
+    cJSON_AddNumberToObject(in, "dmaFree", (double)heap_caps_get_free_size(MALLOC_CAP_DMA));
+    cJSON_AddNumberToObject(in, "tcbSize", (double)tcb_size);
+    cJSON *hp = cJSON_AddArrayToObject(o, "heaps");
+    for (int i = 0; i < w->nheaps; i++) {
+        cJSON *x = cJSON_CreateObject();
+        char a[12];
+        snprintf(a, sizeof(a), "%08X", (unsigned)w->heaps[i].start);
+        cJSON_AddStringToObject(x, "start", a);
+        cJSON_AddNumberToObject(x, "size", (double)(w->heaps[i].end - w->heaps[i].start));
+        cJSON_AddNumberToObject(x, "used", (double)w->heaps[i].used);
+        cJSON_AddNumberToObject(x, "free", (double)w->heaps[i].free);
+        cJSON_AddBoolToObject(x, "dma", esp_ptr_dma_capable((void *)w->heaps[i].start));
+        cJSON_AddItemToArray(hp, x);
+    }
+    cJSON *bk = cJSON_AddArrayToObject(o, "bySize");
+    static const char *const LAB[] = { "<=64", "<=256", "<=1K", "<=4K", ">4K" };
+    for (int i = 0; i < 5; i++) {
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "size", LAB[i]);
+        cJSON_AddNumberToObject(b, "count", (double)w->bcnt[i]);
+        cJSON_AddNumberToObject(b, "bytes", (double)w->bsz[i]);
+        cJSON_AddItemToArray(bk, b);
+    }
+    size_t stk_int = 0;
+    cJSON *ta = cJSON_AddArrayToObject(o, "tasks");
+    for (int i = 0; i < n; i++) {
+        bool ext = esp_ptr_external_ram((void *)stk[i]);
+        if (!ext) stk_int += stksize[i];
+        cJSON *t = cJSON_CreateObject();
+        cJSON_AddStringToObject(t, "name", names[i] ? names[i] : "?");
+        cJSON_AddNumberToObject(t, "stack", (double)stksize[i]);
+        cJSON_AddStringToObject(t, "where", ext ? "psram" : stksize[i] ? "interne" : "statique");
+        cJSON_AddNumberToObject(t, "unused", (double)hwm[i]);
+        cJSON_AddItemToArray(ta, t);
+    }
+    cJSON_AddNumberToObject(in, "taskStacks", (double)stk_int);
+    cJSON *tp = cJSON_AddArrayToObject(o, "largest");
+    for (int i = 0; i < w->ntop; i++) {
+        const char *own = "";
+        char buf[40] = "";
+        for (int k = 0; k < n && !own[0]; k++) {
+            if (stk[k] >= w->top[i].ptr && stk[k] < w->top[i].ptr + w->top[i].size) { snprintf(buf, sizeof(buf), "pile %s", names[k]); own = buf; }
+            else if (tcb[k] >= w->top[i].ptr && tcb[k] < w->top[i].ptr + w->top[i].size) { snprintf(buf, sizeof(buf), "TCB %s", names[k]); own = buf; }
+        }
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddNumberToObject(b, "size", (double)w->top[i].size);
+        char addr[12];
+        snprintf(addr, sizeof(addr), "%08X", (unsigned)w->top[i].ptr);
+        cJSON_AddStringToObject(b, "addr", addr);
+        cJSON_AddStringToObject(b, "owner", own);
+        cJSON_AddItemToArray(tp, b);
+    }
+    free(snap); free(stk); free(tcb); free(stksize); free(names); free(w); free(nbuf); free(hwm);
+    return send_obj(req, o, NULL);
+}
+
 void web_modules_register(httpd_handle_t server)
 {
     s_matter_boot = main_is_matter_enabled();
+    httpd_uri_t mg = {};
+    mg.uri = "/api/system/memory";
+    mg.method = HTTP_GET;
+    mg.handler = memory_get;
+    web_server_register_uri(server, &mg);
     httpd_uri_t g = {};
     g.uri = "/api/modules";
     g.method = HTTP_GET;
