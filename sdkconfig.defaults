@@ -46,8 +46,8 @@ CONFIG_ETH_SPI_ETHERNET_W5500=y
 
 # --- LwIP (pile reseau IPv4 + IPv6, requis par Matter) ---
 CONFIG_LWIP_IPV6=y
-# Pile de la tache lwIP (tiT) : 600 octets de marge mesures en WiFi avec 3072 (28/11/2026)
-CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=3584
+# Pile de la tache lwIP (tiT) : en WiFi, 3,1 Ko utilises sur une ZiWiFi32 apres une journee (29/11/2026)
+CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
 # uxTaskGetSystemState pour /api/system/memory (copies sures des taches)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_LWIP_IPV6_AUTOCONFIG=y
