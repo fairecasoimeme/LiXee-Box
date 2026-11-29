@@ -1412,10 +1412,16 @@
     var tri = (p.tri != null) ? !!p.tri : cons.length > 1;
     // Phases bien distinctes (bleu, sarcelle, violet) ; injection en verts
     var BLUES = ['#1e88e5', '#00897b', '#7e57c2'], GREENS = ['#27ae60', '#0ed160', '#08612d'];
-    // Aire empilee : remplie jusqu'a la phase precedente de la meme pile
+    // Aire empilee : remplie jusqu'a la phase precedente de la meme pile ; la
+    // premiere de chaque pile jusqu'a zero. Correction (#131) : en 'stack', la
+    // premiere etait remplie jusqu'au bas de l'axe (Chart.js) : avec de
+    // l'injection (axe sous zero), la consommation descendait jusqu'en bas.
+    var firstOf = {};
     function area(label, data, color, stack) {
+      var first = !firstOf[stack];
+      firstOf[stack] = true;
       return { label: label, data: data, borderColor: color, backgroundColor: color + 'b3',
-               fill: 'stack', stack: stack, spanGaps: false };
+               fill: first ? 'origin' : 'stack', stack: stack, spanGaps: false };
     }
     // null = minute sans mesure ; injection affichee en negatif
     function clean(a, sign) {
