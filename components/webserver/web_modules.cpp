@@ -122,9 +122,10 @@ static esp_err_t modules_post(httpd_req_t *req)
     if (req->content_len == 0 || req->content_len >= sizeof(body))
         return error_reply(req, "400 Bad Request", "Corps JSON attendu");
     size_t got = 0;
+    int timeouts = 0;              // client muet : abandon, le serveur web n'est pas bloque
     while (got < req->content_len) {
         int n = httpd_req_recv(req, body + got, req->content_len - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 1) continue;
         if (n <= 0) return ESP_FAIL;
         got += (size_t)n;
     }

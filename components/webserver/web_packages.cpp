@@ -69,9 +69,10 @@ static esp_err_t packages_post(httpd_req_t *req)
     char *body = (char *)heap_caps_malloc(req->content_len + 1, MALLOC_CAP_SPIRAM);
     if (!body) return send_state(req, "error", "500 Internal Server Error", "Mémoire insuffisante");
     size_t got = 0;
+    int timeouts = 0;              // client muet : abandon, le serveur web n'est pas bloque
     while (got < req->content_len) {
         int n = httpd_req_recv(req, body + got, req->content_len - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts <= 1) continue;
         if (n <= 0) { free(body); return ESP_FAIL; }
         got += (size_t)n;
     }

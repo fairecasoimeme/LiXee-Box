@@ -704,7 +704,9 @@ static esp_err_t authorize_post(httpd_req_t *req)
     char *body = read_body(req, 4096);
     if (!body) return error_page(req, "400 Bad Request", "Formulaire invalide.");
     authz_params_t p = {};
-    char action[8], control[4], admin[4], user[64], pass[96];
+    // Valeurs lues encodees (%XX) avant decodage : 3 octets par caractere au
+    // plus (identifiants de 50 caracteres)
+    char action[8], control[4], admin[4], user[160], pass[160];
     form_get(body, "client_id", p.client_id, sizeof(p.client_id));
     form_get(body, "redirect_uri", p.redirect, sizeof(p.redirect));
     form_get(body, "state", p.state, sizeof(p.state));
