@@ -82,7 +82,7 @@
       return;
     }
     if (!st.module) {
-      setHtml('#fbx-access', '<div class="alert alert-warning mb-0">Activez d\'abord le module dans <a href="#ipDevices">Appareils IP</a> : ' +
+      setHtml('#fbx-access', '<div class="alert alert-warning mb-0">Activez d\'abord le module dans <a href="#ipConfig">Appareils IP</a> : ' +
         'la Freebox et les téléphones suivis en sont des appareils.</div>');
       return;
     }

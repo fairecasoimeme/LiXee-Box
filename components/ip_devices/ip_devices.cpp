@@ -1161,6 +1161,7 @@ char *ip_devices_models_json(void)
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "key", s_models[i].key);
         cJSON_AddStringToObject(o, "label", s_models[i].label);
+        if (s_models[i].vendor[0]) cJSON_AddStringToObject(o, "vendor", s_models[i].vendor);
         if (s_models[i].pkg[0]) cJSON_AddStringToObject(o, "pkg", s_models[i].pkg);
         if (s_models[i].user) cJSON_AddBoolToObject(o, "user", true);
         if (s_models[i].base[0]) cJSON_AddBoolToObject(o, "service", true);
