@@ -377,6 +377,10 @@ static bool service_paths_ok(const cJSON *model)
 {
     const cJSON *h = cJSON_GetObjectItem(model, "http"), *x;
     cJSON_ArrayForEach(x, cJSON_GetObjectItem(h, "poll")) if (!path_ok(x)) return false;
+    // OAuth2 : jeton demande sur la meme base (le secret ne part que vers l'hote declare)
+    const cJSON *au = cJSON_GetObjectItem(h, "auth");
+    if (au && (!cJSON_IsObject(au) || !path_ok(cJSON_GetObjectItem(au, "token")) ||
+               !cJSON_IsString(cJSON_GetObjectItem(au, "basic")))) return false;
     cJSON_ArrayForEach(x, cJSON_GetObjectItem(model, "action")) {
         const cJSON *u = cJSON_GetObjectItem(x, "http");
         if (u && !path_ok(u)) return false;
@@ -421,7 +425,7 @@ static const char *merge_settings(const cJSON *defs, const cJSON *old, const cJS
         snprintf(sk, sizeof(sk), "%s%s", secret ? "pass_" : "", key);
         const cJSON *g = cJSON_GetObjectItem(given, key);
         const cJSON *o = cJSON_GetObjectItem(old, sk);
-        char val[96] = "";
+        char val[200] = "";             // cle d API en base 64 : ~100 caracteres
         if (cJSON_IsString(g) && (g->valuestring[0] || !secret)) strlcpy(val, g->valuestring, sizeof(val));
         else if (cJSON_IsNumber(g)) snprintf(val, sizeof(val), "%.6g", g->valuedouble);
         else if (cJSON_IsString(o)) strlcpy(val, o->valuestring, sizeof(val));

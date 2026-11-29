@@ -147,6 +147,13 @@ typedef struct {
     urlpath_t serial;           // sans MAC dans l'API : numero de serie (cle derivee)
     bool      fbx;              // "driver":"freebox" : releves et commandes par le pilote Freebox (fbx.cpp)
     char      base[72];         // service Internet : "https://hote" (paquet), URL = base + chemin
+    // OAuth2 "client credentials" (http.auth) : jeton demande en POST au
+    // chemin tok_path de la meme base, avec "Authorization: Basic <tok_basic>"
+    // (variables {reglage} du paquet, sans encodage), garde jusqu'a expiration
+    char      tok_path[48];
+    char      tok_basic[24];
+    char      token[384];
+    int64_t   token_exp_us;
     char      pkg[24];          // paquet qui fournit le modele ("" : tp/ ou tpu/)
     char      tfile[64];        // fichier de template de la fiche ("" : ip.json de tp/ ou tpu/)
     uint16_t  interval;         // intervalle de releve propose (s), 0 : defaut
@@ -278,6 +285,11 @@ static void add_models(const char *path, const char *pkg)
         if (!md->label[0]) strlcpy(md->label, md->key, sizeof(md->label));
         jstr(h, "vendor", md->vendor, sizeof(md->vendor));
         jstr(h, "base", md->base, sizeof(md->base));
+        const cJSON *au = cJSON_GetObjectItem(h, "auth");
+        if (cJSON_IsObject(au)) {
+            jstr(au, "token", md->tok_path, sizeof(md->tok_path));
+            jstr(au, "basic", md->tok_basic, sizeof(md->tok_basic));
+        }
         md->interval = (uint16_t)jnum(h, "interval", 0);
         md->user = !pkg && !strcmp(path, TPL_USER);
         if (pkg) {
@@ -382,10 +394,25 @@ static const cJSON *jpath(const cJSON *node, const char *path)
     memcpy(seg, path, n);
     seg[n] = '\0';
     const char *rest = path[n] == '.' ? path + n + 1 : path + n;
-    // Index de tableau : "nom[2]"
+    // Index de tableau : "nom[2]" ; ou premier element dont un champ vaut
+    // une valeur : "nom[cle=valeur]" (texte : commence par valeur ; nombre :
+    // egal), par exemple "signals[jour={date}].values[pas={hour}].hvalue"
     char *br = strchr(seg, '[');
     int idx = -1;
-    if (br) { idx = atoi(br + 1); *br = '\0'; }
+    char fkey[24] = "", fval[40] = "";
+    if (br) {
+        char *eq = strchr(br + 1, '=');
+        char *cl = strchr(br + 1, ']');
+        if (eq && cl && eq < cl) {
+            size_t kl = (size_t)(eq - br - 1), vl = (size_t)(cl - eq - 1);
+            if (kl >= sizeof(fkey) || vl >= sizeof(fval)) return NULL;
+            memcpy(fkey, br + 1, kl); fkey[kl] = '\0';
+            memcpy(fval, eq + 1, vl); fval[vl] = '\0';
+        } else {
+            idx = atoi(br + 1);
+        }
+        *br = '\0';
+    }
     const cJSON *next;
     if (!strcmp(seg, "*")) {
         const cJSON *c;
@@ -399,6 +426,15 @@ static const cJSON *jpath(const cJSON *node, const char *path)
     }
     next = seg[0] ? cJSON_GetObjectItemCaseSensitive(node, seg) : node;
     if (idx >= 0) next = cJSON_GetArrayItem(next, idx);
+    if (fkey[0]) {
+        const cJSON *c, *hit = NULL;
+        cJSON_ArrayForEach(c, next) {
+            const cJSON *f = cJSON_GetObjectItemCaseSensitive(c, fkey);
+            if ((cJSON_IsString(f) && !strncmp(f->valuestring, fval, strlen(fval))) ||
+                (cJSON_IsNumber(f) && fval[0] && f->valuedouble == atof(fval))) { hit = c; break; }
+        }
+        next = hit;
+    }
     return next ? jpath(next, rest) : NULL;
 }
 
@@ -506,25 +542,49 @@ static ipdev_var_cb_t s_var_cb;
  * heure locale), sinon reglage du paquet (encode pour l'URL). Une variable
  * inconnue reste telle quelle.
  */
+/** Variable de temps : {date}, {date+N} (AAAA-MM-JJ, heure locale), {hour} (0 a 23). */
+static bool time_var(const char *name, char *val, size_t len)
+{
+    time_t t = time(NULL);
+    struct tm tm;
+    if (!strcmp(name, "hour")) {
+        localtime_r(&t, &tm);
+        snprintf(val, len, "%d", tm.tm_hour);
+        return true;
+    }
+    if (strncmp(name, "date", 4)) return false;
+    int days = 0;
+    if (name[4] == '+' && name[5] >= '1' && name[5] <= '9' && !name[6]) days = name[5] - '0';
+    else if (name[4]) return false;
+    t += (time_t)days * 86400;
+    localtime_r(&t, &tm);
+    strftime(val, len, "%Y-%m-%d", &tm);
+    return true;
+}
+
+static void expand_vars_enc(const model_t *m, const char *in, char *out, size_t len, bool enc);
 static void expand_vars(const model_t *m, const char *in, char *out, size_t len)
+{
+    expand_vars_enc(m, in, out, len, true);
+}
+
+/** enc : reglages encodes pour une URL ; sinon tels quels (en-tete, chemin JSON). */
+static void expand_vars_enc(const model_t *m, const char *in, char *out, size_t len, bool enc)
 {
     size_t o = 0;
     while (*in && o + 1 < len) {
         const char *close = *in == '{' ? strchr(in, '}') : NULL;
         if (close && close - in < 32) {
-            char name[32], val[96] = "";
+            char name[32], val[200] = "";   // cle en base 64 (identifiant:secret) : ~100 car.
             memcpy(name, in + 1, close - in - 1);
             name[close - in - 1] = '\0';
-            bool ok = false;
-            if (!strcmp(name, "date") || !strcmp(name, "date+1")) {
-                time_t t = time(NULL) + (name[4] ? 86400 : 0);
-                struct tm tm;
-                localtime_r(&t, &tm);
-                strftime(val, sizeof(val), "%Y-%m-%d", &tm);
-                ok = true;
-            } else if (m->pkg[0] && s_var_cb) {
-                char raw[80];
-                if (s_var_cb(m->pkg, name, raw, sizeof(raw))) { url_encode(raw, val, sizeof(val)); ok = true; }
+            bool ok = time_var(name, val, sizeof(val));
+            if (!ok && m && m->pkg[0] && s_var_cb) {
+                char raw[200];
+                if (s_var_cb(m->pkg, name, raw, sizeof(raw))) {
+                    if (enc) url_encode(raw, val, sizeof(val)); else strlcpy(val, raw, sizeof(val));
+                    ok = true;
+                }
             }
             if (ok) {
                 o += strlcpy(out + o, val, len - o);
@@ -539,7 +599,7 @@ static void expand_vars(const model_t *m, const char *in, char *out, size_t len)
 }
 
 /** GET d'une URL complete (service Internet), certificats du bundle en HTTPS. */
-static esp_err_t https_get(const char *url, char *buf, size_t cap, int *status)
+static esp_err_t https_get(const char *url, char *buf, size_t cap, int *status, const char *bearer = NULL)
 {
     body_t b = { buf, cap, 0, false };
     if (buf && cap) buf[0] = '\0';
@@ -556,6 +616,11 @@ static esp_err_t https_get(const char *url, char *buf, size_t cap, int *status)
     if (!strncmp(url, "https://", 8)) cfg.crt_bundle_attach = esp_crt_bundle_attach;
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) return ESP_ERR_NO_MEM;
+    if (bearer && bearer[0]) {
+        char h[400];
+        snprintf(h, sizeof(h), "Bearer %s", bearer);
+        esp_http_client_set_header(c, "Authorization", h);
+    }
     esp_err_t err = esp_http_client_perform(c);
     int st = esp_http_client_get_status_code(c);
     esp_http_client_cleanup(c);
@@ -576,6 +641,8 @@ static char *resp_buf(void)
 static void http_error_text(esp_err_t err, int status, char *out, size_t len)
 {
     if (status == 401) strlcpy(out, "identifiants refus\u00e9s (401)", len);
+    else if (status == 403) strlcpy(out, "acc\u00e8s refus\u00e9 (403) : abonnement \u00e0 l'API ?", len);
+    else if (status == 429) strlcpy(out, "trop de requ\u00eates (429) : quota du service", len);
     else if (status) snprintf(out, len, "r\u00e9ponse HTTP %d", status);
     else if (err == ESP_ERR_INVALID_SIZE) strlcpy(out, "r\u00e9ponse trop longue", len);
     else strlcpy(out, "appareil injoignable", len);
@@ -785,6 +852,78 @@ static bool take_ref(uint64_t ieee, dev_ref_t *r)
     return d != NULL;
 }
 
+/**
+ * Jeton OAuth2 "client credentials" d'un modele de service (http.auth) :
+ * POST base + tok_path, "Authorization: Basic <tok_basic>" (cle du paquet,
+ * identifiant:secret en base 64), corps grant_type=client_credentials.
+ * Garde jusqu'a 1 min avant son expiration (expires_in, 2 h a defaut).
+ */
+static esp_err_t oauth_token(model_t *m, int *status)
+{
+    if (m->token[0] && now_us() < m->token_exp_us) return ESP_OK;
+    m->token[0] = '\0';
+    char url[160], basic[160], hdr[176];
+    snprintf(url, sizeof(url), "%s%s", m->base, m->tok_path);
+    expand_vars_enc(m, m->tok_basic, basic, sizeof(basic), false);
+    if (!basic[0] || basic[0] == '{') { if (status) *status = 401; return ESP_ERR_INVALID_STATE; }
+    snprintf(hdr, sizeof(hdr), "Basic %s", basic);
+    char *buf = resp_buf();
+    if (!buf) return ESP_ERR_NO_MEM;
+    body_t b = { buf, RESP_MAX, 0, false };
+    buf[0] = '\0';
+    esp_http_client_config_t cfg = {};
+    cfg.url = url;
+    cfg.method = HTTP_METHOD_POST;
+    cfg.timeout_ms = HTTPS_TIMEOUT;
+    cfg.disable_auto_redirect = true;
+    cfg.event_handler = http_evt;
+    cfg.user_data = &b;
+    cfg.keep_alive_enable = false;
+    cfg.user_agent = "LiXee-Box";
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    // Corps standard grant_type=client_credentials ; refuse (400) : corps vide,
+    // comme les exemples de RTE
+    static const char *const BODIES[2] = { "grant_type=client_credentials", "" };
+    esp_err_t err = ESP_FAIL;
+    int st = 0;
+    for (int k = 0; k < 2; k++) {
+        b.len = 0;
+        b.overflow = false;
+        buf[0] = '\0';
+        esp_http_client_handle_t c = esp_http_client_init(&cfg);
+        if (!c) { free(buf); return ESP_ERR_NO_MEM; }
+        esp_http_client_set_header(c, "Authorization", hdr);
+        esp_http_client_set_header(c, "Content-Type", "application/x-www-form-urlencoded");
+        esp_http_client_set_post_field(c, BODIES[k], (int)strlen(BODIES[k]));
+        err = esp_http_client_perform(c);
+        st = esp_http_client_get_status_code(c);
+        esp_http_client_cleanup(c);
+        if (!(err == ESP_OK && st == 400)) break;
+    }
+    memset(basic, 0, sizeof(basic));
+    memset(hdr, 0, sizeof(hdr));
+    if (status) *status = st;
+    if (err == ESP_OK && st == 200) {
+        cJSON *j = cJSON_Parse(buf);
+        const cJSON *tk = cJSON_GetObjectItem(j, "access_token");
+        const cJSON *ex = cJSON_GetObjectItem(j, "expires_in");
+        if (cJSON_IsString(tk) && strlen(tk->valuestring) < sizeof(m->token)) {
+            strlcpy(m->token, tk->valuestring, sizeof(m->token));
+            int64_t s = cJSON_IsNumber(ex) && ex->valuedouble > 120 ? (int64_t)ex->valuedouble : 7200;
+            m->token_exp_us = now_us() + (s - 60) * 1000000LL;
+        }
+        cJSON_Delete(j);
+    }
+    free(buf);
+    if (m->token[0]) {
+        ESP_LOGI(TAG, "%s : jeton OAuth2 obtenu", m->key);
+        return ESP_OK;
+    }
+    ESP_LOGW(TAG, "%s : jeton OAuth2 refuse (HTTP %d, %s)", m->key, st, esp_err_to_name(err));
+    if (status && st == 400) *status = 401;      // cle invalide : meme message que 401
+    return err != ESP_OK ? err : ESP_FAIL;
+}
+
 /** GET d'un chemin de l'appareil : reseau local, ou service Internet (base du modele). */
 static esp_err_t dev_get(const model_t *m, const dev_ref_t *r, const char *path, char *buf, size_t cap, int *status)
 {
@@ -802,7 +941,21 @@ static esp_err_t dev_get(const model_t *m, const dev_ref_t *r, const char *path,
     if (!url) return ESP_ERR_NO_MEM;
     size_t n = strlcpy(url, m->base, 512);
     expand_vars(m, path, url + n, 512 - n);
-    esp_err_t e = https_get(url, buf, cap, status);
+    esp_err_t e;
+    if (m->tok_path[0]) {
+        model_t *mm = (model_t *)m;            // jeton garde dans le modele (tache ipdev seule)
+        e = oauth_token(mm, status);
+        if (e == ESP_OK) {
+            e = https_get(url, buf, cap, status, mm->token);
+            if (e != ESP_OK && status && *status == 401) {
+                mm->token[0] = '\0';                // jeton refuse : un nouveau, une fois
+                e = oauth_token(mm, status);
+                if (e == ESP_OK) e = https_get(url, buf, cap, status, mm->token);
+            }
+        }
+    } else {
+        e = https_get(url, buf, cap, status);
+    }
     if (e != ESP_OK) ESP_LOGW(TAG, "%s : %s (HTTP %d)", m->key, esp_err_to_name(e), status ? *status : 0);
     free(url);
     return e;
@@ -836,7 +989,9 @@ static void poll_device(uint64_t ieee)
         if (!root) { ok = false; strlcpy(err_txt, "r\u00e9ponse non JSON", sizeof(err_txt)); break; }
         for (int s = 0; s < m->nst; s++) {
             if (got[s] || (m->st[s].src >= 0 && m->st[s].src != p)) continue;
-            const cJSON *v = jpath(root, m->st[s].path);
+            char pth[PATH_LEN + 24];
+            expand_vars_enc(m, m->st[s].path, pth, sizeof(pth), false);   // {date+1}, {hour}...
+            const cJSON *v = jpath(root, pth);
             if (v && status_value(&m->st[s], v, &vals[s])) got[s] = true;
         }
         cJSON_Delete(root);
@@ -872,7 +1027,9 @@ static void poll_device(uint64_t ieee)
             // Attente doublee apres 3 echecs, 5 min au plus
             int64_t wait = d->interval;
             for (int k = 3; k <= d->fails && wait < BACKOFF_MAX_S; k++) wait *= 2;
-            if (wait > BACKOFF_MAX_S) wait = BACKOFF_MAX_S;
+            // Plafond de 5 min, mais jamais sous l'intervalle du modele : un
+            // service a quota (EcoWatt : 1 requete / 15 min) n'est pas relance plus tot
+            if (wait > BACKOFF_MAX_S) wait = BACKOFF_MAX_S > d->interval ? BACKOFF_MAX_S : d->interval;
             d->next_us = t + wait * 1000000;
         }
     }
