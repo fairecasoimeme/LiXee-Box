@@ -1988,7 +1988,10 @@ char *energy_history_page_json(const char *gran_s, uint32_t from, uint32_t to, u
             snprintf(ik, sizeof(ik), "%016llX", (unsigned long long)ts[k]);
             const zigate_device_t *z = zigate_devices_find_by_ieee(ts[k]);
             sb_printf(&b, "%s{\"ieee\":\"%s\",\"name\":", k ? "," : "", ik);
-            sb_jstr(&b, z && z->alias[0] ? z->alias : (z && z->model[0] ? z->model : ik));
+            // Sonde IP (Meteo...) : nom de sa fiche
+            const device_data_t *tdd = z ? NULL : device_data_find(ts[k]);
+            sb_jstr(&b, z && z->alias[0] ? z->alias : (z && z->model[0] ? z->model
+                       : (tdd && tdd->info.alias[0] ? tdd->info.alias : ik)));
             int32_t *arrs[3] = { tavg + k * n, tmin + k * n, tmax + k * n };
             static const char *const TN[3] = { "avg", "min", "max" };
             for (int j = 0; j < (gran == HG_HOUR ? 1 : 3); j++) {
