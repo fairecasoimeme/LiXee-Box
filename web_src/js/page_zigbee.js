@@ -276,6 +276,10 @@
     }
   }
 
+  // Barre d'actions et valeurs en direct reutilisees par les fiches des
+  // appareils IP (page_ipdev.js)
+  A.zbCard = { css: CSS, actionsHtml: actionsHtml, bindActions: bindActions, setText: setText, syncCovers: syncCovers };
+
   function masonry(sel) {
     if (typeof Masonry === 'undefined') return;
     var grid = document.querySelector(sel);
@@ -730,6 +734,10 @@
     network: '<svg xmlns="http://www.w3.org/2000/svg" style="width:16px;" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor"><line x1="8" y1="8" x2="3" y2="3" stroke-width="1.2"/><line x1="8" y1="8" x2="13" y2="4" stroke-width="1.2"/><line x1="8" y1="8" x2="4" y2="13" stroke-width="1.2"/><line x1="8" y1="8" x2="13" y2="12" stroke-width="1.2"/><circle cx="8" cy="8" r="2.5"/><circle cx="3" cy="3" r="1.6"/><circle cx="13" cy="4" r="1.6"/><circle cx="4" cy="13" r="1.6"/><circle cx="13" cy="12" r="1.6"/></svg>',
     trash: '<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>'
   };
+
+  // Memes icones pour les pages Appareils IP (page_ipdev.js)
+  A.zbCard.ico = ICO;
+  A.zbCard.devIcon = devIcon;
 
   // Mise en page de la LiXee-Box : colonne de boutons (Appareils / Config),
   // le bouton de la vue courante desactive, contenu a droite

@@ -276,7 +276,7 @@
       return '<div class="card shadow-sm mb-3"><div class="card-body"><h6 class="card-title d-flex align-items-center gap-2">' +
         '<span class="badge rounded-pill bg-primary">' + n + '</span>' + title + '</h6>' + body + '</div></div>';
     };
-    A.setContent('<div class="container py-3">' +
+    A.setContent((A.ipLayoutOpen ? A.ipLayoutOpen('models') : '<div>') + '<div class="py-1">' +   // menu des pages Appareils IP
       '<div class="d-flex justify-content-between align-items-center mb-2"><h4 class="mb-0">Créer un modèle d\'appareil IP</h4>' +
         '<a href="#ipDevices" class="btn btn-sm btn-outline-secondary">Retour</a></div>' +
       '<p class="text-muted small">Pour un appareil qui a une API HTTP locale en JSON et que la box ne connaît pas encore. ' +
@@ -318,7 +318,7 @@
           '<button type="button" class="btn btn-primary" id="ipm-save-add">Enregistrer et ajouter l\'appareil</button></div>' +
         '<pre class="small bg-light border rounded p-2 mt-2" id="ipm-json-view" style="display:none;max-height:360px;overflow:auto"></pre>' +
         '<div class="mt-2" id="ipm-smsg"></div>') +
-      '</div>');
+      '</div>' + (A.ipLayoutOpen ? A.ipLayoutClose : '</div>'));
 
     renderFields();
     renderActions();

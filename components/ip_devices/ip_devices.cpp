@@ -45,6 +45,8 @@ int ip_devices_count_model(const char *) { return 0; }
 void ip_devices_poll_model(const char *) {}
 bool ip_devices_has_model(const char *) { return false; }
 bool ip_devices_base_host(const char *, char *, size_t) { return false; }
+esp_err_t ip_devices_scan_start(void) { return ESP_ERR_NOT_SUPPORTED; }
+char *ip_devices_scan_json(void) { return NULL; }
 esp_err_t ip_devices_write(uint64_t, uint16_t, uint16_t, const char *, char *err, size_t err_len)
 { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t ip_devices_save_model(const char *, const char *, char *, size_t) { return ESP_ERR_NOT_SUPPORTED; }
@@ -67,6 +69,10 @@ char *ip_devices_fetch(const char *, uint16_t, const char *, const char *, const
 #include "cJSON.h"
 #include "mbedtls/sha256.h"
 #include "lwip/inet.h"
+#include "lwip/sockets.h"
+#include "esp_netif.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1189,9 +1195,14 @@ typedef struct {
 
 static const cJSON *probe_get(probe_t *p, const char *url, auth_t auth)
 {
-    for (int i = 0; i < p->n; i++) if (!strcmp(p->e[i].url, url) && p->e[i].auth == auth) return p->e[i].doc;
-    if (p->unreachable || p->n >= PROBE_CACHE) return NULL;
-    probe_entry_t *e = &p->e[p->n++];
+    int cached = p->n < PROBE_CACHE ? p->n : PROBE_CACHE;
+    for (int i = 0; i < cached; i++) if (!strcmp(p->e[i].url, url) && p->e[i].auth == auth) return p->e[i].doc;
+    if (p->unreachable) return NULL;
+    // Cache plein : l'entree la plus ancienne est remplacee. Il retenait
+    // NULL sans meme interroger l'appareil : un modele place loin dans la
+    // liste (Freebox) n'etait jamais detecte (#127)
+    probe_entry_t *e = &p->e[p->n++ % PROBE_CACHE];
+    if (e->doc) { cJSON_Delete(e->doc); e->doc = NULL; }
     strlcpy(e->url, url, sizeof(e->url));
     e->auth = auth;
     esp_err_t err = http_get(p->ip, p->port, url, auth, p->user, p->pass, p->buf, RESP_MAX, &e->status);
@@ -1234,7 +1245,7 @@ static void probe_text(probe_t *p, const urlpath_t *up, auth_t auth, char *out, 
 
 static void probe_free(probe_t *p)
 {
-    for (int i = 0; i < p->n; i++) if (p->e[i].doc) cJSON_Delete(p->e[i].doc);
+    for (int i = 0; i < p->n && i < PROBE_CACHE; i++) if (p->e[i].doc) cJSON_Delete(p->e[i].doc);
     free(p->buf);
 }
 
@@ -1299,6 +1310,199 @@ char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, con
     }
     cJSON_AddBoolToObject(root, "ok", m != NULL);
     if (err[0]) cJSON_AddStringToObject(root, "error", err);
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
+// ----------------------------------------------------------------------------
+// Recherche sur le reseau local : port 80 ouvert sur le /24 de la box, puis
+// detection du modele (comme /api/ip/probe). Tache a part, pile en PSRAM
+// (ni flash ni NVS) ; une recherche a la fois.
+// ----------------------------------------------------------------------------
+
+#define SCAN_MAX        32          // hotes au port 80 ouvert retenus
+#define SCAN_BATCH      4           // connexions simultanees (16 sockets lwIP en tout)
+#define SCAN_WAIT_MS    300         // reseau local : reponse ARP + SYN/ACK bien plus rapides
+
+typedef struct {
+    char ip[16];
+    bool ok, known;
+    char model[32], label[48], name[48], mac[24], err[64];
+} scan_res_t;
+
+static scan_res_t   *s_scan;
+static volatile int  s_scan_n, s_scan_done, s_scan_total;
+static volatile bool s_scan_running;
+static const char   *s_scan_phase = "";
+static char          s_scan_net[24];
+
+static bool own_ipv4(uint32_t *ip_h)
+{
+    static const char *const KEYS[] = { "ETH_DEF", "WIFI_STA_DEF" };
+    for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
+        esp_netif_t *nif = esp_netif_get_handle_from_ifkey(KEYS[i]);
+        esp_netif_ip_info_t ii;
+        if (nif && esp_netif_get_ip_info(nif, &ii) == ESP_OK && ii.ip.addr) {
+            *ip_h = ntohl(ii.ip.addr);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void scan_add_open(uint32_t host)
+{
+    if (s_scan_n >= SCAN_MAX) return;
+    scan_res_t *r = &s_scan[s_scan_n];
+    memset(r, 0, sizeof(*r));
+    snprintf(r->ip, sizeof(r->ip), "%lu.%lu.%lu.%lu", (unsigned long)(host >> 24), (unsigned long)((host >> 16) & 255),
+             (unsigned long)((host >> 8) & 255), (unsigned long)(host & 255));
+    s_scan_n = s_scan_n + 1;
+}
+
+static void scan_ports(uint32_t base, uint32_t me)
+{
+    for (uint32_t h = 1; h <= 254; h += SCAN_BATCH) {
+        int fds[SCAN_BATCH];
+        uint32_t hosts[SCAN_BATCH];
+        int nf = 0;
+        for (uint32_t k = h; k < h + SCAN_BATCH && k <= 254; k++) {
+            uint32_t ip = base | k;
+            if (ip == me) continue;
+            int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (fd < 0) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+            struct sockaddr_in a = {};
+            a.sin_family = AF_INET;
+            a.sin_port = htons(80);
+            a.sin_addr.s_addr = htonl(ip);
+            int r = connect(fd, (struct sockaddr *)&a, sizeof(a));
+            if (r == 0) { scan_add_open(ip); close(fd); continue; }
+            if (errno != EINPROGRESS) { close(fd); continue; }
+            fds[nf] = fd;
+            hosts[nf++] = ip;
+        }
+        int64_t end = esp_timer_get_time() + SCAN_WAIT_MS * 1000LL;
+        int pending = nf;
+        while (pending > 0) {
+            int64_t left = end - esp_timer_get_time();
+            if (left <= 0) break;
+            fd_set w;
+            FD_ZERO(&w);
+            int maxfd = -1;
+            for (int i = 0; i < nf; i++) if (fds[i] >= 0) { FD_SET(fds[i], &w); if (fds[i] > maxfd) maxfd = fds[i]; }
+            struct timeval tv = { (time_t)(left / 1000000), (suseconds_t)(left % 1000000) };
+            if (select(maxfd + 1, NULL, &w, NULL, &tv) <= 0) break;
+            for (int i = 0; i < nf; i++) {
+                if (fds[i] < 0 || !FD_ISSET(fds[i], &w)) continue;
+                int err = 0;
+                socklen_t l = sizeof(err);
+                getsockopt(fds[i], SOL_SOCKET, SO_ERROR, &err, &l);
+                if (!err) scan_add_open(hosts[i]);
+                close(fds[i]);
+                fds[i] = -1;
+                pending--;
+            }
+        }
+        for (int i = 0; i < nf; i++) if (fds[i] >= 0) close(fds[i]);
+        s_scan_done = (int)(h + SCAN_BATCH - 1 > 254 ? 254 : h + SCAN_BATCH - 1);
+    }
+}
+
+static void scan_task(void *arg)
+{
+    uint32_t me = 0;
+    if (!own_ipv4(&me)) {
+        s_scan_phase = "erreur";
+        s_scan_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    uint32_t base = me & 0xFFFFFF00u;
+    snprintf(s_scan_net, sizeof(s_scan_net), "%lu.%lu.%lu.0/24", (unsigned long)(base >> 24),
+             (unsigned long)((base >> 16) & 255), (unsigned long)((base >> 8) & 255));
+    s_scan_phase = "ports";
+    s_scan_total = 254;
+    scan_ports(base, me);
+    ESP_LOGI(TAG, "Recherche : %d hote(s) au port 80 sur %s", s_scan_n, s_scan_net);
+
+    // Detection, appareil par appareil
+    s_scan_phase = "detection";
+    s_scan_done = 0;
+    s_scan_total = s_scan_n;
+    for (int i = 0; i < s_scan_n; i++) {
+        scan_res_t *r = &s_scan[i];
+        const model_t *m = NULL;
+        char serial[40] = "";
+        r->ok = probe(r->ip, 80, "", "", &m, r->mac, sizeof(r->mac), r->name, sizeof(r->name),
+                      serial, sizeof(serial), r->err, sizeof(r->err));
+        if (r->ok && m) {
+            strlcpy(r->model, m->key, sizeof(r->model));
+            strlcpy(r->label, m->label, sizeof(r->label));
+            uint64_t key = device_key(m, r->mac, serial);
+            r->known = key && ip_devices_is_ip(key);
+        }
+        if (!r->known) {
+            // Deja ajoute a cette adresse (protege par mot de passe : non reconnu sans identifiants)
+            lock();
+            for (int k = 0; k < IPDEV_MAX && !r->known; k++) {
+                if (s_dev[k].used && !strcmp(s_dev[k].ip, r->ip) && s_dev[k].port == 80) r->known = true;
+            }
+            unlock();
+        }
+        s_scan_done = i + 1;
+    }
+    s_scan_phase = "fini";
+    s_scan_running = false;
+    vTaskDelete(NULL);
+}
+
+esp_err_t ip_devices_scan_start(void)
+{
+    if (!s_dev) return ESP_ERR_INVALID_STATE;
+    if (s_scan_running) return ESP_ERR_INVALID_STATE;
+    if (!s_scan) s_scan = (scan_res_t *)heap_caps_calloc(SCAN_MAX, sizeof(scan_res_t), MALLOC_CAP_SPIRAM);
+    if (!s_scan) return ESP_ERR_NO_MEM;
+    s_scan_n = s_scan_done = 0;
+    s_scan_total = 254;
+    s_scan_net[0] = '\0';
+    s_scan_phase = "ports";
+    s_scan_running = true;
+    if (xTaskCreatePinnedToCoreWithCaps(scan_task, "ipscan", 6144, NULL, 2, NULL, tskNO_AFFINITY,
+                                        MALLOC_CAP_SPIRAM) != pdPASS) {
+        s_scan_running = false;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+char *ip_devices_scan_json(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "running", s_scan_running);
+    cJSON_AddStringToObject(root, "phase", s_scan_phase);
+    cJSON_AddStringToObject(root, "net", s_scan_net);
+    cJSON_AddNumberToObject(root, "done", s_scan_done);
+    cJSON_AddNumberToObject(root, "total", s_scan_total);
+    cJSON *arr = cJSON_AddArrayToObject(root, "results");
+    int n = s_scan_running && !strcmp(s_scan_phase, "ports") ? 0 : s_scan_n;
+    for (int i = 0; s_scan && i < n && i < s_scan_done + (s_scan_running ? 0 : SCAN_MAX); i++) {
+        const scan_res_t *r = &s_scan[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "ip", r->ip);
+        cJSON_AddBoolToObject(o, "ok", r->ok);
+        cJSON_AddBoolToObject(o, "known", r->known);
+        if (r->ok) {
+            cJSON_AddStringToObject(o, "model", r->model);
+            cJSON_AddStringToObject(o, "label", r->label);
+            cJSON_AddStringToObject(o, "name", r->name);
+            cJSON_AddStringToObject(o, "mac", r->mac);
+        } else {
+            cJSON_AddStringToObject(o, "error", r->err);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;

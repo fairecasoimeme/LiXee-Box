@@ -95,6 +95,15 @@ bool ip_devices_base_host(const char *base, char *host, size_t len);
 char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, const char *pass);
 
 /**
+ * Recherche sur le reseau local (/24 de la box) : port 80 ouvert puis detection.
+ * ESP_ERR_INVALID_STATE si une recherche tourne deja.
+ * JSON : {running, phase (ports|detection|fini|erreur), net, done, total,
+ *         results:[{ip, ok, known, model, label, name, mac | error}]}
+ */
+esp_err_t ip_devices_scan_start(void);
+char *ip_devices_scan_json(void);
+
+/**
  * Ajout. model vide : detection. pass NULL ou vide : sans mot de passe.
  * err : message pour l'utilisateur.
  */

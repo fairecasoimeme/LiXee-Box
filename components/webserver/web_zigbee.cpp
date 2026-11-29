@@ -1624,6 +1624,12 @@ static esp_err_t post_discover(httpd_req_t *req, cJSON *j)
         if (!lora_get_emitter(lora_find_slot_by_ieee(ieee), &e)) return send_not_found(req, "Appareil inconnu");
         const device_data_t *dd = device_data_find(ieee);
         err = mqtt_manager_publish_discovery_info(ieee, e.model, dd ? dd->info.alias : "", "LiXee", &count);
+    } else if (parse_ieee(json_str(j, "ieee"), &ieee) && ip_devices_is_ip(ieee)) {
+        // Appareil IP : modele de son template (tp/ip.json, tpu/, paquet)
+        ipdev_info_t ii;
+        if (!ip_devices_find(ieee, &ii)) return send_not_found(req, "Appareil inconnu");
+        const device_data_t *dd = device_data_find(ieee);
+        err = mqtt_manager_publish_discovery_info(ieee, ii.model, dd ? dd->info.alias : "", "LiXee-Box", &count);
     } else {
         return send_not_found(req, "Appareil inconnu");
     }

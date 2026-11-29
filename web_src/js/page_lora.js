@@ -37,8 +37,6 @@
   // MQTT actif en mode Home Assistant (bouton MQTT Discover), lu a l'ouverture de la page
   var loraHa = false;
 
-  // Icones partagees avec les pages de meme dessin (Appareils IP)
-  A.ICONS = { pen: ICON_PEN, gear: ICON_GEAR, plus: ICON_PLUS, trash: ICON_TRASH, mqtt: ICON_MQTT };
 
   var SPINNER = '<div class="text-center p-3"><div class="spinner-border" role="status"></div></div>';
   var NO_MODULE = '<div class="text-center p-4" style="font-size:20px;font-weight:bold;color:#c0392b;">Aucun module LoRa d&eacute;tect&eacute;</div>';

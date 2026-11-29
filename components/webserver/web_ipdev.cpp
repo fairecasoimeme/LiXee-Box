@@ -9,6 +9,8 @@
 // POST /api/ip/delete  {id,removeData}
 // POST /api/ip/poll    {id}
 // POST /api/ip/enable  {enabled}
+// POST /api/ip/scan                         recherche sur le reseau local
+// GET  /api/ip/scan                         avancement et appareils trouves
 // ============================================================================
 #include "web_ipdev.h"
 #include "web_server.h"
@@ -120,6 +122,7 @@ static esp_err_t ip_get_handler(httpd_req_t *req)
 {
     if (sub_is(req, "devices")) return send_json_owned(req, ip_devices_list_json());
     if (sub_is(req, "models"))  return send_json_owned(req, ip_devices_models_json());
+    if (sub_is(req, "scan"))    return send_json_owned(req, ip_devices_scan_json());
     if (sub_is(req, "fbx/status")) {
         // Page Freebox : acces, version de l'API, droit "reglages", derniere erreur
         cJSON *o = cJSON_CreateObject();
@@ -160,6 +163,10 @@ static esp_err_t ip_post_handler(httpd_req_t *req)
         esp_err_t e = ip_devices_set_enabled(on);
         ret = send_result(req, e == ESP_OK, e == ESP_OK ? (on ? "Module IP actif" : "Module IP arr\u00eat\u00e9")
                                                         : "Module IP non disponible", NULL);
+    } else if (sub_is(req, "scan")) {
+        esp_err_t e = ip_devices_scan_start();
+        ret = send_result(req, e == ESP_OK, e == ESP_OK ? "Recherche lancée" :
+                          e == ESP_ERR_INVALID_STATE ? "Recherche déjà en cours ou module inactif" : "Mémoire insuffisante", NULL);
     } else if (sub_is(req, "probe")) {
         const char *ip = jstr(j, "ip");
         ret = send_json_owned(req, ip_devices_probe_json(ip ? ip : "", (uint16_t)jint(j, "port", 80),
