@@ -1135,7 +1135,26 @@ static esp_err_t profile_command(bridge_device_mapping_t *m, uint32_t cluster_id
     if (m->zigbee_short_addr == 0xFFFF) {
         // Sans radio Zigbee : appareil IP (marche / arret par son template),
         // emetteur LoRa (pas de commande)
-        if (cluster_id != 0x0006 || attr_id != 0x0000 || !s_ext_cmd_cb) return ESP_OK;
+        if (!s_ext_cmd_cb) return ESP_OK;
+        if (cluster_id == 0x0102 && attr_id == 0x000B) {
+            // Volet IP (Shelly) : memes choix que pour un volet Zigbee, la
+            // position etant envoyee en ouverture ({value} de l'action)
+            if (val->val.u16 > 10000) return ESP_OK;   // nul
+            const int closure = val->val.u16 / 100;
+            const int64_t now = esp_timer_get_time();
+            const bool moving = m->last_move_us && now - m->last_move_us < 120LL * 1000000;
+            const matter_cmd_t *c = NULL;
+            int32_t v = 0;
+            if ((int32_t)val->val.u16 == m->last_lift100 && moving && p->cover_stop.valid) c = &p->cover_stop;
+            else if (closure == 0 && p->cover_up.valid) c = &p->cover_up;
+            else if (closure == 100 && p->cover_down.valid) c = &p->cover_down;
+            else if (p->cover_pos.valid) { c = &p->cover_pos; v = 100 - closure; }
+            if (!c) return ESP_OK;
+            if (c != &p->cover_pos) v = c->value;
+            m->last_move_us = (c == &p->cover_stop) ? 0 : now;
+            return s_ext_cmd_cb(m->zigbee_ieee, c->command, c->endpoint, v);
+        }
+        if (cluster_id != 0x0006 || attr_id != 0x0000) return ESP_OK;
         bool on = val->val.b;
         const matter_cmd_t *c = on ? &p->on : &p->off;
         return c->valid ? s_ext_cmd_cb(m->zigbee_ieee, c->command, c->endpoint, c->value)

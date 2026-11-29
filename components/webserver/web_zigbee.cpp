@@ -730,7 +730,7 @@ static esp_err_t get_cards(httpd_req_t *req)
         // Appareil IP injoignable : meme pastille que le Zigbee (D4)
         jw_kint(&w, "radio", ip && !ipi.online && ipi.polls ? 0xD4 : 0);
         jw_kint(&w, "linkyMode", mode);
-        jw_kint(&w, "cover", -1);
+        jw_kint(&w, "cover", ip ? cover_lift(dd->ieee_addr) : -1);   // volet Shelly
         write_card_states(&w, dd->ieee_addr, dd->tmpl, mode);
         if (ip) {
             write_actions(&w, dd->ieee_addr, dd->tmpl);   // commandes par HTTP (ip_devices)
@@ -810,7 +810,7 @@ static esp_err_t get_values(httpd_req_t *req)
         jw_obj(&w);
         jw_kint(&w, "radio", ip && !ipi.online && ipi.polls ? 0xD4 : 0);
         if (ip) jw_kint(&w, "ago", ipi.age_s);
-        jw_kint(&w, "cover", -1);
+        jw_kint(&w, "cover", ip ? cover_lift(dd->ieee_addr) : -1);
         write_changed_values(&w, dd->ieee_addr, dd->tmpl, display_mode_other(dd), since);
         jw_obj_end(&w);
     }

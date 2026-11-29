@@ -1,4 +1,106 @@
 {
+ "Shelly-Cover-Gen2": [
+  {
+   "http": {
+    "label": "Shelly Gen2/Plus volet (Plus 2PM, Pro 2PM, 2PM Gen3 en mode volet)",
+    "vendor": "Shelly",
+    "auth": "digest",
+    "poll": [
+     "/rpc/Cover.GetStatus?id=0"
+    ],
+    "detect": [
+     {
+      "url": "/shelly",
+      "path": "gen"
+     },
+     {
+      "url": "/rpc/Cover.GetStatus?id=0",
+      "path": "state"
+     }
+    ],
+    "mac": {
+     "url": "/shelly",
+     "path": "mac"
+    },
+    "name": {
+     "url": "/shelly",
+     "path": "name"
+    }
+   },
+   "status": [
+    {
+     "name": "Position",
+     "cluster": "0102",
+     "attribut": 8,
+     "type": "numeric",
+     "unit": "%",
+     "visible": 1,
+     "mqtt_icon": "window-shutter",
+     "mqtt_state_class": "measurement",
+     "json": "current_pos"
+    },
+    {
+     "name": "Puissance",
+     "cluster": "0B04",
+     "attribut": 1291,
+     "json": "apower",
+     "mqtt_device_class": "power",
+     "mqtt_icon": "lightning-bolt",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "gauge",
+     "min": 0,
+     "max": 3600,
+     "unit": "W"
+    },
+    {
+     "name": "Energie",
+     "cluster": "0702",
+     "attribut": 0,
+     "json": "aenergy.total",
+     "scale": 1,
+     "mqtt_device_class": "energy",
+     "mqtt_icon": "transmission-tower",
+     "mqtt_state_class": "total_increasing",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "text",
+     "unit": "Wh"
+    }
+   ],
+   "action": [
+    {
+     "name": "Ouvrir",
+     "command": 250,
+     "endpoint": 1,
+     "value": 0,
+     "http": "/rpc/Cover.Open?id=0"
+    },
+    {
+     "name": "Fermer",
+     "command": 250,
+     "endpoint": 1,
+     "value": 1,
+     "http": "/rpc/Cover.Close?id=0"
+    },
+    {
+     "name": "Stop",
+     "command": 250,
+     "endpoint": 1,
+     "value": 2,
+     "http": "/rpc/Cover.Stop?id=0"
+    },
+    {
+     "name": "Position",
+     "command": 252,
+     "endpoint": 1,
+     "value": 0,
+     "http": "/rpc/Cover.GoToPosition?id=0&pos={value}"
+    }
+   ]
+  }
+ ],
  "Shelly-Gen2-PM": [
   {
    "http": {
@@ -605,6 +707,90 @@
     }
    ],
    "action": []
+  }
+ ],
+ "Shelly-Cover-Gen1": [
+  {
+   "http": {
+    "label": "Shelly 2.5 en mode volet (Gen1)",
+    "vendor": "Shelly",
+    "auth": "basic",
+    "poll": [
+     "/roller/0"
+    ],
+    "detect": [
+     {
+      "url": "/shelly",
+      "path": "type"
+     },
+     {
+      "url": "/roller/0",
+      "path": "state"
+     }
+    ],
+    "mac": {
+     "url": "/shelly",
+     "path": "mac"
+    }
+   },
+   "status": [
+    {
+     "name": "Position",
+     "cluster": "0102",
+     "attribut": 8,
+     "type": "numeric",
+     "unit": "%",
+     "visible": 1,
+     "mqtt_icon": "window-shutter",
+     "mqtt_state_class": "measurement",
+     "json": "current_pos"
+    },
+    {
+     "name": "Puissance",
+     "cluster": "0B04",
+     "attribut": 1291,
+     "json": "power",
+     "mqtt_device_class": "power",
+     "mqtt_icon": "lightning-bolt",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "gauge",
+     "min": 0,
+     "max": 3600,
+     "unit": "W"
+    }
+   ],
+   "action": [
+    {
+     "name": "Ouvrir",
+     "command": 250,
+     "endpoint": 1,
+     "value": 0,
+     "http": "/roller/0?go=open"
+    },
+    {
+     "name": "Fermer",
+     "command": 250,
+     "endpoint": 1,
+     "value": 1,
+     "http": "/roller/0?go=close"
+    },
+    {
+     "name": "Stop",
+     "command": 250,
+     "endpoint": 1,
+     "value": 2,
+     "http": "/roller/0?go=stop"
+    },
+    {
+     "name": "Position",
+     "command": 252,
+     "endpoint": 1,
+     "value": 0,
+     "http": "/roller/0?go=to_pos&roller_pos={value}"
+    }
+   ]
   }
  ],
  "Shelly-Gen1-PM": [
