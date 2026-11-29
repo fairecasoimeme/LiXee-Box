@@ -351,10 +351,13 @@ static void check_daily_anomaly(void)
     int pct = n->daily_anomaly_percent > 0 ? n->daily_anomaly_percent : 30;
     int64_t thr = avg + avg * pct / 100;
     if (today > thr) {
-        char msg[160];
+        // Ecart reel a la moyenne, puis le seuil regle (#123 : seul le seuil
+        // etait affiche, toujours le meme)
+        int over = avg > 0 ? (int)((today - avg) * 100 / avg) : 0;
+        char msg[192];
         snprintf(msg, sizeof(msg),
-                 "Consommation du jour %.1f kWh d\u00E9passe la moyenne de %.1f kWh (+%d%%)",
-                 today / 1000.0, avg / 1000.0, pct);
+                 "Consommation du jour %.1f kWh : +%d%% sur la moyenne des 7 jours pr\u00E9c\u00E9dents (%.1f kWh), seuil +%d%%",
+                 today / 1000.0, over, avg / 1000.0, pct);
         notifications_add_alert("\U0001F4CA Consommation anormale", msg, NOTIF_WARNING, "daily_anomaly",
                                 today / 1000.0f, avg / 1000.0f);
     }
