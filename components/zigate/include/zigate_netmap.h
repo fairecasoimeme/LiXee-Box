@@ -71,6 +71,9 @@ esp_err_t zigate_netmap_start(void);
 /** Reponse 0x804E de la ZiGate (tache de reception) */
 void zigate_netmap_on_response(const uint8_t *payload, uint16_t len);
 
+/** Statut 0x8000 d'une commande (numero de sequence repris par la reponse 0x804E). */
+void zigate_netmap_on_status(uint8_t status, uint8_t seq, uint16_t cmd);
+
 /**
  * Copie du dernier resultat. nodes / links peuvent etre NULL (etat seul).
  * Les compteurs de 'info' donnent le nombre d'elements copies.

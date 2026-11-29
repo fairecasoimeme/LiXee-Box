@@ -359,6 +359,35 @@ void zigate_device_set_endpoint_desc(zigate_device_t *dev, uint8_t ep, uint16_t 
     devs_unlock();
 }
 
+int zigate_device_keep_endpoints(zigate_device_t *dev, const uint8_t *eps, int n)
+{
+    if (!dev || !eps || n <= 0) return 0;
+    devs_lock();
+    uint8_t old_main = dev->endpoint ? dev->endpoint : 1;
+    int removed = 0, j = 0;
+    for (int i = 0; i < dev->ep_count && i < ZIGATE_MAX_EPS; i++) {
+        bool keep = false;
+        for (int k = 0; k < n && !keep; k++) keep = eps[k] == dev->eps[i].ep;
+        if (keep) { dev->eps[j++] = dev->eps[i]; continue; }
+        uint8_t ep = dev->eps[i].ep;
+        dev->in_cluster_count = drop_ep(dev->in_clusters, dev->in_cluster_eps, dev->in_cluster_count, ep, old_main);
+        dev->out_cluster_count = drop_ep(dev->out_clusters, dev->out_cluster_eps, dev->out_cluster_count, ep, old_main);
+        removed++;
+    }
+    dev->ep_count = (uint8_t)j;
+    if (removed) {
+        const zigate_ep_info_t *m = main_endpoint(dev);
+        if (m) {
+            dev->endpoint = m->ep;
+            dev->device_id = m->device_id;
+            dev->profile_id = m->profile_id;
+        }
+        ESP_LOGI(TAG, "0x%016llX : %d endpoint(s) disparu(s) retire(s)", (unsigned long long)dev->ieee_addr, removed);
+    }
+    devs_unlock();
+    return removed;
+}
+
 // ============================================================================
 // Persistance JSON / LittleFS
 // ============================================================================

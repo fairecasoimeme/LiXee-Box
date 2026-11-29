@@ -99,6 +99,47 @@ static bool desc_claim(uint16_t short_addr, bool *app)
 
 static volatile uint16_t s_desc_timer_addr = 0xFFFF;
 
+// Decouverte terminee par le delai : les Simple Descriptors qui arrivent
+// ensuite (reseau charge) sont enregistres, et une seule fin de decouverte
+// est rejouee apres le dernier, au lieu d'une par endpoint en retard
+#define DESC_LATE_WINDOW_S  60
+#define DESC_LATE_SETTLE_MS 3000
+static volatile uint16_t s_late_addr = 0xFFFF;
+static uint32_t          s_late_until_s;
+static esp_timer_handle_t s_late_timer;
+
+static void late_finish_proc(void *arg)
+{
+    uint16_t addr = (uint16_t)(uintptr_t)arg;
+    if (addr == 0xFFFF) return;
+    ESP_LOGI(TAG, "0x%04X : endpoints arrives en retard, configuration completee", addr);
+    discovery_finish(addr);
+}
+
+static void late_timer_cb(void *arg)
+{
+    (void)arg;
+    uint16_t addr = s_late_addr;
+    s_late_addr = 0xFFFF;
+    zigate_run_on_proc(late_finish_proc, (void *)(uintptr_t)addr);
+}
+
+/** Simple Descriptor en retard d'une decouverte terminee par le delai : true si pris en charge */
+static bool late_desc(uint16_t short_addr)
+{
+    if (short_addr != s_late_addr || zigate_uptime_s() > s_late_until_s) return false;
+    if (!s_late_timer) {
+        esp_timer_create_args_t a = {};
+        a.callback = late_timer_cb;
+        a.name = "zb_late";
+        if (esp_timer_create(&a, &s_late_timer) != ESP_OK) { s_late_timer = NULL; return false; }
+    }
+    zigate_devices_save();
+    esp_timer_stop(s_late_timer);
+    esp_timer_start_once(s_late_timer, (uint64_t)DESC_LATE_SETTLE_MS * 1000);
+    return true;
+}
+
 /** Sur la tache de traitement ZiGate : endpoints manquants, on termine */
 static void desc_timeout_proc(void *arg)
 {
@@ -107,6 +148,8 @@ static void desc_timeout_proc(void *arg)
     if (desc_claim(addr, &app) && app) {
         ESP_LOGW(TAG, "0x%04X : endpoints incomplets apres %d ms, decouverte terminee",
                  addr, DESC_TIMEOUT_MS);
+        s_late_until_s = zigate_uptime_s() + DESC_LATE_WINDOW_S;
+        s_late_addr = addr;
         discovery_finish(addr);
     }
 }
@@ -212,7 +255,7 @@ zigate_coord_info_t g_zigate_coord = {
     .channel = 0, .start_status = -1, .raw_mode = false, .led = -1,
     .permit_join_until = 0, .join_seq = 0, .last_join_ieee = 0, .last_join_short = 0,
     .last_join_s = 0, .ghost_pending = false, .ghost_since_s = 0, .ghost_result = -1,
-    .frames_rx = 0, .frames_tx = 0,
+    .frames_rx = 0, .frames_tx = 0, .last_rx_s = 0,
 };
 
 // Delai de reponse de la ZiGate au nettoyage des fantomes (0x0602 -> 0x8602)
@@ -746,6 +789,9 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
         if (s_status_cb && pkt->length >= 4) {
             s_status_cb(status, (uint16_t)((pkt->payload[2] << 8) | pkt->payload[3]));
         }
+        // Numero de sequence de la demande (repris par sa reponse) : carte du reseau
+        if (pkt->length >= 4) zigate_netmap_on_status(status, pkt->payload[1],
+                                                      (uint16_t)((pkt->payload[2] << 8) | pkt->payload[3]));
         break;
     }
 
@@ -879,6 +925,12 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
                 // Nombre d'endpoints reellement presents dans la trame
                 int n_eps = 0;
                 while (n_eps < ep_count && (idx + n_eps) < pkt->length) n_eps++;
+                // Endpoints qui n'existent plus (appareil reinitialise, nouveau
+                // firmware) : retires avec leurs clusters
+                if (n_eps == ep_count) {
+                    zigate_device_t *kd = zigate_devices_find_by_short(short_addr);
+                    if (kd && zigate_device_keep_endpoints(kd, &pkt->payload[idx], n_eps)) zigate_devices_save();
+                }
                 desc_begin(short_addr, (uint8_t)n_eps);
                 // Pour chaque endpoint, demander le Simple Descriptor
                 for (int i = 0; i < ep_count && (idx + i) < pkt->length; i++) {
@@ -984,7 +1036,7 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
                         discovery_finish(short_addr);
                     }
                 }
-            } else if (app) {
+            } else if (app && !late_desc(short_addr)) {
                 zigate_devices_save();
                 vTaskDelay(pdMS_TO_TICKS(300));
                 discovery_finish(short_addr);

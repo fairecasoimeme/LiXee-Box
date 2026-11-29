@@ -188,6 +188,13 @@ void zigate_device_set_endpoint_desc(zigate_device_t *dev, uint8_t ep, uint16_t 
 /** Oublie les endpoints et clusters (nouvelle decouverte complete) */
 void zigate_device_clear_endpoints(zigate_device_t *dev);
 
+/**
+ * Liste complete des endpoints (reponse Active Endpoint) : les endpoints
+ * absents de la liste et leurs clusters sont retires (appareil reinitialise
+ * ou mis a jour). Renvoie le nombre d'endpoints retires.
+ */
+int zigate_device_keep_endpoints(zigate_device_t *dev, const uint8_t *eps, int n);
+
 #ifdef __cplusplus
 }
 #endif

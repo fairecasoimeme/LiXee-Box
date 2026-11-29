@@ -31,6 +31,10 @@ static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 // Reponse attendue : copiee par la tache de reception, lue par la tache d'analyse
 static TaskHandle_t s_task;
 static volatile bool s_waiting;
+// Numero de sequence de la demande en cours (statut 0x8000), et de la derniere
+// restee sans reponse : une reponse en retard n'est jamais prise pour la suivante
+static volatile int  s_expect_seq = -1;
+static volatile int  s_stale_seq = -1;
 static uint8_t  s_resp[5 + 12 * ENTRY_LEN + 2];
 static uint16_t s_resp_len;
 
@@ -88,9 +92,21 @@ static int pending_count(void)
 // Requete et reponse
 // ----------------------------------------------------------------------------
 
+void zigate_netmap_on_status(uint8_t status, uint8_t seq, uint16_t cmd)
+{
+    if (cmd != CMD_MGMT_LQI || !s_waiting || s_expect_seq >= 0) return;
+    (void)status;
+    s_expect_seq = seq;
+}
+
 void zigate_netmap_on_response(const uint8_t *payload, uint16_t len)
 {
     if (!s_waiting || !s_task || !payload) return;      // reponse non demandee (ZiGate elle-meme)
+    // Reponse d'une autre demande (arrivee apres son delai) : ignoree
+    if (len >= 1 && (payload[0] == s_stale_seq || (s_expect_seq >= 0 && payload[0] != s_expect_seq))) {
+        ESP_LOGW(TAG, "Reponse 0x804E en retard (sequence %u) ignoree", payload[0]);
+        return;
+    }
     if (len > sizeof(s_resp)) len = sizeof(s_resp);
     taskENTER_CRITICAL(&s_mux);
     memcpy(s_resp, payload, len);
@@ -105,6 +121,7 @@ static int query_page(uint16_t sa, uint8_t start, uint8_t *total)
 {
     uint8_t data[3] = { (uint8_t)(sa >> 8), (uint8_t)(sa & 0xFF), start };
     ulTaskNotifyTake(pdTRUE, 0);
+    s_expect_seq = -1;
     s_waiting = true;
     if (zigate_send_command(CMD_MGMT_LQI, data, sizeof(data)) != ESP_OK) {
         s_waiting = false;
@@ -112,6 +129,7 @@ static int query_page(uint16_t sa, uint8_t start, uint8_t *total)
     }
     if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ANSWER_TIMEOUT_MS))) {
         s_waiting = false;
+        if (s_expect_seq >= 0) s_stale_seq = s_expect_seq;    // sa reponse peut encore arriver
         return -1;
     }
 
@@ -205,14 +223,16 @@ static void scan_task(void *arg)
         query_node(next);
         vTaskDelay(pdMS_TO_TICKS(SPACING_MS));
     }
+    // Etat termine et tache liberee ensemble : une analyse relancee juste
+    // apres (nouvelle tache) ne voit plus son s_task efface par celle-ci
     taskENTER_CRITICAL(&s_mux);
     s_info.state = NETMAP_DONE;
     s_info.ended_s = zigate_uptime_s();
+    s_task = NULL;
     taskEXIT_CRITICAL(&s_mux);
     zigate_console_printf("Carte du reseau : %d appareil(s), %d lien(s), en %lu s", s_info.node_count,
                           s_info.link_count, (unsigned long)(s_info.ended_s - s_info.started_s));
     ESP_LOGI(TAG, "Analyse terminee : %d noeud(s), %d lien(s)", s_info.node_count, s_info.link_count);
-    s_task = NULL;
     vTaskDelete(NULL);
 }
 

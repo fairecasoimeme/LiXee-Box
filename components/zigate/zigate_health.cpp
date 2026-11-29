@@ -153,7 +153,8 @@ void zigate_health_tick(void)
         if (board_has_zigate_isp()) {
             int k = s_attempts < 4 ? s_attempts : 3;
             if (s_attempts == 0 || now - s_last_attempt_s >= RESET_DELAY_S[k]) { hard_reset(now); break; }
-            if (s_attempts >= RESET_FAILED_AFTER && !s_failed_sent && now - s_last_attempt_s >= 60) {
+            // Episode non signale (carte sans ZiGate programmee ni appareil) : pas d'alerte
+            if (s_signalled && s_attempts >= RESET_FAILED_AFTER && !s_failed_sent && now - s_last_attempt_s >= 60) {
                 s_failed_sent = true;
                 char msg[160];
                 snprintf(msg, sizeof(msg), "Clé Zigbee toujours muette après %d redémarrages : coupez l'alimentation de la box quelques secondes",
