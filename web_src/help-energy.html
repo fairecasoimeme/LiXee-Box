@@ -118,3 +118,60 @@
     </ul>
   </div>
 </div>
+<div id='popupHelpMcp' class='popup' onclick='hidePopup("popupHelpMcp", event)'>
+  <div class='popup-content'>
+    <button class='close-btn' onclick='hidePopup("popupHelpMcp")'>&times;</button>
+    <h2 class='popup-header'>Assistants IA</h2>
+    <p class='popup-text'>Un assistant IA (Claude, ChatGPT, Vibe de Mistral&hellip;) peut interroger et piloter la box en langage courant : &laquo; combien ai-je consomm&eacute; hier ? &raquo;, &laquo; &eacute;teins la prise du salon &raquo;, &laquo; quelle pi&egrave;ce est la plus froide ? &raquo;.</p>
+    <p class='popup-text'>Il passe par MCP (Model Context Protocol), un standard ouvert que la box propose sur l'adresse <code>/mcp</code>. Deux fa&ccedil;ons de le brancher :</p>
+    <ul class='info-list'>
+      <li><strong>Assistant en ligne</strong> (site web, appli mobile, vocal) : par le tunnel, connexion avec l'identifiant et le mot de passe de la box.</li>
+      <li><strong>Logiciel sur un ordinateur</strong> (Claude Code, Claude Desktop, Cursor, VS Code&hellip;) : sur le r&eacute;seau local, avec un jeton cr&eacute;&eacute; dans la carte &laquo; Acc&egrave;s &raquo;.</li>
+    </ul>
+    <p class='popup-text'>Chaque acc&egrave;s a ses droits : lecture seule, commandes, ou avanc&eacute;. Il se r&eacute;voque &agrave; tout moment. Mises &agrave; jour, r&eacute;seau, appairage et sauvegardes restent hors de port&eacute;e des assistants, et chaque commande est inscrite au journal de la box.</p>
+  </div>
+</div>
+<div id='popupHelpMcpOnline' class='popup' onclick='hidePopup("popupHelpMcpOnline", event)'>
+  <div class='popup-content'>
+    <button class='close-btn' onclick='hidePopup("popupHelpMcpOnline")'>&times;</button>
+    <h2 class='popup-header'>Brancher un assistant en ligne</h2>
+    <p class='popup-text'><strong>1. Sur la box</strong> : activer le tunnel avec sa protection HTTP (menu Config &gt; Tunnel), puis cocher &laquo; Autoriser via le tunnel &raquo; sur cette page. Copier l'adresse du connecteur.</p>
+    <p class='popup-text'><strong>2. Dans l'assistant</strong>, ajouter un connecteur MCP personnalis&eacute; avec cette adresse. Les menus changent souvent ; aujourd'hui :</p>
+    <ul class='info-list'>
+      <li><strong>Claude</strong> (claude.ai) : Param&egrave;tres &gt; Connecteurs &gt; Ajouter un connecteur personnalis&eacute;. L'offre gratuite en accepte un. En &eacute;quipe (Team, Enterprise), c'est le propri&eacute;taire de l'organisation qui l'ajoute.</li>
+      <li><strong>ChatGPT</strong> : Param&egrave;tres &gt; Applications et connecteurs &gt; Param&egrave;tres avanc&eacute;s, activer le mode d&eacute;veloppeur, puis Cr&eacute;er un connecteur avec l'authentification OAuth. Selon l'abonnement, il peut &ecirc;tre limit&eacute; &agrave; la lecture.</li>
+      <li><strong>Vibe</strong> (Mistral, ex-Le Chat) : sur la page <em>Connecteurs</em> (pas dans le choix des connecteurs d'une conversation, qui ne montre que ceux d&eacute;j&agrave; ajout&eacute;s), dans l'application Vibe (et non dans la console d'administration, qui autorise les connecteurs sans en ajouter), bouton <em>+ Ajouter un connecteur</em> puis onglet <em>Connecteur MCP personnalis&eacute;</em> : nom sans espace (par exemple <code>lixee</code>) et adresse. Toutes les offres, gratuite comprise, mais r&eacute;serv&eacute; &agrave; l'administrateur : en offre gratuite, Pro ou &Eacute;tudiant c'est le titulaire du compte ; dans un espace d'&eacute;quipe, sans le bouton, demander &agrave; l'administrateur. Vibe lit la liste des outils de la box &agrave; l'ajout seulement : apr&egrave;s une mise &agrave; jour de la box, retirer et rajouter le connecteur.</li>
+    </ul>
+    <p class='popup-text'><strong>3. Se connecter</strong> : l'assistant ouvre une page de la box qui demande son identifiant et son mot de passe, puis les droits &agrave; accorder (lecture, commandes, avanc&eacute;). L'acc&egrave;s appara&icirc;t ensuite dans la carte &laquo; Acc&egrave;s &raquo;.</p>
+    <p class='popup-text'>&Ccedil;a ne marche pas ? Le journal des connexions montre o&ugrave; l'assistant s'arr&ecirc;te.</p>
+  </div>
+</div>
+<div id='popupHelpMcpToken' class='popup' onclick='hidePopup("popupHelpMcpToken", event)'>
+  <div class='popup-content'>
+    <button class='close-btn' onclick='hidePopup("popupHelpMcpToken")'>&times;</button>
+    <h2 class='popup-header'>Acc&egrave;s et jetons</h2>
+    <p class='popup-text'>La liste montre tous les acc&egrave;s : les assistants en ligne connect&eacute;s (badge OAuth) et les jetons cr&eacute;&eacute;s ici.</p>
+    <p class='popup-text'>Un <strong>jeton</strong> sert aux logiciels install&eacute;s sur un ordinateur du r&eacute;seau local : Claude Code, Claude Desktop, Cursor, VS Code&hellip; Pour le cr&eacute;er :</p>
+    <ul class='info-list'>
+      <li>donner un nom qui dit o&ugrave; il servira (&laquo; PC du bureau &raquo;) ;</li>
+      <li>cocher les droits : sans case, lecture seule ; &laquo; commandes &raquo; pour allumer, &eacute;teindre, r&eacute;gler le chauffage ; &laquo; avanc&eacute; &raquo; pour les requ&ecirc;tes Zigbee et les r&egrave;gles ;</li>
+      <li>copier le jeton tout de suite : la box ne le montre qu'une fois.</li>
+    </ul>
+    <p class='popup-text'>Le logiciel a besoin de l'adresse du serveur et de l'en-t&ecirc;te <code>Authorization: Bearer</code> suivi du jeton. La commande pour Claude Code et le bloc <code>mcpServers</code> (Claude Desktop, Cursor et la plupart des autres) sont pr&ecirc;ts &agrave; copier.</p>
+    <p class='popup-text'>Un acc&egrave;s par logiciel ou par appareil : chacun se r&eacute;voque s&eacute;par&eacute;ment, sans toucher aux autres.</p>
+  </div>
+</div>
+<div id='popupHelpMcpJournal' class='popup' onclick='hidePopup("popupHelpMcpJournal", event)'>
+  <div class='popup-content'>
+    <button class='close-btn' onclick='hidePopup("popupHelpMcpJournal")'>&times;</button>
+    <h2 class='popup-header'>Journal des connexions</h2>
+    <p class='popup-text'>Les derni&egrave;res requ&ecirc;tes des assistants, avec leur r&eacute;sultat. Utile quand un assistant n'arrive pas &agrave; se connecter :</p>
+    <ul class='info-list'>
+      <li><strong>Rien dans le journal</strong> : l'assistant n'atteint pas la box. V&eacute;rifier le tunnel, la case &laquo; Autoriser via le tunnel &raquo; et l'adresse copi&eacute;e.</li>
+      <li><strong>Erreurs OAuth</strong> : la connexion a commenc&eacute; mais n'a pas abouti (page ferm&eacute;e, identifiants refus&eacute;s, d&eacute;lai d&eacute;pass&eacute;). Relancer la connexion depuis l'assistant.</li>
+      <li><strong>401</strong> : jeton absent, r&eacute;voqu&eacute; ou mal copi&eacute;.</li>
+      <li><strong>403</strong> : l'acc&egrave;s n'a pas le droit demand&eacute; (commande avec un acc&egrave;s en lecture seule).</li>
+    </ul>
+    <p class='popup-text'>Le journal est vid&eacute; au red&eacute;marrage de la box.</p>
+  </div>
+</div>

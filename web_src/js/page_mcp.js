@@ -88,13 +88,14 @@
 
     A.setContent(
       '<div class="container py-4">' +
-        '<h4 class="mb-4">Assistants IA (MCP)</h4>' +
+        '<h4 class="mb-4">Assistants IA (MCP)' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcp\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h4>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
           '<h5 class="card-title">Serveur MCP <span id="mcp-badge" class="badge bg-secondary ms-1">&hellip;</span></h5>' +
-          '<p class="text-muted small">Claude, ChatGPT et d\'autres assistants compatibles MCP lisent la box avec un ' +
-            'jeton d\'acc&egrave;s : appareils, &eacute;nergie, chauffage, r&egrave;gles&hellip; Les commandes ne sont ' +
-            'possibles qu\'avec un jeton qui les autorise.</p>' +
+          '<p class="text-muted small">Les assistants IA compatibles MCP (Claude, ChatGPT, Vibe de Mistral&hellip;) ' +
+            'et les logiciels qui en utilisent (Claude Code, Cursor, VS Code&hellip;) lisent la box : appareils, ' +
+            '&eacute;nergie, chauffage, r&egrave;gles&hellip; Les commandes ne sont possibles qu\'avec un acc&egrave;s ' +
+            'qui les autorise.</p>' +
           '<div class="form-check form-switch mb-1">' +
             '<input class="form-check-input" type="checkbox" id="mcp-enable" disabled>' +
             '<label class="form-check-label" for="mcp-enable">Activer le serveur MCP</label>' +
@@ -112,30 +113,35 @@
         '</div></div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Claude sur le web, le mobile et en vocal</h5>' +
-          '<p class="small text-muted mb-2">Les connecteurs de claude.ai (et de ChatGPT) passent par le tunnel ; ' +
-            'la connexion se fait avec l\'identifiant et le mot de passe de la box, sans jeton &agrave; copier.</p>' +
+          '<h5 class="card-title">Assistant en ligne (web, mobile, vocal)' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpOnline\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
+          '<p class="small text-muted mb-2">Claude, ChatGPT, Vibe (Mistral) et les autres assistants qui acceptent un ' +
+            'connecteur MCP personnalis&eacute; passent par le tunnel. La connexion se fait avec l\'identifiant et le ' +
+            'mot de passe de la box, sans jeton &agrave; copier.</p>' +
           '<ol class="small mb-2">' +
             '<li>Activer le <a href="#configTunnel">tunnel</a> (avec la protection HTTP) et cocher ' +
               '&laquo; Autoriser via le tunnel &raquo; ci-dessus.</li>' +
-            '<li>Sur claude.ai : Param&egrave;tres &gt; Connecteurs &gt; Ajouter un connecteur personnalis&eacute;, ' +
-              'avec l\'adresse ci-dessous.</li>' +
+            '<li>Dans l\'assistant, ajouter un connecteur MCP personnalis&eacute; avec l\'adresse ci-dessous ' +
+              '(o&ugrave; le trouver dans Claude, ChatGPT ou Vibe : voir l\'aide ' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpOnline\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + ').</li>' +
             '<li>Cliquer sur Se connecter : la box demande ses identifiants et les droits (lecture, commandes).</li>' +
-            '<li>Le connecteur est alors disponible sur le web, l\'appli mobile et l\'appli de bureau ; ' +
+            '<li>Le connecteur est alors disponible partout o&ugrave; l\'assistant l\'est (web, appli mobile, ' +
+              'appli de bureau) ; ' +
               'il appara&icirc;t dans la liste des acc&egrave;s ci-dessous.</li>' +
           '</ol>' +
           '<div id="mcp-connector-url"></div>' +
         '</div></div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Acc&egrave;s <small class="text-muted fw-normal" id="mcp-count"></small></h5>' +
+          '<h5 class="card-title">Acc&egrave;s <small class="text-muted fw-normal" id="mcp-count"></small>' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpToken\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
+          '<p class="small text-muted mb-2">Les assistants en ligne apparaissent ici une fois connect&eacute;s. ' +
+            'Pour un logiciel install&eacute; sur un ordinateur (Claude Code, Claude Desktop, Cursor, VS Code&hellip;), ' +
+            'cr&eacute;er un jeton.</p>' +
           '<div class="table-responsive"><table class="table table-sm align-middle mb-3">' +
             '<thead><tr><th>Nom</th><th>Droits</th><th>Accord&eacute;</th><th>Dernier usage</th><th></th></tr></thead>' +
             '<tbody id="mcp-tokens"><tr><td colspan="5" class="text-muted">Chargement&hellip;</td></tr></tbody>' +
           '</table></div>' +
           '<form id="mcp-new-form" autocomplete="off">' +
             '<div class="d-flex gap-2">' +
-              '<input class="form-control" type="text" id="mcp-new-name" maxlength="32" placeholder="Claude Desktop (portable)">' +
+              '<input class="form-control" type="text" id="mcp-new-name" maxlength="32" placeholder="Nom : PC du bureau, Cursor&hellip;">' +
               '<button type="submit" class="btn btn-warning text-nowrap" id="mcp-new-btn">Cr&eacute;er un jeton</button>' +
             '</div>' +
             '<div class="form-check mt-2">' +
@@ -157,7 +163,7 @@
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
           '<div class="d-flex justify-content-between align-items-center">' +
-            '<h5 class="card-title mb-0">Journal des connexions</h5>' +
+            '<h5 class="card-title mb-0">Journal des connexions' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpJournal\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" id="mcp-journal-refresh">Actualiser</button>' +
           '</div>' +
           '<p class="small text-muted mt-1 mb-2">Derni&egrave;res requ&ecirc;tes des assistants (MCP et OAuth), ' +
@@ -237,11 +243,11 @@
     var toks = $.isArray(d.tokens) ? d.tokens : [];
     $('#mcp-count').text(toks.length + ' / ' + (d.max || 8));
     if (!toks.length) {
-      $('#mcp-tokens').html('<tr><td colspan="5" class="text-muted">Aucun acc&egrave;s : cr&eacute;ez un jeton ou connectez claude.ai.</td></tr>');
+      $('#mcp-tokens').html('<tr><td colspan="5" class="text-muted">Aucun acc&egrave;s : connectez un assistant en ligne ou cr&eacute;ez un jeton.</td></tr>');
     } else {
       $('#mcp-tokens').html(toks.map(function(t) {
         return '<tr><td>' + esc(t.name) +
-               (t.kind === 'oauth' ? ' <span class="badge bg-info text-dark" title="Connect&eacute; par OAuth (claude.ai, ChatGPT...)">OAuth</span>' : '') +
+               (t.kind === 'oauth' ? ' <span class="badge bg-info text-dark" title="Assistant en ligne connect&eacute; par OAuth (Claude, ChatGPT, Vibe...)">OAuth</span>' : '') +
                '</td>' +
                '<td>' + rightsLabel(t.control, t.admin) + '</td>' +
                '<td class="text-nowrap">' + fmtDate(t.created) + '</td>' +
@@ -253,7 +259,7 @@
     renderJournal(d.journal);
     var full = toks.length >= (d.max || 8);
     $('#mcp-new-btn').prop('disabled', full);
-    $('#mcp-new-name').prop('disabled', full).attr('placeholder', full ? 'Nombre maximal atteint : révoquer un jeton' : 'Claude Desktop (portable)');
+    $('#mcp-new-name').prop('disabled', full).attr('placeholder', full ? 'Nombre maximal atteint : révoquer un jeton' : 'Nom : PC du bureau, Cursor…');
   }
 
   // Etape lisible d'une requete du journal
@@ -332,11 +338,17 @@
         '<p class="small text-warning-emphasis mb-2">Copiez-le maintenant : la box ne le montrera plus, elle n\'en garde ' +
           'qu\'une empreinte.</p>' +
         copyRow('mcp-tok-value', token) +
-        '<label class="form-label small text-muted mt-2 mb-1">Commande pour Claude Code</label>' +
-        copyRow('mcp-tok-cli', cli) +
-        '<details class="mt-2"><summary class="small" style="cursor:pointer">Claude Desktop</summary>' +
-          '<p class="small text-muted mt-2 mb-1">Param&egrave;tres &gt; D&eacute;veloppeur &gt; Modifier la configuration, ' +
-            'ajouter ce bloc <code>mcpServers</code> (Node.js requis), puis quitter et relancer Claude Desktop.</p>' +
+        '<p class="small text-muted mt-2 mb-1">Dans tout logiciel compatible MCP (transport HTTP) : l\'adresse du ' +
+          'serveur, et l\'en-t&ecirc;te <code>Authorization: Bearer</code> suivi du jeton.</p>' +
+        copyRow('mcp-tok-url', url) +
+        '<details class="mt-2"><summary class="small" style="cursor:pointer">Claude Code (ligne de commande)</summary>' +
+          '<div class="mt-2">' + copyRow('mcp-tok-cli', cli) + '</div>' +
+        '</details>' +
+        '<details class="mt-2"><summary class="small" style="cursor:pointer">Claude Desktop, Cursor et autres ' +
+          '(bloc <code>mcpServers</code>)</summary>' +
+          '<p class="small text-muted mt-2 mb-1">&Agrave; ajouter au fichier de configuration MCP du logiciel ' +
+            '(Claude Desktop : Param&egrave;tres &gt; D&eacute;veloppeur &gt; Modifier la configuration ; Node.js requis), ' +
+            'puis relancer le logiciel.</p>' +
           '<div class="position-relative">' +
             '<textarea class="form-control font-monospace small" id="mcp-tok-desk" rows="12" readonly>' + esc(desk) + '</textarea>' +
             '<button class="btn btn-sm btn-outline-secondary mcp-copy position-absolute top-0 end-0 m-1" type="button" ' +
