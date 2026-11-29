@@ -9,6 +9,7 @@
 #include "config_manager.h"
 #include "ntp_sync.h"
 #include "energy_archive.h"
+#include "ip_devices.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -132,18 +133,27 @@ static th_dev_t *slot_for(uint64_t ieee, const uint64_t *cfg, int ncfg)
 /** Temperature actuelle d'une sonde en 0,1 °C ; false si inconnue ou perimee. */
 static bool read_temp(uint64_t ieee, int *out)
 {
-    const zigate_device_t *z = zigate_devices_find_by_ieee(ieee);
-    if (!z) return false;
-    // Fraicheur : derniere trame quelle qu'elle soit (comme les sondes des zones)
+    // Fraicheur : derniere trame quelle qu'elle soit (comme les sondes des
+    // zones) ; appareil IP (Meteo, Shelly...) : dernier releve reussi
     long age = -1;
-    time_t now = time(NULL);
-    if (z->last_seen > 1600000000 && now >= (time_t)z->last_seen) age = (long)(now - z->last_seen);
-    else if (z->last_rx_s) age = (long)(zigate_uptime_s() - z->last_rx_s);
+    const zigate_device_t *z = zigate_devices_find_by_ieee(ieee);
+    ipdev_info_t ii;
+    if (z) {
+        time_t now = time(NULL);
+        if (z->last_seen > 1600000000 && now >= (time_t)z->last_seen) age = (long)(now - z->last_seen);
+        else if (z->last_rx_s) age = (long)(zigate_uptime_s() - z->last_rx_s);
+    } else if (ip_devices_find(ieee, &ii)) {
+        age = ii.age_s;
+    } else {
+        return false;
+    }
     if (age < 0 || age > TH_STALE_S) return false;
     char raw[DEVDATA_VALUE_LEN];
     if (device_data_get_value(ieee, 0x0402, 0x0000, raw, sizeof(raw)) != ESP_OK || !raw[0]) return false;
-    int16_t r = (int16_t)strtol(raw, NULL, 16);
-    if (r == (int16_t)0x8000) return false;                 // MeasuredValue invalide (ZCL)
+    // Zigbee : int16 (4 chiffres) ; appareil IP : int32 (8 chiffres)
+    uint32_t u = (uint32_t)strtoul(raw, NULL, 16);
+    int32_t r = strlen(raw) > 4 ? (int32_t)u : (int32_t)(int16_t)u;
+    if (strlen(raw) <= 4 && r == (int16_t)0x8000) return false;   // MeasuredValue invalide (ZCL)
     // Coefficient du template (0x0402, 0), 0,01 a defaut
     float coef = 0.01f;
     const devdata_template_t *tp = device_data_get_template(ieee);
@@ -411,6 +421,11 @@ char *temp_history_chart_json(const char *time_s)
         cJSON_AddStringToObject(o, "ieee", id);
         const zigate_device_t *z = zigate_devices_find_by_ieee(cfg[i]);
         const char *name = z && z->alias[0] ? z->alias : (z && z->model[0] ? z->model : id);
+        // Appareil IP (Meteo...) : nom de sa fiche, sinon son modele
+        ipdev_info_t ii;
+        const device_data_t *dd = z ? NULL : device_data_find(cfg[i]);
+        if (!z && dd && dd->info.alias[0]) name = dd->info.alias;
+        else if (!z && ip_devices_find(cfg[i], &ii) && ii.model[0]) name = ii.model;
         cJSON_AddStringToObject(o, "name", name);
 
         bool have = false;
