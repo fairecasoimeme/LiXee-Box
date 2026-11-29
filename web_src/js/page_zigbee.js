@@ -493,10 +493,12 @@
             '<div class="zb-head p-0" style="flex:1;min-width:240px;">' + devIcon(d) +
               '<div><div id="zb-title" style="font-size:22px;font-weight:bold;">' + title +
                 ' <button class="btn btn-sm btn-link text-muted" id="zb-edit" title="Modifier le nom">&#9998;</button></div>' +
-              '<div class="text-muted small">MAC : ' + esc(d.ieee) + '</div></div>' +
+              '<div class="text-muted small">' + (d.ip ? 'Identifiant' : 'MAC') + ' : ' + esc(d.ieee) + '</div></div>' +
               '<span class="zb-radio ms-2" id="zb-radio">' + radioIcon(d.radio, d) + '</span></div>' +
             '<div class="d-flex flex-wrap gap-2">' +
-              (d.lora ? '' :
+              // Appareil IP ou LoRa : ni lecture Basic, ni bind/reporting, ni
+              // redecouverte Zigbee (boutons sans effet sur eux)
+              (d.lora ? '' : d.ip ? (d.ha ? '<button class="btn btn-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '') :
                 '<button class="btn btn-warning btn-sm" id="zb-refresh" title="Relire fabricant, mod\u00e8le et version">Rafra\u00eechir</button>' +
                 '<button class="btn btn-secondary btn-sm" id="zb-config" title="Renvoyer bind et reporting du template">Reconfigurer</button>' +
                 '<button class="btn btn-secondary btn-sm" id="zb-rediscover" title="Relire endpoints, Device ID, profil et clusters">Redécouvrir</button>' +
