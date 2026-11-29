@@ -51,12 +51,21 @@ static const char *TAG = "PKG";
 #define INDEX_MAX     (64 * 1024)
 #define MODELS_MAX    8
 
-// Cle publique LiXee des paquets (la cle privee n'est jamais dans un depot)
+// Cles publiques LiXee des paquets (les cles privees ne sont dans aucun depot) :
+// la cle courante, puis une cle de secours gardee hors ligne, pour changer de
+// cle (perte, fuite) sans mise a jour du firmware.
 static const char PKG_PUBKEY[] =
     "-----BEGIN PUBLIC KEY-----\n"
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfFHhFl/KQJ4z6Ob/4cKYsCXoe7a9\n"
     "XxWRuwmb/gE0HWsCGe0yES/dCuwd5XwnyPUUn7fv+vQR0gUVfWlGxvtK8w==\n"
     "-----END PUBLIC KEY-----\n";
+static const char PKG_PUBKEY_BACKUP[] =
+    "-----BEGIN PUBLIC KEY-----\n"
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMOv+1XAAkfIsyB2sVZ0+Fm8zs45Z\n"
+    "oIqsKUyO5VGV0rBVXpLkBNSO63yn+YlrNonpSFrqrwRaTTY+bGQ+9aB8BA==\n"
+    "-----END PUBLIC KEY-----\n";
+static const char *const PKG_PUBKEYS[] = { PKG_PUBKEY, PKG_PUBKEY_BACKUP };
+static const size_t PKG_PUBKEY_LEN[] = { sizeof(PKG_PUBKEY), sizeof(PKG_PUBKEY_BACKUP) };
 
 typedef struct {
     char   id[24];
@@ -76,6 +85,7 @@ static cJSON           *s_index;            // index verifie (NULL : aucun)
 static char             s_catalog[160] = CATALOG_URL;
 static char             s_cat_err[96];
 static long long        s_cat_epoch;
+static double           s_seq_max;          // plus grand "seq" d'index accepte (anti-rejeu)
 static SemaphoreHandle_t s_mx;
 static SemaphoreHandle_t s_inst_mx;        // une installation ou desinstallation a la fois
 
@@ -175,11 +185,14 @@ static bool verify_sig(const char *data, size_t len, const uint8_t *sig, size_t 
 {
     uint8_t h[32];
     mbedtls_sha256((const unsigned char *)data, len, h, 0);
-    mbedtls_pk_context pk;
-    mbedtls_pk_init(&pk);
-    bool ok = mbedtls_pk_parse_public_key(&pk, (const unsigned char *)PKG_PUBKEY, sizeof(PKG_PUBKEY)) == 0 &&
-              mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, h, sizeof(h), sig, sig_len) == 0;
-    mbedtls_pk_free(&pk);
+    bool ok = false;
+    for (size_t k = 0; !ok && k < sizeof(PKG_PUBKEYS) / sizeof(PKG_PUBKEYS[0]); k++) {
+        mbedtls_pk_context pk;
+        mbedtls_pk_init(&pk);
+        ok = mbedtls_pk_parse_public_key(&pk, (const unsigned char *)PKG_PUBKEYS[k], PKG_PUBKEY_LEN[k]) == 0 &&
+             mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, h, sizeof(h), sig, sig_len) == 0;
+        mbedtls_pk_free(&pk);
+    }
     return ok;
 }
 
@@ -320,6 +333,23 @@ static cJSON *verify_catalog(const char *text, size_t len, char *err, size_t err
     return r;
 }
 
+/** Numero de l'index signe ("seq", croissant a chaque publication ; 0 si absent). */
+static double index_seq(const cJSON *idx)
+{
+    const cJSON *s = cJSON_GetObjectItem(idx, "seq");
+    return cJSON_IsNumber(s) ? s->valuedouble : 0;
+}
+
+/** config/packages.json : catalogue d'essai et plus grand numero d'index vu. */
+static void save_cfg(void)
+{
+    cJSON *cfg = cJSON_CreateObject();
+    if (strcmp(s_catalog, CATALOG_URL)) cJSON_AddStringToObject(cfg, "catalog", s_catalog);
+    if (s_seq_max > 0) cJSON_AddNumberToObject(cfg, "seq", s_seq_max);
+    write_json(PKG_CFG, cfg);
+    cJSON_Delete(cfg);
+}
+
 static void load_index_cache(void)
 {
     size_t n = 0;
@@ -327,6 +357,7 @@ static void load_index_cache(void)
     char *t = read_file(CATALOG_FILE, INDEX_MAX, &n);
     if (t) {
         s_index = verify_catalog(t, n, err, sizeof(err));
+        if (s_index && index_seq(s_index) > s_seq_max) s_seq_max = index_seq(s_index);
         struct stat st;
         if (s_index && stat(CATALOG_FILE, &st) == 0) s_cat_epoch = (long long)st.st_mtime;
         if (!s_index) ESP_LOGW(TAG, "Catalogue en cache ignore : %s", err);
@@ -359,10 +390,33 @@ static bool var_cb(const char *pkg, const char *name, char *out, size_t len)
 // Installation
 // ----------------------------------------------------------------------------
 
+/**
+ * Nom d'hote public : pas d'adresse IP, pas de nom sans point, pas de domaine
+ * local. Un hote "Internet" ne doit pas atteindre le reseau local (permission
+ * "lan" affichee a part).
+ */
+static bool public_host(const char *h)
+{
+    const char *dot = strrchr(h, '.');
+    if (!dot || !dot[1] || h[0] == '.' || h[0] == '-') return false;
+    bool digits = true;                                  // 192.168.1.1 : adresse IP
+    for (const char *p = h; *p; p++) if (!isdigit((unsigned char)*p) && *p != '.') { digits = false; break; }
+    if (digits) return false;
+    static const char *const LOCAL[] = { ".local", ".lan", ".home", ".box", ".internal", ".localdomain",
+                                         ".home.arpa", ".localhost", ".intranet", ".corp", ".private" };
+    size_t n = strlen(h);
+    for (size_t i = 0; i < sizeof(LOCAL) / sizeof(LOCAL[0]); i++) {
+        size_t l = strlen(LOCAL[i]);
+        if (n >= l && !strcasecmp(h + n - l, LOCAL[i])) return false;
+    }
+    return true;
+}
+
 static bool host_allowed(const cJSON *perm, const char *base)
 {
     char host[64];
     if (!ip_devices_base_host(base, host, sizeof(host))) return false;   // https://hote[:port] seulement
+    if (!public_host(host)) return false;
     const cJSON *x;
     cJSON_ArrayForEach(x, cJSON_GetObjectItem(perm, "internet")) {
         if (cJSON_IsString(x) && !strcasecmp(x->valuestring, host)) return true;
@@ -390,6 +444,15 @@ static bool service_paths_ok(const cJSON *model)
         if (u && !path_ok(u)) return false;
     }
     return true;
+}
+
+/** Le modele commande-t-il des appareils (actions, mesures modifiables) ? */
+static bool model_controls(const cJSON *model)
+{
+    if (cJSON_GetArraySize(cJSON_GetObjectItem(model, "action")) > 0) return true;
+    const cJSON *x;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItem(model, "status")) if (cJSON_GetObjectItem(x, "set")) return true;
+    return false;
 }
 
 static bool model_taken_elsewhere(const char *key, const char *id, bool verified)
@@ -433,6 +496,11 @@ static const char *merge_settings(const cJSON *defs, const cJSON *old, const cJS
         if (!val[0] && cJSON_IsTrue(cJSON_GetObjectItem(d, "required"))) {
             const char *lab = jstr(d, "label");
             return lab ? lab : key;
+        }
+        // Caracteres de controle refuses : un retour a la ligne dans un reglage
+        // passe dans un en-tete (Authorization) y ajouterait d'autres en-tetes
+        for (const char *c = val; *c; c++) {
+            if ((unsigned char)*c < 0x20 || *c == 0x7F) { const char *lab = jstr(d, "label"); return lab ? lab : key; }
         }
         if (type && !strcmp(type, "number") && val[0]) {
             char *end;
@@ -518,10 +586,14 @@ static esp_err_t install_doc_locked(const cJSON *pkg, const char *source, bool v
         if (++nm > MODELS_MAX) { snprintf(msg, len, "%d modèles au plus", MODELS_MAX); return ESP_ERR_INVALID_ARG; }
         const char *base = jstr(h, "base"), *drv = jstr(h, "driver");
         if (base) {
-            if (!host_allowed(perm, base)) { snprintf(msg, len, "%s : %s absent de permissions.internet (https://hote attendu)", m->string, base); return ESP_ERR_INVALID_ARG; }
+            if (!host_allowed(perm, base)) { snprintf(msg, len, "%s : %s absent de permissions.internet, ou hôte non public (https://nom.domaine attendu, ni IP ni nom local)", m->string, base); return ESP_ERR_INVALID_ARG; }
             if (!service_paths_ok(cJSON_GetArrayItem(m, 0))) { snprintf(msg, len, "%s : chemins de service attendus (commencent par / ou ?)", m->string); return ESP_ERR_INVALID_ARG; }
         } else if (!(drv && driver && !strcmp(drv, driver)) && !cJSON_IsTrue(cJSON_GetObjectItem(perm, "lan"))) {
             snprintf(msg, len, "%s : appareil du réseau local sans permissions.lan", m->string);
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (!cJSON_IsTrue(cJSON_GetObjectItem(perm, "control")) && model_controls(cJSON_GetArrayItem(m, 0))) {
+            snprintf(msg, len, "%s : actions ou écritures sans permissions.control", m->string);
             return ESP_ERR_INVALID_ARG;
         }
         if (model_taken_elsewhere(m->string, id, verified)) { snprintf(msg, len, "Le modèle %s existe déjà sur la box", m->string); return ESP_ERR_INVALID_STATE; }
@@ -533,12 +605,47 @@ static esp_err_t install_doc_locked(const cJSON *pkg, const char *source, bool v
         if (!jstr(h, "base")) { strlcpy(msg, "devices : modèle de service du paquet attendu", len); return ESP_ERR_INVALID_ARG; }
     }
 
+    char opath[80];
+    pkg_path(opath, sizeof(opath), id, ".json");
+    cJSON *old_pkg = read_json(opath);             // version installee (hotes), NULL sinon
     lock();
     inst_t *old = find_inst(id);
-    if (!old && s_ninst >= PKG_MAX) { unlock(); snprintf(msg, len, "%d paquets au plus", PKG_MAX); return ESP_ERR_NO_MEM; }
+    if (!old && s_ninst >= PKG_MAX) { unlock(); cJSON_Delete(old_pkg); snprintf(msg, len, "%d paquets au plus", PKG_MAX); return ESP_ERR_NO_MEM; }
+    // Un fichier ne remplace pas un paquet verifie : il reprendrait ses
+    // appareils et ses secrets (cle d'API) pour les envoyer ailleurs
+    if (old && old->verified && !verified) {
+        unlock();
+        cJSON_Delete(old_pkg);
+        snprintf(msg, len, "%s (paquet vérifié) est déjà installé : désinstallez-le avant d'installer un fichier du même nom", old->name);
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Pas de retour a une version plus ancienne (corrigee depuis)
+    if (old && verified && !migrate && vcmp(ver, old->version) < 0) {
+        unlock();
+        cJSON_Delete(old_pkg);
+        snprintf(msg, len, "%s %s est déjà installé : version %s plus ancienne refusée", name, old->version, ver);
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Secrets repris seulement s'ils partent vers les memes destinations
     const cJSON *old_set = old ? cJSON_GetObjectItem(old->state, "settings") : NULL;
+    const cJSON *operm = cJSON_GetObjectItem(old_pkg, "permissions");
+    const cJSON *oi = cJSON_GetObjectItem(operm, "internet"), *ni = cJSON_GetObjectItem(perm, "internet");
+    bool same_dest = old_pkg && ((!oi && !ni) || (oi && ni && cJSON_Compare(oi, ni, true))) &&
+                     cJSON_IsTrue(cJSON_GetObjectItem(operm, "lan")) == cJSON_IsTrue(cJSON_GetObjectItem(perm, "lan"));
+    cJSON *kept = NULL;
+    if (old_set && !same_dest) {
+        kept = cJSON_Duplicate(old_set, true);
+        for (cJSON *it = kept ? kept->child : NULL, *nx; it; it = nx) {
+            nx = it->next;
+            if (it->string && !strncmp(it->string, "pass_", 5)) cJSON_Delete(cJSON_DetachItemViaPointer(kept, it));
+        }
+        old_set = kept;
+        ESP_LOGW(TAG, "%s : destinations changées, secrets enregistrés non repris", id);
+    }
+    cJSON_Delete(old_pkg);
     cJSON *set = cJSON_CreateObject();
     const char *missing = merge_settings(cJSON_GetObjectItem(pkg, "settings"), old_set, settings, set);
+    cJSON_Delete(kept);                             // missing pointe dans pkg, pas dans kept
     // Modeles disparus d'une version a l'autre
     char gone[MODELS_MAX][32];
     int ngone = 0;
@@ -662,12 +769,23 @@ static void job_refresh(void)
     unlock();
     char *t = http_fetch(url, INDEX_MAX, &n, err, sizeof(err));
     cJSON *idx = t ? verify_catalog(t, n, err, sizeof(err)) : NULL;
+    // Rejeu : un index signe plus ancien que le dernier accepte (ancien
+    // catalogue resservi, versions de paquets corrigees depuis) est refuse
+    lock();
+    const double seq_max = s_seq_max;
+    unlock();
+    if (idx && index_seq(idx) < seq_max) {
+        cJSON_Delete(idx);
+        idx = NULL;
+        strlcpy(err, "catalogue plus ancien que celui déjà lu : refusé", sizeof(err));
+    }
     if (idx) {
         mkdir(PKG_DIR, 0775);
         write_file(CATALOG_FILE, t, n);
     }
     free(t);
     lock();
+    if (idx && index_seq(idx) > s_seq_max) { s_seq_max = index_seq(idx); save_cfg(); }
     if (idx) { cJSON_Delete(s_index); s_index = idx; s_cat_epoch = (long long)time(NULL); s_cat_err[0] = '\0'; }
     else strlcpy(s_cat_err, err, sizeof(s_cat_err));
     s_ok = idx != NULL;
@@ -791,6 +909,8 @@ esp_err_t packages_init(void)
     if (!s_inst_mx) s_inst_mx = xSemaphoreCreateMutex();
     cJSON *cfg = read_json(PKG_CFG);
     if (jstr(cfg, "catalog")) strlcpy(s_catalog, jstr(cfg, "catalog"), sizeof(s_catalog));
+    const cJSON *sq = cJSON_GetObjectItem(cfg, "seq");
+    if (cJSON_IsNumber(sq)) s_seq_max = sq->valuedouble;
     cJSON_Delete(cfg);
     load_installed();
     int orphans = remove_orphans();
@@ -1003,9 +1123,9 @@ esp_err_t packages_set_settings(const char *id, const cJSON *settings, char *msg
                                          settings, set);
     if (missing) {
         unlock();
+        snprintf(msg, len, "Réglage « %s » manquant ou invalide", missing);   // missing pointe dans pkg
         cJSON_Delete(set);
         cJSON_Delete(pkg);
-        snprintf(msg, len, "Réglage « %s » manquant ou invalide", missing);
         return ESP_ERR_INVALID_ARG;
     }
     cJSON_ReplaceItemInObject(in->state, "settings", set);
@@ -1035,10 +1155,7 @@ esp_err_t packages_refresh(const char *url, char *msg, size_t len)
     if (s_busy) { unlock(); strlcpy(msg, "Opération déjà en cours", len); return ESP_ERR_INVALID_STATE; }
     if (url && url[0]) {
         snprintf(s_catalog, sizeof(s_catalog), "%s%s", url, url[strlen(url) - 1] == '/' ? "" : "/");
-        cJSON *cfg = cJSON_CreateObject();
-        if (strcmp(s_catalog, CATALOG_URL)) cJSON_AddStringToObject(cfg, "catalog", s_catalog);
-        write_json(PKG_CFG, cfg);
-        cJSON_Delete(cfg);
+        save_cfg();                 // le numero d'index vu reste : pas de rejeu en changeant d'adresse
         cJSON_Delete(s_index);
         s_index = NULL;
     }

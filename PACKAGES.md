@@ -13,13 +13,17 @@ Page **Config > Modules**, section **Paquets**. Un paquet est un fichier JSON, s
 
 | Origine | Vérification |
 |---|---|
-| Catalogue LiXee | `index.json` signé (ECDSA P-256, SHA-256), clé publique dans `packages.cpp` ; SHA-256 de chaque paquet dans l'index |
+| Catalogue LiXee | `catalog.json` : index signé (ECDSA P-256, SHA-256), clés publiques dans `packages.cpp` (courante et secours) ; SHA-256 de chaque paquet dans l'index |
 | Livré avec le firmware | intégré au binaire (`components/packages/stock/`, `EMBED_TXTFILES`) |
 | Fichier | non vérifié : affiché comme tel, permissions montrées avant l'installation |
 
 - Catalogue par défaut : `https://raw.githubusercontent.com/fairecasoimeme/LiXee-Box-packages/main/`. Un autre catalogue (essais) se règle par `POST /api/packages {"action":"refresh","url":...}` (`"default"` pour revenir). Sa signature est vérifiée de la même façon.
-- Un service ne joint que les hôtes de `permissions.internet`, en HTTPS. Un modèle du réseau local exige `permissions.lan`.
-- Un paquet ne peut pas remplacer un modèle livré, personnel ou d'un autre paquet.
+- Un service ne joint que les hôtes de `permissions.internet`, en HTTPS. Ce sont des noms publics : ni adresse IP, ni nom sans point, ni domaine local. Un modèle du réseau local exige `permissions.lan`.
+- Un modèle qui commande des appareils (`action`, mesure `set`) exige `permissions.control`.
+- Un paquet ne peut pas remplacer un modèle livré, personnel ou d'un autre paquet. Un fichier ne remplace pas un paquet vérifié du même nom.
+- Les secrets enregistrés ne sont repris par une nouvelle version que vers les mêmes destinations (`permissions.internet`, `lan`).
+- Anti-rejeu : l'index porte un numéro `seq` ; la box garde le plus grand accepté (`config/packages.json`, même en changeant de catalogue) et refuse un index plus ancien, ainsi qu'une version plus ancienne que celle installée.
+- Réglages sans caractères de contrôle (un retour à la ligne passerait dans l'en-tête `Authorization`).
 - La clé privée de signature n'est dans aucun dépôt.
 
 ## 3. Fichiers
@@ -27,8 +31,8 @@ Page **Config > Modules**, section **Paquets**. Un paquet est un fichier JSON, s
 - `/littlefs/pkg/<id>.json` : paquet installé.
 - `/littlefs/pkg/<id>.models.json` : ses modèles.
 - `/littlefs/pkg/<id>.state.json` : origine, vérification, réglages.
-- `/littlefs/pkg/index.json`, `index.sig` : index du catalogue en cache, vérifié de nouveau au démarrage.
-- `/littlefs/config/packages.json` : catalogue d'essai.
+- `/littlefs/pkg/catalog.json` : catalogue signé en cache, vérifié de nouveau au démarrage.
+- `/littlefs/config/packages.json` : catalogue d'essai, plus grand `seq` accepté.
 
 `pkg/` est sauvegardé et restauré avec les autres dossiers.
 
@@ -62,8 +66,17 @@ La Freebox n'est plus un module de Config > Modules mais un paquet livré (`free
 - Paquet fichier avec secret : le secret n'est jamais renvoyé, l'appareil le reçoit dans l'URL.
 - Freebox : installation et désinstallation (menu affiché, puis masqué) ; migration simulée par un ancien `freebox.json` (accès accordé, sans `enabled`) : paquet installé au démarrage.
 
+## 6 bis. Revue de sécurité (Pro, 29/11/2026)
+
+Catalogue d'essai signé avec la clé de secours, puis paquets fichiers malveillants : 18 vérifications OK.
+- Catalogue signé par la clé de secours accepté.
+- Fichier du même nom qu'un paquet vérifié refusé ; fichier vers un autre hôte : secret non repris ; même hôte : repris.
+- Actions et mesure `set` sans `permissions.control` refusées.
+- Hôtes `192.168.1.30`, `nas.local`, `localhost`, `routeur.lan` refusés.
+- Retour à la ligne dans un réglage refusé.
+- Index `seq` 999 après 1000 refusé, 1001 accepté ; retour de 1.0.0 à 0.9.0 refusé.
+
 ## 7. À faire
 
 - Exemples de règles fournis par un paquet (`rules`, avec l'IEEE du service créé).
-- Authentification OAuth2 « identifiants client » (RTE : Tempo, EcoWatt).
 - Outils MCP : lister, installer, écrire un paquet personnel.
