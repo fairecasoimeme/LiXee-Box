@@ -193,6 +193,13 @@
       var present = wanted.some(function(m) { return mods[$.trim(m)]; });
       $(this).toggleClass('d-none', !present);
     });
+    // Menu deroulant dont tous les sous-menus sont masques (Passerelle sans
+    // MQTT, WebPush ni Matter) : masque aussi, plutot qu'ouvert sur une liste vide
+    $('.navbar .nav-item.dropdown').each(function() {
+      var items = $(this).find('.dropdown-menu .dropdown-item');
+      if (!items.filter('[data-mod]').length) return;
+      $(this).toggleClass('d-none', !items.not('.d-none').length);
+    });
   }
   function refreshModules() {
     $.ajax({ url: '/api/system/info', dataType: 'json', global: false, cache: false })
