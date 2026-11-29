@@ -497,7 +497,8 @@ static char *tool_control_device(const cJSON *args, char *err, size_t err_len)
         uint8_t ep;
         uint16_t cluster = 0, mfr = 0;
         if (a) {
-            ep = a->endpoint ? a->endpoint : (way > 0 ? (uint8_t)way : (r.zb->endpoint ? r.zb->endpoint : 1));
+            ep = a->endpoint ? a->endpoint : way > 0 ? (uint8_t)way
+               : a->cluster ? zigate_device_cluster_ep(r.zb, a->cluster) : (r.zb->endpoint ? r.zb->endpoint : 1);
             cluster = a->cluster;
             mfr = a->manufacturer_code;
         } else {

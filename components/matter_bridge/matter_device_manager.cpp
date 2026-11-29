@@ -1102,7 +1102,7 @@ static esp_err_t send_cmd(const matter_cmd_t *c, uint16_t short_addr, uint8_t de
 
 // Ecrit la valeur physique 'phys' (unite de base de la cible) dans l'etat lie :
 // datapoint Tuya pour EF00, ecriture d'attribut ZCL sinon
-static esp_err_t write_link(const matter_link_t *l, uint16_t short_addr, uint8_t dev_ep,
+static esp_err_t write_link(const matter_link_t *l, uint64_t ieee, uint16_t short_addr, uint8_t dev_ep,
                             double phys, uint8_t default_type)
 {
     double div = (double)l->scale * (double)l->unit_mul;
@@ -1112,12 +1112,12 @@ static esp_err_t write_link(const matter_link_t *l, uint16_t short_addr, uint8_t
         uint8_t dp_type = (l->write_type >= 1 && l->write_type <= 5) ? l->write_type : TUYA_DP_VALUE;
         return zigate_tuya_dp_set(short_addr, 1, (uint8_t)l->attr, dp_type, (uint32_t)raw);
     }
-    // Ligne propre a un endpoint : cle composee (endpoint << 12 | attribut)
-    uint16_t attr = l->attr;
-    if (attr >= 0x2000) {
-        dev_ep = (uint8_t)(attr >> 12);
-        attr &= 0x0FFF;
-    }
+    // Ligne propre a un endpoint : cle composee (endpoint << 12 | attribut),
+    // decodee seulement si la ligne du template a un endpoint (un attribut
+    // constructeur 0x4003 reste 0x4003)
+    uint8_t kep = 0;
+    uint16_t attr = device_data_resolve_key(ieee, l->cluster, l->attr, &kep);
+    if (kep) dev_ep = kep;
     uint8_t type = l->write_type ? l->write_type : default_type;
     char txt[24];
     snprintf(txt, sizeof(txt), "%lld", (long long)raw);
@@ -1202,12 +1202,12 @@ static esp_err_t profile_command(bridge_device_mapping_t *m, uint32_t cluster_id
             if (!c->valid) c = &p->both_sp;
             const matter_link_t *l = find_link(p, heat ? ML_TH_HEAT_SP : ML_TH_COOL_SP);
             if (c->valid) err = send_cmd(c, sa, dep, sp);
-            else if (l) err = write_link(l, sa, dep, sp / 100.0, 0x29);
+            else if (l) err = write_link(l, m->zigbee_ieee, sa, dep, sp / 100.0, 0x29);
         } else if (attr_id == 0x001C) {
             uint8_t mode = val->val.u8;
             const matter_link_t *l = find_link(p, ML_TH_SYSTEM_MODE);
             if (p->sys_mode.valid) err = send_cmd(&p->sys_mode, sa, dep, mode);
-            else if (l && l->cluster == 0x0201) err = write_link(l, sa, dep, mode, 0x30);
+            else if (l && l->cluster == 0x0201) err = write_link(l, m->zigbee_ieee, sa, dep, mode, 0x30);
         }
         break;
 
@@ -1216,7 +1216,7 @@ static esp_err_t profile_command(bridge_device_mapping_t *m, uint32_t cluster_id
             uint8_t mode = val->val.u8;
             const matter_link_t *l = find_link(p, ML_FAN_MODE);
             if (p->fan_mode.valid) err = send_cmd(&p->fan_mode, sa, dep, mode);
-            else if (l) err = write_link(l, sa, dep, mode, 0x30);
+            else if (l) err = write_link(l, m->zigbee_ieee, sa, dep, mode, 0x30);
         }
         break;
 
