@@ -1031,7 +1031,7 @@ char *ip_devices_models_json(void)
 // Detection
 // ----------------------------------------------------------------------------
 
-#define PROBE_CACHE 8
+#define PROBE_CACHE 16     // marge au-dela du nb d'URLs de detection distinctes (tp/ip.json)
 typedef struct { char url[URL_LEN]; auth_t auth; cJSON *doc; int status; bool done; } probe_entry_t;
 
 typedef struct {
