@@ -2934,7 +2934,7 @@
                 '<div id="matter-status"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
               '</div>' +
               '<div class="card p-4">' +
-                '<h5>Appareils brid&eacute;s</h5>' +
+                '<h5>Appareils pont&eacute;s</h5>' +
                 '<div id="matter-devices"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
               '</div>' +
             '</div>' +
