@@ -184,3 +184,11 @@ CONFIG_DEVICE_SOFTWARE_VERSION_NUMBER=304
 
 # Code d appairage Matter propre a chaque passerelle (matter_bridge.cpp)
 CONFIG_CUSTOM_COMMISSIONABLE_DATA_PROVIDER=y
+# Code des taches, du tas et des tampons circulaires en flash : l IRAM deborde
+# en RAM interne, chaque Ko sorti est rendu au tas. Aucune interruption du
+# projet en IRAM ; celles d ESP-IDF n appellent pas malloc (29/11/2026)
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+# Taches ipc0/ipc1 : 196 octets de marge avec 1280 une fois FreeRTOS en flash
+CONFIG_ESP_IPC_TASK_STACK_SIZE=1536
