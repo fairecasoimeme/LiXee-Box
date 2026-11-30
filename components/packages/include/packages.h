@@ -21,7 +21,7 @@ extern "C" {
 /** Charge les paquets installes et l'index en cache. Apres ip_devices_init(). */
 esp_err_t packages_init(void);
 
-/** Etat complet pour la page Config > Modules (a liberer par free()). */
+/** Etat complet pour la page Système > Modules (a liberer par free()). */
 char *packages_list_json(void);
 
 /**

@@ -173,6 +173,7 @@
   }
 
   function loadVersion() {
+    $('#copy-year').text(new Date().getFullYear());
     $.getJSON('/api/system/info', function(data) {
       $('#app-version').text(data.version || '--');
       $('.nav-logout').toggle(!!data.secureHttp);   // "Deconnexion" si la protection est active
@@ -184,7 +185,7 @@
   // Menus propres a un module (attribut data-mod="lora" ou "zigbee,lora") :
   // masques si aucun des modules listes n'est present ou actif, comme le
   // faisait /modules.js sur la LiXee-Box. Masques et non retires : la page
-  // Config > Modules les reaffiche (refreshModules) et reprend leurs icones.
+  // Système > Modules les reaffiche (refreshModules) et reprend leurs icones.
   var activeModules = {};
   function applyModules(mods) {
     activeModules = mods;
@@ -271,8 +272,8 @@
     configZigbee: 'zigbee', configDevices: 'zigbee', assistDevice: 'zigbee', zigbeeOta: 'zigbee',
     ipAdd: 'ipDevices', ipEdit: 'ipDevices', ipConfig: 'ipDevices', ipModel: 'ipDevices',
     configLoraSettings: 'configLora', loraOta: 'configLora', assistLora: 'configLora',
-    addRule: 'configRules', editRule: 'configRules', editThermostat: 'configThermostats',
-    files: 'tools', logs: 'tools', ota: 'update', backup: 'update'
+    addRule: 'configRules', editRule: 'configRules', editThermostat: 'configThermostats', freebox: 'ipDevices',
+    files: 'tools', logs: 'tools', ota: 'update'
   };
   function pageTitleIcon() {
     var root = document.getElementById('page-content');
@@ -281,12 +282,12 @@
     var prev = h.previousElementSibling;
     if (prev && prev.querySelector('svg')) return;
     var route = (location.hash || '').slice(1).split('?')[0] || 'energy';
-    // Tableau de bord des appareils : icone du menu Mesures (maison)
+    // Tableau de bord des appareils : icone du menu Energie
     if (route === 'dashboard') route = '';
     route = ICON_PARENT[route] || route;
     // Entrees du menu seulement : le logo (horloge) pointe aussi vers #energy
     var src = route ? document.querySelector('.navbar .dropdown-item[href="#' + route + '"] svg, .navbar .nav-link[href="#' + route + '"] svg')
-                    : document.querySelector('#navbarDropdownMesures svg');
+                    : document.querySelector('#navbarDropdownEnergie svg');
     if (!src) return;
     var ic = src.cloneNode(true);
     ic.removeAttribute('class');
@@ -461,6 +462,19 @@
             '</div>' +
           '</div></div>' +
 
+          // Routeur solaire : bandeau resume (etat, puissance routee, cumul du
+          // jour), le detail est sur sa page. Masque si le routeur est arrete.
+          '<div class="card mb-3 px-3 py-2" id="rt-strip" style="display:none;border:1.5px solid #2e9e5b;">' +
+            '<div class="d-flex flex-wrap align-items-center gap-2" style="min-height:30px;">' +
+              '<span class="fw-semibold text-nowrap" id="rt-strip-title"></span>' +
+              '<span class="badge rounded-pill" id="rt-strip-badge"></span>' +
+              '<span id="rt-strip-text"></span>' +
+              '<span class="text-muted small text-nowrap" id="rt-strip-day"></span>' +
+              '<a href="#router" class="ms-auto text-secondary" id="rt-strip-open" title="R&eacute;glages du routeur solaire" ' +
+                'aria-label="R&eacute;glages du routeur solaire"></a>' +
+            '</div>' +
+          '</div>' +
+
           // Etiquette energetique (summary.label, masquee si null)
           '<div class="row g-2">' +
             '<div class="col-12">' +
@@ -542,7 +556,7 @@
               '<div class="card p-4">' +
                 '<h5 class="card-title">Puissance apparente (graphique temps r&eacute;el)</h5>' +
                 '<div id="power-nosync" class="alert alert-warning py-2 small" style="display:none;">Heure de la box non synchronis&eacute;e : ' +
-                  'la courbe est en pause. V&eacute;rifiez le serveur NTP dans <a href="#configHorloge">Config horloge</a>.</div>' +
+                  'la courbe est en pause. V&eacute;rifiez le serveur NTP dans <a href="#configHorloge">Syst&egrave;me &gt; Horloge</a>.</div>' +
                 '<div class="card-body"><div style="position:relative;height:342px;"><canvas id="power-chart"></canvas></div></div>' +
                 helpLink('popupHelpApparentPower') +
                 '<a href="/api/energy/power/export" download class="position-absolute bottom-0 end-0 p-2 text-muted" title="Exporter en CSV">' + ENERGY_CSV_ICON + '</a>' +
@@ -786,6 +800,10 @@
     }
     cycle();
     pageInterval(cycle, isHour ? 15000 : 60000);
+
+    // Bandeau du routeur solaire : toutes les 10 s
+    loadRouterStrip(gen);
+    pageInterval(function() { if (energyAlive(gen)) loadRouterStrip(gen); }, 10000);
 
     // Carte tarif : toutes les 60 s
     loadTariff(gen);
@@ -2008,6 +2026,48 @@
     $(sel).attr('class', 'tempo-badge ' + cls).attr('title', day.label || '').text(day.icon || TEMPO_ICONS[cls] || def);
   }
 
+  // Bandeau du routeur solaire (tableau de bord) : une pastille d'etat, une
+  // phrase, le cumul du jour. Le titre reprend l'icone du menu Routeur solaire.
+  function loadRouterStrip(gen) {
+    if (!activeModules.router) { $('#rt-strip').hide(); return null; }
+    return $.ajax({ url: '/api/router', dataType: 'json', cache: false, global: false }).done(function(d) {
+      if (!energyAlive(gen)) return;
+      if (!d || !d.enabled) { $('#rt-strip').hide(); return; }
+      var lv = d.live || {};
+      var on = (d.loads || []).filter(function(l) { return l.isOn; });
+      var W = function(v) { return Math.round(Number(v) || 0).toLocaleString('fr-FR') + ' W'; };
+      // Texte en HTML : nom de charge echappe (saisi par l'utilisateur)
+      var to = on.length === 1 ? 'vers ' + escHtml(on[0].name || on[0].device || 'la charge')
+                               : 'vers ' + on.length + ' charges';
+      var st, cls, txt;
+      if (lv.delestage) { st = 'Délestage'; cls = 'bg-danger'; txt = 'Charges coupées : puissance souscrite proche'; }
+      else if (!lv.ok) { st = 'En attente'; cls = 'bg-warning text-dark'; txt = 'Pas de mesure du Linky'; }
+      else if (lv.night && lv.hc && on.length) {
+        st = 'Heures creuses'; cls = 'bg-secondary'; txt = 'Complément de l’objectif : ' + W(lv.routed) + ' ' + to;
+      } else if (lv.night && !on.length) { st = 'Nuit'; cls = 'bg-secondary'; txt = 'En attente du soleil'; }
+      else if (on.length) { st = 'En route'; cls = 'bg-success'; txt = '<b style="color:#2e9e5b;">' + W(lv.routed) + '</b> ' + to; }
+      else {
+        var sp = Math.max(0, Number(lv.surplus) || 0);
+        st = 'En attente'; cls = 'bg-warning text-dark';
+        txt = sp > 0 ? 'Pas assez de surplus (' + W(sp) + ' disponibles)' : 'Pas de surplus';
+      }
+      if (!$('#rt-strip-title').children().length) {
+        var ic = document.querySelector('.navbar .dropdown-item[href="#router"] svg');
+        $('#rt-strip-title').html((ic ? ic.outerHTML.replace(/style="[^"]*"/, 'style="width:16px;height:16px;vertical-align:-2px;margin-right:6px;"') : '') +
+                                  'Routeur solaire');
+        // Lien vers la page : engrenage du menu Config
+        var gear = document.querySelector('#navbarDropdownConfig svg');
+        $('#rt-strip-open').html(gear ? gear.outerHTML.replace(/style="[^"]*"/, 'style="width:20px;height:20px;"') : 'R&eacute;glages');
+      }
+      $('#rt-strip-badge').attr('class', 'badge rounded-pill ' + cls).text(st);
+      $('#rt-strip-text').html(txt);
+      var kwh = (Number(lv.todayWh) || 0) / 1000, eur = Number(lv.todayEur) || 0;
+      $('#rt-strip-day').text('Aujourd\u2019hui ' + kwh.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' kWh' +
+        (eur > 0 ? ' · ' + eur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' : ''));
+      $('#rt-strip').show();
+    }).fail(function() { if (energyAlive(gen)) $('#rt-strip').hide(); });
+  }
+
   function loadTariff(gen) {
     return energyGet('/api/energy/tariff', gen, function(d) {
       d = d || {};
@@ -2435,7 +2495,7 @@
   function pageMqtt() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Configuration MQTT</h4>' +
+        '<h4>Config MQTT</h4>' +
 
         // Statut connexion
         '<div class="card p-4 mb-4">' +
@@ -2796,7 +2856,7 @@
         $box.append($('<div class="alert alert-danger text-start small">')
           .append($('<strong>').text('Matter n’a pas pu démarrer : '))
           .append(document.createTextNode(data.error + '. La passerelle fonctionne sans Matter. '))
-          .append(document.createTextNode('« Factory Reset Matter » ci-dessous efface les appairages Matter ' +
+          .append(document.createTextNode('« Réinitialiser Matter » ci-dessous efface les appairages Matter ' +
             'et libère la mémoire NVS ; il faudra ensuite réappairer la passerelle.')));
         return;
       }
@@ -2983,8 +3043,8 @@
             '<div class="col-12">' +
               '<div class="card p-4">' +
                 '<h5>Actions</h5>' +
-                '<button class="btn btn-danger" id="btn-matter-reset">Factory Reset Matter</button>' +
-                '<small class="text-muted ms-3">Supprime toutes les fabrics et red&eacute;marre le commissioning.</small>' +
+                '<button class="btn btn-danger" id="btn-matter-reset">R&eacute;initialiser Matter</button>' +
+                '<small class="text-muted ms-3">Supprime tous les appairages Matter et relance l&rsquo;appairage.</small>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -3053,7 +3113,7 @@
 
     // Factory reset
     $(document).off('click', '#btn-matter-reset').on('click', '#btn-matter-reset', function() {
-      if (!confirm('Voulez-vous vraiment effectuer un factory reset Matter ?\nToutes les fabrics seront supprim\u00e9es.')) return;
+      if (!confirm('Voulez-vous vraiment r\u00e9initialiser Matter ?\nTous les appairages (fabrics) seront supprim\u00e9s.')) return;
       $.ajax({
         url: '/api/matter/factory_reset',
         method: 'POST',
@@ -3069,7 +3129,7 @@
   function pageConfigGeneral() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Configuration g&eacute;n&eacute;rale</h4>' +
+        '<h4>Config g&eacute;n&eacute;rale</h4>' +
         '<ul class="nav nav-tabs mb-3"><li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-params">Param&egrave;tres</button></li><li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-debug">Debug</button></li></ul>' +
         '<div class="tab-content">' +
           '<div class="tab-pane fade show active" id="tab-params">' +
@@ -3126,7 +3186,7 @@
   function pageConfigEnergy() {
     setContent(
       '<div class="container py-5">' +
-        '<h4 class="mb-4">Config Energie</h4>' +
+        '<h4 class="mb-4">Config &Eacute;nergie</h4>' +
         '<ul class="nav nav-tabs" id="energyTab" role="tablist">' +
           '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#linky" type="button">Linky</button></li>' +
           '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#production" type="button">Production</button></li>' +
@@ -3684,7 +3744,7 @@
   function pageConfigHorloge() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Config horloge</h4>' +
+        '<h4>Horloge</h4>' +
         '<div class="card p-4">' +
           '<form id="clock-form">' +
             // Current datetime display
@@ -3692,16 +3752,16 @@
               '<div id="clock-source" class="small"></div></div>' +
 
             // NTP server
-            '<div class="mb-3"><label class="form-label" for="cfg-ntp">NTP serveur URL</label><input type="text" class="form-control" id="cfg-ntp" value="pool.ntp.org"></div>' +
+            '<div class="mb-3"><label class="form-label" for="cfg-ntp">Serveur NTP</label><input type="text" class="form-control" id="cfg-ntp" value="pool.ntp.org"></div>' +
 
             // Time offset
-            '<div class="mb-3"><label class="form-label" for="cfg-timeoffset">Time Offset</label><input type="text" class="form-control" id="cfg-timeoffset" value="0"></div>' +
+            '<div class="mb-3"><label class="form-label" for="cfg-timeoffset">D&eacute;calage horaire</label><input type="text" class="form-control" id="cfg-timeoffset" value="0"></div>' +
 
             // Timezone
-            '<div class="mb-3"><label class="form-label" for="cfg-timezone">Time Zone</label><input type="text" class="form-control" id="cfg-timezone" value="1"></div>' +
+            '<div class="mb-3"><label class="form-label" for="cfg-timezone">Fuseau horaire</label><input type="text" class="form-control" id="cfg-timezone" value="1"></div>' +
 
             // Epoch time
-            '<div class="mb-3"><label class="form-label" for="cfg-epoch">UTC epoch date</label><input type="text" class="form-control" id="cfg-epoch" readonly></div>' +
+            '<div class="mb-3"><label class="form-label" for="cfg-epoch">Date UTC (epoch)</label><input type="text" class="form-control" id="cfg-epoch" readonly></div>' +
 
             // Reglage manuel (sans NTP)
             '<div class="mb-3"><label class="form-label" for="cfg-settime">R&eacute;gler la date et l\'heure</label>' +
@@ -4498,7 +4558,7 @@
   function pageHelp() {
     setContent(
       '<div class="container p-4">' +
-        '<h4>A propos</h4>' +
+        '<h4>&Agrave; propos</h4>' +
         '<div class="card mx-auto shadow-sm">' +
           '<div class="card-body">' +
             '<h5>Version firmware : <span id="help-version">--</span></h5>' +
@@ -4509,7 +4569,7 @@
             '<a href="https://lixee.fr/" target="_blank" class="btn btn-sm btn-outline-primary mt-1">Boutique LiXee</a></p>' +
             '<h5>Sources Firmware</h5>' +
             '<p>Code source sur GitHub :<br>' +
-            '<a href="https://github.com/fairecasoimeme/LiXee-Gateway" target="_blank" class="btn btn-sm btn-outline-dark mt-1">Sources GitHub</a></p>' +
+            '<a href="https://github.com/fairecasoimeme/LiXee-Box" target="_blank" class="btn btn-sm btn-outline-dark mt-1">Sources GitHub</a></p>' +
           '</div>' +
         '</div>' +
       '</div>'
@@ -4517,16 +4577,16 @@
     $.getJSON('/api/system/info', function(data) {
       var ver = data.version || '--';
       $('#help-version').text(ver);
-      // Pas de verification de mise a jour : ce firmware n'a pas d'OTA, et le
-      // depot interroge (LiXee-Gateway) est celui d'un autre produit, dont les
-      // numeros de version ne se comparent pas a celui-ci.
+      // Pas de verification de mise a jour ici : c'est la page Mise a jour
+      // (#update) qui compare la version aux publications de LiXee-Box.
     });
   }
 
   // ============================================================================
   // PAGE: Systeme
   // ============================================================================
-  // Etat des passerelles (MQTT, WebPush, Matter, tunnel) de la page Systeme
+  // Page Etat du systeme : fiche Passerelle (MQTT, WebPush, Matter, Bornes
+  // OCPP, comme le menu) et fiche Acces a distance (Tunnel, Assistants IA)
   function loadGatewayStatus() {
     function j(u) {
       var d = $.Deferred();
@@ -4546,8 +4606,9 @@
       var det = st.sent + ' envoi(s), ' + st.failed + ' &eacute;chec(s)';
       return row(name, href, (st.failed > 0 && !st.sent) ? badge('danger', 'Erreurs') : badge('success', 'Actif'), det);
     }
-    $.when(j('/api/mqtt/status'), j('/api/notifications/send-status'), j('/api/matter/status'), j('/api/tunnel/status'))
-      .done(function(mq, ns, mt, tn) {
+    $.when(j('/api/mqtt/status'), j('/api/notifications/send-status'), j('/api/matter/status'), j('/api/tunnel/status'),
+           j('/api/ocpp'), j('/api/mcp'))
+      .done(function(mq, ns, mt, tn, oc, mc) {
         var h = '<table class="table table-sm mb-0 align-middle">';
         // MQTT
         if (!mq) h += row('MQTT', '#mqtt', badge('secondary', 'Inconnu'), '');
@@ -4564,14 +4625,37 @@
                    (mt.commissioned ? badge('success', 'Appair&eacute;') : badge('warning', 'Non appair&eacute;'));
           h += row('Matter', '#matter', st, mt.bridgedDevices != null ? mt.bridgedDevices + ' / ' + mt.maxDevices + ' appareils pont&eacute;s' : '');
         }
-        // Tunnel distant
-        if (tn) {
-          if (!tn.enabled) h += row('Tunnel distant', '#configTunnel', off(), '');
-          else h += row('Tunnel distant', '#configTunnel', tn.connected ? badge('success', 'Connect&eacute;') : badge('danger', 'D&eacute;connect&eacute;'),
-                        escHtml(tn.subdomain || tn.lastError || ''));
+        // Bornes OCPP
+        if (!oc) h += row('Bornes OCPP', '#ocpp', badge('secondary', 'Inconnu'), '');
+        else if (!oc.enabled) h += row('Bornes OCPP', '#ocpp', off(), '');
+        else {
+          var ch = oc.chargers || [];
+          var ok = ch.filter(function(c) { return c.approved; });
+          var on = ok.filter(function(c) { return c.connected; }).length;
+          var wait = ch.length - ok.length;
+          h += row('Bornes OCPP', '#ocpp', badge('success', 'Actif'),
+                   (ok.length ? on + ' / ' + ok.length + ' borne(s) connect&eacute;e(s)' : 'Aucune borne') +
+                   (wait ? ' &middot; ' + wait + ' en attente d&rsquo;approbation' : ''));
         }
         h += '</table>';
         $('#sys-gw').html(h);
+
+        var a = '<table class="table table-sm mb-0 align-middle">';
+        // Tunnel
+        if (!tn) a += row('Tunnel', '#configTunnel', badge('secondary', 'Inconnu'), '');
+        else if (!tn.enabled) a += row('Tunnel', '#configTunnel', off(), '');
+        else a += row('Tunnel', '#configTunnel', tn.connected ? badge('success', 'Connect&eacute;') : badge('danger', 'D&eacute;connect&eacute;'),
+                      escHtml(tn.subdomain || tn.lastError || ''));
+        // Assistants IA (serveur MCP)
+        if (!mc) a += row('Assistants IA', '#configMcp', badge('secondary', 'Inconnu'), '');
+        else if (!mc.enabled) a += row('Assistants IA', '#configMcp', off(), '');
+        else {
+          var nt = (mc.tokens || []).length;
+          a += row('Assistants IA', '#configMcp', badge('success', 'Actif'),
+                   nt + ' acc&egrave;s' + (mc.tunnel ? ' &middot; autoris&eacute; via le tunnel' : ' &middot; r&eacute;seau local'));
+        }
+        a += '</table>';
+        $('#sys-acc').html(a);
       });
   }
 
@@ -4587,8 +4671,12 @@
           '<div id="sys-net"><div class="text-center"><div class="spinner-border spinner-border-sm" role="status"></div></div></div>' +
         '</div>' +
         '<div class="card p-4 mb-4">' +
-          '<h5>Passerelles</h5>' +
+          '<h5>Passerelle</h5>' +
           '<div id="sys-gw"><div class="text-center"><div class="spinner-border spinner-border-sm" role="status"></div></div></div>' +
+        '</div>' +
+        '<div class="card p-4 mb-4">' +
+          '<h5>Acc&egrave;s &agrave; distance</h5>' +
+          '<div id="sys-acc"><div class="text-center"><div class="spinner-border spinner-border-sm" role="status"></div></div></div>' +
         '</div>' +
         '<div class="card p-4">' +
           '<h5>Actions</h5>' +
@@ -4824,7 +4912,7 @@
   function pageNetwork() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>LAN</h4>' +
+        '<h4>R&eacute;seau</h4>' +
         '<div class="row g-4">' +
           '<div class="col-12" id="net-wifi-col">' + wifiSectionHtml() + '</div>' +
           // Ethernet W5500 : colonne affichee seulement si la puce est detectee

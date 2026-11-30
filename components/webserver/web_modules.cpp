@@ -1,5 +1,5 @@
 // ============================================================================
-// Page Config > Modules : modules optionnels actives ou non, materiel detecte.
+// Page Système > Modules : modules optionnels actives ou non, materiel detecte.
 // Les interrupteurs sont ceux des pages de chaque module (memes reglages) ;
 // un module inactif ne demarre ni tache ni connexion et ses menus sont masques
 // (app.js, data-mod, d'apres /api/system/info "modules").
@@ -20,6 +20,7 @@
 #include "ip_devices.h"
 #include "packages.h"
 #include "solar_router.h"
+#include "ocpp.h"
 #include "config_manager.h"
 #include "mqtt_manager.h"
 #include "zigate_driver.h"
@@ -87,6 +88,9 @@ static cJSON *modules_json(void)
     cJSON_AddBoolToObject(o, "setup", g->serv_webpush[0] != '\0');
     o = cJSON_AddObjectToObject(m, "router");
     cJSON_AddBoolToObject(o, "on", solar_router_enabled());
+    o = cJSON_AddObjectToObject(m, "ocpp");
+    cJSON_AddBoolToObject(o, "on", ocpp_enabled());
+    cJSON_AddBoolToObject(o, "avail", ip_devices_enabled());
     return r;
 }
 
@@ -178,6 +182,11 @@ static esp_err_t modules_post(httpd_req_t *req)
         s->enable_webpush = on;
         e = cfg_save_general();
         msg = on ? "Notifications push actives" : "Notifications push arrêtées";
+    } else if (!strcmp(mod, "ocpp")) {
+        e = ocpp_set_enabled(on);
+        if (e == ESP_ERR_INVALID_STATE)
+            return error_reply(req, "409 Conflict", "Activer d'abord le module Appareils IP");
+        msg = on ? "Bornes OCPP actives" : "Bornes OCPP arrêtées";
     } else if (!strcmp(mod, "router")) {
         e = solar_router_set_enabled(on);
         msg = on ? "Routeur solaire actif" : "Routeur solaire arrêté";

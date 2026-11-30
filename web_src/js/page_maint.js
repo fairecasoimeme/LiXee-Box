@@ -221,8 +221,8 @@
           '<p class="text-muted mb-2">Archive .tar de vos donn&eacute;es, utilisable pour une restauration ou lors d\'une mise &agrave; jour manuelle.</p>' +
           '<ul class="small mb-2" id="bk-dirs"></ul>' +
           '<div class="alert alert-warning small" id="bk-secret">' +
-            '<strong>Contenu sensible :</strong> les fichiers de configuration contiennent vos mots de passe en clair ' +
-            '(WiFi, MQTT, e-mail, WebPush, acc&egrave;s HTTP). Conservez la sauvegarde en lieu s&ucirc;r.' +
+            '<strong>Contenu sensible :</strong> les fichiers de configuration contiennent vos mots de passe et cl&eacute;s ' +
+            'en clair (WiFi, acc&egrave;s HTTP, passerelles, bornes, paquets, Freebox, assistants IA). Conservez la sauvegarde en lieu s&ucirc;r.' +
           '</div>' +
           '<div class="small text-muted mb-3" id="bk-estimate"></div>' +
           '<div class="d-flex flex-wrap gap-2">' +

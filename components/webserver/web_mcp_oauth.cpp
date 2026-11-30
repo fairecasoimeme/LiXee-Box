@@ -29,7 +29,7 @@
 // facultatif (client_secret_post / basic), garde en empreinte.
 // Codes d'autorisation : en RAM, 2 minutes, usage unique.
 // Acces accordes : dans la liste des jetons de la box (web_mcp.cpp), un par
-// client, revocables depuis Config > Assistants IA.
+// client, revocables depuis Système > Assistants IA.
 // ============================================================================
 
 #include "web_mcp.h"
@@ -654,7 +654,7 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
             "<div class='d-flex gap-2'>"
             "<button class='btn btn-outline-secondary flex-fill' type='submit' name='action' value='deny'>Refuser</button>"
             "<button class='btn btn-warning flex-fill' type='submit' name='action' value='allow'>Autoriser</button></div>"
-            "<p class='small text-muted mt-3 mb-0'>L'accès se retire à tout moment dans Config &gt; Assistants IA.</p>"
+            "<p class='small text-muted mt-3 mb-0'>L'accès se retire à tout moment dans Système &gt; Assistants IA.</p>"
             "</form></div></div></body></html>");
     }
     esp_err_t e = (n > 0 && (size_t)n < cap) ? httpd_resp_send(req, html, n)
@@ -870,7 +870,7 @@ static esp_err_t token_handler(httpd_req_t *req)
         if (!pkce) return oauth_error(req, "400 Bad Request", "invalid_grant", "code_verifier invalide");
         if (mcp_grant_issue(c->id, c->name, control, admin, access, refresh, sizeof(access)) != 0)
             return oauth_error(req, "400 Bad Request", "invalid_grant",
-                               "Liste des accès pleine : en révoquer un dans Config > Assistants IA");
+                               "Liste des accès pleine : en révoquer un dans Système > Assistants IA");
         e = token_response(req, access, refresh, control, admin);
     } else if (!strcmp(grant, "refresh_token")) {
         char rt[MCP_TOKEN_STR_LEN];

@@ -1,7 +1,7 @@
 // ============================================================================
 // LiXee MatterBridge - thermostats virtuels (portage LiXee-Box v2.25)
-//   #thermostats        Mesures -> Thermostats : cadrans des zones
-//   #configThermostats  Config -> Thermostat : fiches des zones
+//   #thermostats        Maison -> Thermostats : cadrans des zones
+//   #configThermostats  lien "Regler les zones" de #thermostats : fiches des zones
 //   #editThermostat     formulaire d'une zone (?id=N ou ?id=new)
 // Plus le glissement Thermostats <-> Energie <-> Appareils sur mobile.
 // API : /api/thermostats* (components/webserver/web_thermostat.cpp)
@@ -38,9 +38,10 @@
   function pageThermostats() {
     A.setContent(
       '<div class="container">' +
-        '<div style="margin:1rem 0;"><h3>Thermostats</h3></div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin:1rem 0;"><h3>Thermostats</h3>' +
+          '<a class="btn btn-outline-dark btn-sm" href="#configThermostats">R&eacute;gler les zones</a></div>' +
         '<div class="row" id="thermoCards"></div>' +
-        '<div id="thermoEmpty" style="display:none;color:#888;">Aucune zone configur&eacute;e. Rendez-vous dans <b>Config &rarr; Thermostat</b> pour en cr&eacute;er une.</div>' +
+        '<div id="thermoEmpty" style="display:none;color:#888;">Aucune zone configur&eacute;e. <a href="#configThermostats">R&eacute;gler les zones</a> pour en cr&eacute;er une.</div>' +
       '</div>');
     tLoad();
     A.pageInterval(tLoad, 5000);
@@ -181,7 +182,7 @@
   window.tForce = function(id, m) {
     var z = zoneById(id);
     if (z && !z.enabled) {
-      alert('Cette zone est désactivée : activez-la dans Config → Thermostat pour la mettre en marche ou à l\'arrêt.');
+      alert('Cette zone est désactivée : activez-la dans Thermostats → Régler les zones pour la mettre en marche ou à l\'arrêt.');
       return;
     }
     tCall('/api/thermostats/force', { id: id, mode: m });
@@ -213,7 +214,8 @@
       var zones = (cfg && cfg.zones) || [];
       var h = CFG_CSS + '<div class="container">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin:1rem 0;">' +
-        '<h3>Configuration des thermostats</h3>';
+        '<h3>Config Thermostats</h3>' +
+        '<a class="btn btn-outline-dark btn-sm ms-auto me-2" href="#thermostats">Voir les thermostats</a>';
       if (zones.length < (cfg.max || 8)) {
         h += '<a class="btn btn-primary" href="#editThermostat?id=new">' + SVG_PLUS + ' Ajouter une zone</a>';
       }
@@ -304,7 +306,7 @@
     return h || "<p style='color:#888;font-size:12px;'>" + empty + '</p>';
   }
   function tariffChecks(opts, sel) {
-    if (!opts.hasZlinky) return "<p style='color:#888;font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Energie).</p>";
+    if (!opts.hasZlinky) return "<p style='color:#888;font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Énergie).</p>";
     var cur = ',' + (sel || '') + ',', h = '';
     (opts.tariffs || []).forEach(function(p) {
       h += "<div class='form-check'><input class='form-check-input th-tp' type='checkbox' value='" + p.id + "' id='tp" + p.id + "'" +

@@ -375,13 +375,34 @@
       setDirty(true);
       renderChargerLive();
     });
+    // Ajout : choix parmi les appareils marche / arret libres (Zigbee, IP)
     $c.on('click', '#rt-add', function() {
       if (cfg.loads.length >= 8) { A.showAlert('8 charges au plus', 'warning'); return; }
       var free = (data.candidates || []).filter(function(x) {
         return !cfg.loads.some(function(o) { return o.ieee === x.ieee; });
       });
       if (!free.length) { A.showAlert('Aucun autre appareil marche / arrêt (Zigbee ou IP) disponible', 'warning'); return; }
-      cfg.loads.push({ ieee: free[0].ieee, name: '', power: 0, minOn: 5, minOff: 5, from: '', to: '', goal: 0, hc: false });
+      function group(kind, label) {
+        var g = free.filter(function(x) { return x.kind === kind; });
+        return g.length ? '<optgroup label="' + label + '">' + g.map(function(x) {
+          return opt(x.ieee, x.name + (x.metering ? ' · mesure sa puissance' : ''), false);
+        }).join('') + '</optgroup>' : '';
+      }
+      $('#rt-pick').html(
+        '<div class="d-flex flex-wrap align-items-center gap-2 bg-body-tertiary rounded p-2 mb-2">' +
+          '<select class="form-select form-select-sm" id="rt-pick-sel" style="flex:1 1 240px;max-width:420px">' +
+            opt('', 'Choisir l\'appareil à piloter…', true) + group('zigbee', 'Zigbee') + group('ip', 'Appareils IP') + '</select>' +
+          '<button type="button" class="btn btn-sm btn-primary" id="rt-pick-ok">Ajouter</button>' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary" id="rt-pick-no">Annuler</button>' +
+        '</div>').show();
+      $('#rt-pick-sel').trigger('focus');
+    });
+    $c.on('click', '#rt-pick-no', function() { $('#rt-pick').empty().hide(); });
+    $c.on('click', '#rt-pick-ok', function() {
+      var ieee = $('#rt-pick-sel').val();
+      if (!ieee) { A.showAlert('Choisissez l\'appareil à piloter', 'warning'); return; }
+      $('#rt-pick').empty().hide();
+      cfg.loads.push({ ieee: ieee, name: '', power: 0, minOn: 5, minOff: 5, from: '', to: '', goal: 0, hc: false });
       open = {};
       open[cfg.loads.length - 1] = true;
       setDirty(true);
@@ -410,6 +431,7 @@
           '<div class="d-flex align-items-center gap-2 mb-1"><h6 class="mb-0">Charges, par priorité</h6>' +
             '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="rt-add">Ajouter une charge</button></div>' +
           '<div class="small text-muted mb-2">Allumées dans cet ordre quand le surplus suffit, coupées dans l\'ordre inverse.</div>' +
+          '<div id="rt-pick" style="display:none"></div>' +
           '<ul class="list-group list-group-flush" id="rt-loads"></ul>' +
         '</div></div>' +
         '<div class="card mb-3"><div class="card-body"><h6 class="mb-2">Réglages</h6><div id="rt-settings"></div></div></div>' +

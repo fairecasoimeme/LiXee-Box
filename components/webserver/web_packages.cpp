@@ -1,5 +1,5 @@
 // ============================================================================
-// Paquets (Config > Modules) : catalogue, installation, reglages.
+// Paquets (Système > Modules) : catalogue, installation, reglages.
 //
 // GET  /api/packages  etat (components/packages : packages_list_json)
 // POST /api/packages  {"action":"install","id","settings":{}}

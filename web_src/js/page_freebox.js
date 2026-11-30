@@ -78,7 +78,7 @@
     if (!st) return;
     if (st.enabled === false) {
       setHtml('#fbx-access', '<div class="alert alert-warning mb-0">Module Freebox inactif : activez-le dans ' +
-        '<a href="#configModules">Config &gt; Modules</a>.</div>');
+        '<a href="#configModules">Système &gt; Modules</a>.</div>');
       return;
     }
     if (!st.module) {

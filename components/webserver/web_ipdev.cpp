@@ -190,7 +190,7 @@ static esp_err_t ip_post_handler(httpd_req_t *req)
         esp_err_t e = ip_devices_remove(jid(j), cJSON_IsTrue(cJSON_GetObjectItem(j, "removeData")));
         ret = send_result(req, e == ESP_OK, e == ESP_OK ? "Appareil supprim\u00e9" : "Appareil inconnu", NULL);
     } else if (!strncmp(req->uri + strlen(IP_API_PREFIX), "fbx/", 4) && !ip_devices_fbx_enabled()) {
-        ret = send_result(req, false, "Paquet Freebox non install\u00e9 : l'installer dans Config > Modules", NULL);
+        ret = send_result(req, false, "Paquet Freebox non install\u00e9 : l'installer dans Système > Modules", NULL);
     } else if (sub_is(req, "fbx/setup")) {
         // Adresse de la Freebox, puis appareil "Freebox" ajoute (detection par /api_version)
         const char *host = jstr(j, "host");

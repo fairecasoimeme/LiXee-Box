@@ -53,6 +53,8 @@
     return '';
   }
 
+  // Icone de l'ancienne entree de menu Freebox (carte Freebox de la page Config)
+  var FBX_ICON = '<svg style="width:16px;" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-router" viewBox="0 0 16 16"><path d="M5.525 3.025a3.5 3.5 0 0 1 4.95 0 .5.5 0 1 0 .707-.707 4.5 4.5 0 0 0-6.364 0 .5.5 0 0 0 .707.707"/><path d="M6.94 4.44a1.5 1.5 0 0 1 2.12 0 .5.5 0 0 0 .708-.708 2.5 2.5 0 0 0-3.536 0 .5.5 0 0 0 .707.707ZM2.5 11a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m4.5-.5a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0m2.5.5a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m1.5-.5a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0m2 0a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0"/><path d="M2.974 2.342a.5.5 0 1 0-.948.316L3.806 8H1.5A1.5 1.5 0 0 0 0 9.5v2A1.5 1.5 0 0 0 1.5 13H2a.5.5 0 0 0 .5.5h2A.5.5 0 0 0 5 13h6a.5.5 0 0 0 .5.5h2a.5.5 0 0 0 .5-.5h.5a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 8h-2.306l1.78-5.342a.5.5 0 1 0-.948-.316L11.14 8H4.86zM14.5 9a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5z"/></svg>';
   // Menu lateral Appareils / Config / Modeles (comme LoRa)
   function layoutOpen(active) {
     function btn(hash, icon, label, key) {
@@ -93,18 +95,14 @@
   function cardIcon(d) {
     var zb = A.zbCard || {};
     // Sans image : retiree (pas de place vide devant le nom)
-    return zb.devIcon ? '<span class="ipd-ico">' + zb.devIcon({ model: d.model, deviceId: 0 })
+    return zb.devIcon ? '<span class="ipd-ico">' + zb.devIcon({ model: d.model, deviceId: 0, ip: true })
       .replace('window._zbImgErr(this)', 'window._ipdImgErr(this)') + '</span>' : '';
   }
-  // Icone du menu "Appareils IP" (index.html) : modele sans image
-  var ICON_IP = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">' +
-    '<path d="M15.384 6.115a.485.485 0 0 0-.047-.736A12.44 12.44 0 0 0 8 3C5.259 3 2.723 3.882.663 5.379a.485.485 0 0 0-.048.736.52.52 0 0 0 .668.05A11.45 11.45 0 0 1 8 4c2.507 0 4.827.802 6.716 2.164.205.148.49.13.668-.049"/>' +
-    '<path d="M13.229 8.271a.482.482 0 0 0-.063-.745A9.46 9.46 0 0 0 8 6c-1.905 0-3.68.56-5.166 1.526a.48.48 0 0 0-.063.745.525.525 0 0 0 .652.065A8.46 8.46 0 0 1 8 7a8.46 8.46 0 0 1 4.576 1.336c.206.132.48.108.653-.065m-2.183 2.183c.226-.226.185-.605-.1-.75A6.5 6.5 0 0 0 8 9c-1.06 0-2.062.254-2.946.704-.285.145-.326.524-.1.75l.015.015c.16.16.407.19.611.09A5.5 5.5 0 0 1 8 10c.868 0 1.69.201 2.42.56.203.1.45.07.61-.091zM9.06 12.44c.196-.196.198-.52-.04-.66A2 2 0 0 0 8 11.5a2 2 0 0 0-1.02.28c-.238.14-.236.464-.04.66l.706.706a.5.5 0 0 0 .707 0l.707-.707z"/></svg>';
   window._ipdImgErr = function(img) {
     var alt = img.getAttribute('data-alt');
     if (alt) { img.removeAttribute('data-alt'); img.src = alt; return; }
     img.onerror = null;
-    img.outerHTML = ICON_IP;
+    img.outerHTML = window.LixeeIpIcon ? window.LixeeIpIcon(48) : '';
   };
 
   function stateBadge(d) {
@@ -129,7 +127,7 @@
     sig = '';
     var zb = A.zbCard || {};
     A.setContent((zb.css || '') + '<style>.ipd-ico img{height:48px;width:48px;object-fit:contain;margin-right:8px}' +
-      '.ipd-ico svg{width:40px;height:40px;color:#0F70B7;margin:4px 12px 4px 4px;vertical-align:middle}</style>' +
+      '.ipd-ico svg{width:48px;height:48px;margin-right:8px;vertical-align:middle}</style>' +
       layout('devices', 'Config appareils IP',
       '<div class="d-flex justify-content-end">' +
         '<a class="btn btn-primary mb-1" href="#ipAdd" style="width:120px;height:64px;">' + zi('plus') + '<br> Ajouter</a>' +
@@ -155,7 +153,7 @@
     $b.on('click', '.ipd-del', function() {
       var id = $(this).attr('data-id');
       var d = devices.filter(function(x) { return x.id === id; })[0] || {};
-      var extra = isService(d) ? '\nCe service revient si son paquet est réinstallé (Config > Modules).' : '';
+      var extra = isService(d) ? '\nCe service revient si son paquet est réinstallé (Système > Modules).' : '';
       if (!confirm('Supprimer l\'appareil « ' + (d.alias || d.label || id) + ' » ?\nSa fiche et ses valeurs sont aussi effacées.' + extra)) return;
       A.postJSON('/api/ip/delete', { id: id, removeData: true }).then(function() { sig = ''; load(); }, function(xhr) {
         msg('#ipd-msg', 'danger', errMsg(xhr, 'Suppression impossible'));
@@ -251,7 +249,7 @@
         row('&Eacute;tat', stateBadge(d), '', 'ipd-st-' + id) +
         '</table>' +
         '<div class="text-danger mt-1" id="ipd-err-' + id + '">' + (d.lastError && !d.online ? esc(d.lastError) : '') + '</div>' +
-        (svc ? '<div class="text-muted mt-1">Réglages du service : <a href="#configModules">Config &gt; Modules</a></div>' : '');
+        (svc ? '<div class="text-muted mt-1">Réglages du service : <a href="#configModules">Système &gt; Modules</a></div>' : '');
 
       var c = byId[id], states = (c && c.states) || [];
       if (states.length) {
@@ -515,13 +513,21 @@
         '<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="ipc-enabled">' +
           '<label class="form-check-label" for="ipc-enabled">Module Appareils IP actif</label></div>' +
         '<p class="text-muted small mb-0">Prises, relais et compteurs WiFi/Ethernet pilotés par leur API HTTP locale (Shelly, Tasmota, go-e). ' +
-          'Leurs mesures et leurs actions apparaissent dans <a href="#devices">Appareils</a>, les règles et les groupes d\'actions.</p>' +
+          'Leurs mesures et leurs actions apparaissent dans <a href="#devices">Appareils › Synthèse</a>, les règles et les groupes d\'actions.</p>' +
         '<div class="mt-2" id="ipc-msg"></div>' +
+      '</div>' +
+      // Freebox : appareil IP a part (pilote dedie), reglee depuis cette page
+      '<div class="card p-3 mb-3" style="max-width:720px;">' +
+        '<div class="d-flex flex-wrap align-items-center gap-2">' +
+          '<h6 class="mb-0 d-flex align-items-center gap-2">' + FBX_ICON + 'Freebox</h6>' +
+          '<a class="btn btn-sm btn-outline-dark ms-auto" href="#freebox">Configurer</a>' +
+        '</div>' +
+        '<p class="text-muted small mb-0 mt-2">Connexion à la Freebox, WiFi et présence des téléphones. ' +
+          'Nécessite le paquet Freebox (<a href="#configModules">Système &gt; Modules</a>).</p>' +
       '</div>' +
       '<div class="card p-3" style="max-width:720px;"><h6>Aller plus loin</h6><ul class="small mb-0">' +
         '<li>Appareil non reconnu : <a href="#ipModel">créer un modèle</a> à partir de son API.</li>' +
-        '<li>Freebox : <a href="#freebox">connexion, WiFi, présence des téléphones</a> (paquet Freebox).</li>' +
-        '<li>Services Internet (Météo…) : paquets de <a href="#configModules">Config &gt; Modules</a>.</li>' +
+        '<li>Services Internet (Météo…) : paquets de <a href="#configModules">Système &gt; Modules</a>.</li>' +
       '</ul></div>'));
     $.getJSON('/api/ip/devices').then(function(d) { $('#ipc-enabled').prop('checked', !!d.enabled); });
     $('#ipc-enabled').on('change', function() {

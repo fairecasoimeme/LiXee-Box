@@ -19,6 +19,7 @@ idf_component_register(
         "web_modules.cpp"
         "web_packages.cpp"
         "web_router.cpp"
+        "web_ocpp.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -56,4 +57,5 @@ idf_component_register(
         delestage
         packages
         solar_router
+        ocpp
 )

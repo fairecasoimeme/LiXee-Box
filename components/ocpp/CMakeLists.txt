@@ -1,0 +1,14 @@
+idf_component_register(
+    SRCS
+        "ocpp.cpp"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        json
+    PRIV_REQUIRES
+        log
+        vfs
+        esp_timer
+        mbedtls
+        ip_devices
+)

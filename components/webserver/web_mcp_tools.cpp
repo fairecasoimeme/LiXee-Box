@@ -1099,7 +1099,7 @@ static char *tool_ip_save_model(const cJSON *args, char *err, size_t err_len)
 static char *tool_ip_add(const cJSON *args, char *err, size_t err_len)
 {
     if (!ip_devices_enabled()) {
-        snprintf(err, err_len, "Module Appareils IP désactivé (Réseau > Appareils IP)");
+        snprintf(err, err_len, "Module Appareils IP désactivé (Appareils > IP)");
         return NULL;
     }
     const char *ip = arg_str(args, "ip");

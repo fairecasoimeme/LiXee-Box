@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-// Routeur solaire tout ou rien (module "router", Config > Modules)
+// Routeur solaire tout ou rien (module "router", Système > Modules)
 //
 // Allume des appareils marche / arret (prises, relais Zigbee ou IP) quand le
 // compteur montre un surplus, par ordre de priorite, et les coupe dans

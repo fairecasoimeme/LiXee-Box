@@ -47,6 +47,7 @@
 #include "thermostat.h"
 #include "delestage.h"
 #include "solar_router.h"
+#include "ocpp.h"
 #include "web_zigbee_remove.h"
 #include "zigate_devices.h"
 #include "matter_bridge.h"
@@ -1770,7 +1771,8 @@ extern "C" void app_main(void)
     ip_devices_register_report_cb(on_ip_report);
     ip_devices_register_removed_cb(on_ip_removed);
     ip_devices_init();
-    packages_init();            // paquets installes (Config > Modules), migration Freebox
+    ocpp_init();                // passerelle OCPP 1.6J (bornes : pilote "ocpp" des appareils IP)
+    packages_init();            // paquets installes (Système > Modules), migration Freebox
 
     // Enregistrer les callbacks ZiGate
     zigate_register_attribute_cb(on_zigbee_attribute_report);

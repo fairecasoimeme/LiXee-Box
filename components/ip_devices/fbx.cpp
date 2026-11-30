@@ -63,7 +63,7 @@ static const char *TAG = "FBX";
 
 typedef struct {
     // Configuration (enregistree)
-    bool     enabled;           // module Freebox (Config > Modules)
+    bool     enabled;           // module Freebox (Système > Modules)
     char     host[64];
     char     token[80];
     int      track_id;
@@ -153,7 +153,7 @@ void fbx_init(void)
     if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "trackId"))) S.track_id = v->valueint;
     if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "awayMin")) && v->valueint >= 1) S.away_min = v->valueint;
     if (cJSON_IsString(v = cJSON_GetObjectItem(o, "auth"))) strlcpy(S.auth, v->valuestring, sizeof(S.auth));
-    // Module : actif par defaut si une Freebox etait deja autorisee (fichier d'avant Config > Modules)
+    // Module : actif par defaut si une Freebox etait deja autorisee (fichier d'avant Système > Modules)
     v = cJSON_GetObjectItem(o, "enabled");
     S.enabled = cJSON_IsBool(v) ? cJSON_IsTrue(v) : S.token[0] != '\0';
     // Attente interrompue par un redemarrage : a refaire

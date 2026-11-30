@@ -360,32 +360,32 @@ static int weather(const es_tariff_t *tr, const energy_live_t *L, cJSON *root)
     if (ejp_peak || (today == 3 && peak_hours)) {
         level = PL_PEAK;
         if (ejp_peak)
-            strlcpy(text, "L'électricité est très chère aujourd'hui : réduis au maximum, surtout le chauffage et le four.", sizeof(text));
+            strlcpy(text, "L'électricité est très chère aujourd'hui : réduisez au maximum, surtout le chauffage et le four.", sizeof(text));
         else
-            snprintf(text, sizeof(text), "Jour rouge : l'électricité est très chère jusqu'à %s. Évite le four, le sèche-linge et le chauffage d'appoint.",
+            snprintf(text, sizeof(text), "Jour rouge : l'électricité est très chère jusqu'à %s. Évitez le four, le sèche-linge et le chauffage d'appoint.",
                      has_next ? next : "22 h");
     } else if (today == 2 && peak_hours) {
         level = PL_EXPENSIVE;
-        snprintf(text, sizeof(text), "Jour blanc : l'électricité est plus chère. Décale ce qui peut attendre les heures creuses, à partir de %s.",
+        snprintf(text, sizeof(text), "Jour blanc : l'électricité est plus chère. Décalez ce qui peut attendre les heures creuses, à partir de %s.",
                  has_next ? next : "22 h");
     } else if (is_base) {
         level = PL_FLAT;
-        strlcpy(text, "Le prix est le même à toute heure : ce qui compte, c'est ce que tu consommes au total.", sizeof(text));
+        strlcpy(text, "Le prix est le même à toute heure : ce qui compte, c'est ce que vous consommez au total.", sizeof(text));
     } else if (peak_hours) {
         level = PL_NORMAL;
-        snprintf(text, sizeof(text), "Si tu peux, garde les gros appareils (lave-linge, lave-vaisselle, sèche-linge) pour les heures creuses%s%s.",
+        snprintf(text, sizeof(text), "Si vous le pouvez, gardez les gros appareils (lave-linge, lave-vaisselle, sèche-linge) pour les heures creuses%s%s.",
                  has_next ? ", dès " : "", has_next ? next : "");
     } else if (today == 3) {
         level = PL_CHEAP;
-        strlcpy(text, "Jour rouge, mais heures creuses : profites-en pour ce qui ne peut pas attendre, car dès 6 h le prix grimpe fortement.", sizeof(text));
+        strlcpy(text, "Jour rouge, mais heures creuses : profitez-en pour ce qui ne peut pas attendre, car dès 6 h le prix grimpe fortement.", sizeof(text));
     } else {
         level = PL_CHEAP;
-        strlcpy(text, "C'est le bon moment : lance la machine, le lave-vaisselle ou la recharge de la voiture.", sizeof(text));
+        strlcpy(text, "C'est le bon moment : lancez la machine, le lave-vaisselle ou la recharge de la voiture.", sizeof(text));
     }
     // Du soleil en trop vaut mieux que n'importe quel tarif, sauf en jour rouge
     if (injecting && level != PL_PEAK) {
         level = PL_SURPLUS;
-        strlcpy(text, "Tes panneaux produisent plus que tu ne consommes : c'est le moment de lancer un appareil.", sizeof(text));
+        strlcpy(text, "Vos panneaux produisent plus que vous ne consommez : c'est le moment de lancer un appareil.", sizeof(text));
     }
 
     if (root) {
@@ -442,9 +442,9 @@ static int cut_risk(const energy_live_t *L, cJSON *root)
     if (root) {
         static const char *const LABEL[3] = { "Faible", "À surveiller", "Élevé" };
         static const char *const TEXT[3] = {
-            "Tu as de la marge avant que le disjoncteur saute.",
-            "Évite d'allumer un autre gros appareil en même temps.",
-            "Éteins un appareil maintenant : le disjoncteur risque de sauter.",
+            "Vous avez de la marge avant que le disjoncteur saute.",
+            "Évitez d'allumer un autre gros appareil en même temps.",
+            "Éteignez un appareil maintenant : le disjoncteur risque de sauter.",
         };
         cJSON *o = cJSON_AddObjectToObject(root, "cutRisk");
         cJSON_AddStringToObject(o, "level", RL_KEY[lv]);
@@ -676,16 +676,17 @@ static void subscription_json(cJSON *root)
     }
     char text[220];
     if (observed < SUB_MIN_DAYS)
-        snprintf(text, sizeof(text), "Encore %d jours de mesures avant de juger l'abonnement.", SUB_MIN_DAYS - observed);
+        snprintf(text, sizeof(text), "Encore %d jour%s de mesures avant de juger l'abonnement.", SUB_MIN_DAYS - observed,
+                 SUB_MIN_DAYS - observed > 1 ? "s" : "");
     else if (tight && tight_often)
-        snprintf(text, sizeof(text), "Ton abonnement de %d kVA est juste : la consommation frôle souvent le maximum. Étale les gros appareils pour éviter les coupures.", kva);
+        snprintf(text, sizeof(text), "Votre abonnement de %d kVA est juste : la consommation frôle souvent le maximum. Étalez les gros appareils pour éviter les coupures.", kva);
     else if (tight)
-        snprintf(text, sizeof(text), "Ton abonnement de %d kVA est juste : la consommation a parfois atteint le maximum. Étale les gros appareils pour éviter les coupures.", kva);
+        snprintf(text, sizeof(text), "Votre abonnement de %d kVA est juste : la consommation a parfois atteint le maximum. Étalez les gros appareils pour éviter les coupures.", kva);
     else if (suggested)
-        snprintf(text, sizeof(text), "Ton plus fort appel est de %.1f kVA : un abonnement de %d kVA suffirait au lieu de %d kVA, et coûterait moins cher.",
+        snprintf(text, sizeof(text), "Votre plus fort appel est de %.1f kVA : un abonnement de %d kVA suffirait au lieu de %d kVA, et coûterait moins cher.",
                  sizing / 1000.0, suggested, kva);
     else
-        snprintf(text, sizeof(text), "Ton abonnement de %d kVA est bien taillé pour ta consommation.", kva);
+        snprintf(text, sizeof(text), "Votre abonnement de %d kVA est bien taillé pour votre consommation.", kva);
     cJSON_AddStringToObject(o, "text", text);
     cJSON_Delete(s);
 }
@@ -777,12 +778,12 @@ static cJSON *yesterday_alert(void)
         level = "warning";
         code = "alert.yesterday_high";
         snprintf(title, sizeof(title), "Hier, +%d %% par rapport à d'habitude", (int)lround(change));
-        strlcpy(text, "Un appareil inhabituel, du chauffage en plus ? Regarde le graphe heure par heure pour trouver le moment.", sizeof(text));
+        strlcpy(text, "Un appareil inhabituel, du chauffage en plus ? Regardez le graphe heure par heure pour trouver le moment.", sizeof(text));
     } else if (change <= -15) {
         level = "info";
         code = "alert.yesterday_low";
         snprintf(title, sizeof(title), "Bravo : hier, %d %% de moins que d'habitude", (int)lround(-change));
-        strlcpy(text, "Continue comme ça : chaque jour comme celui-là allège la facture.", sizeof(text));
+        strlcpy(text, "Continuez ainsi : chaque jour comme celui-là allège la facture.", sizeof(text));
     } else {
         return NULL;
     }
@@ -832,23 +833,23 @@ static void alerts_json(const es_tariff_t *tr, bool have_tariff, const energy_li
         long limit = (n->over_power && n->over_power_threshold > 0) ? n->over_power_threshold
                      : (L->goal_va > 0 ? L->goal_va * 9 / 10 : 0);
         if (limit > 0 && L->total_va >= limit)
-            add_alert(arr, "alert.near_max_power", "danger", "Tu approches de ta puissance maximale",
-                      "Le disjoncteur risque de sauter : éteins un gros appareil (four, radiateur, plaque) avant d'en allumer un autre.");
+            add_alert(arr, "alert.near_max_power", "danger", "Vous approchez de votre puissance maximale",
+                      "Le disjoncteur risque de sauter : éteignez un gros appareil (four, radiateur, plaque) avant d'en allumer un autre.");
     }
     int running = energy_advice_water_running_hours();
     if (running >= 3) {
         char text[200];
         snprintf(text, sizeof(text), "L'eau coule sans s'arrêter depuis %d heures, même la nuit. "
-                 "Vérifie les robinets, la chasse d'eau et le chauffe-eau.", running);
+                 "Vérifiez les robinets, la chasse d'eau et le chauffe-eau.", running);
         add_alert(arr, "alert.water_continuous", "danger", "Fuite d'eau possible", text);
     }
     if (have_tariff && tr->today) {
         if (tr->tomorrow == 3)
             add_alert(arr, "alert.tomorrow_red", "warning", "Demain, jour rouge",
-                      "L'électricité sera très chère de 6 h à 22 h. Ce soir, programme le chauffe-eau et les machines en heures creuses.");
+                      "L'électricité sera très chère de 6 h à 22 h. Ce soir, programmez le chauffe-eau et les machines en heures creuses.");
         else if (tr->tomorrow == 2)
             add_alert(arr, "alert.tomorrow_white", "info", "Demain, jour blanc",
-                      "L'électricité sera un peu plus chère de 6 h à 22 h : garde les machines pour les heures creuses.");
+                      "L'électricité sera un peu plus chère de 6 h à 22 h : gardez les machines pour les heures creuses.");
     }
     cJSON *y = yesterday_alert();
     if (y) cJSON_AddItemToArray(arr, y);
@@ -1095,13 +1096,13 @@ static cJSON *tariffs_compute(const energy_live_t *L, int family)
     char text[220];
     if (best_opt >= 0 && cur_year > 0 && best_opt != current && cur_year - best_year >= 1) {
         cJSON_AddNumberToObject(o, "savingYear", round(cur_year - best_year));
-        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s t'aurait coûté environ %.0f € de moins sur un an.",
+        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s vous aurait coûté environ %.0f € de moins sur un an.",
                  OPT_LABEL[best_opt], cur_year - best_year);
     } else if (best_opt >= 0 && best_opt == current) {
-        snprintf(text, sizeof(text), "Au tarif réglementé, ton option actuelle (%s) est la moins chère pour ta consommation.",
+        snprintf(text, sizeof(text), "Au tarif réglementé, votre option actuelle (%s) est la moins chère pour votre consommation.",
                  OPT_LABEL[best_opt]);
     } else if (best_opt >= 0) {
-        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s serait la moins chère pour ta consommation.", OPT_LABEL[best_opt]);
+        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s serait la moins chère pour votre consommation.", OPT_LABEL[best_opt]);
     } else {
         text[0] = '\0';
     }

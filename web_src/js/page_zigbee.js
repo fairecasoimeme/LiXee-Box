@@ -130,23 +130,37 @@
   // Fiche de l'appareil, Zigbee ou LoRa (configDevice?id= de la LiXee-Box)
   function devLink(d) { return '#device?ieee=' + esc(d.ieee); }
 
-  // Icone : modele, puis DeviceId, puis rien
+  // Icone : modele, puis DeviceId, puis icone de la technologie (Zigbee ou
+  // LoRa, celle du menu). Appareil IP : modele, sinon icone generique IP.
   function devIcon(d) {
     var a = 'img/icon_' + encodeURIComponent(d.model || '-') + '.png';
+    if (d.ip) return '<img src="' + esc(a) + '" data-ip="1" onerror="window._zbImgErr(this)" alt="">';
     var b = 'img/icon_' + (Number(d.deviceId) || 0) + '.png';
-    return '<img src="' + esc(a) + '" data-alt="' + esc(b) + '" onerror="window._zbImgErr(this)" alt="">';
+    return '<img src="' + esc(a) + '" data-alt="' + esc(b) + '" data-fb="' + (d.lora ? 'lora' : 'zigbee') +
+      '" onerror="window._zbImgErr(this)" alt="">';
   }
   // Meme chaine pour une icone SVG (carte du reseau) : sinon disque vide
   window._zbSvgImgErr = function(img) {
     var alt = img.getAttribute('data-alt');
     if (alt) { img.removeAttribute('data-alt'); img.setAttribute('href', alt); }
     else {
-      // Ni icone du modele ni du DeviceId : module generique (une initiale se
-      // confondait avec la pastille R / T)
+      // Ni icone du modele ni du DeviceId : logo Zigbee du menu, sinon module
+      // generique (une initiale se confondait avec la pastille R / T)
       img.onerror = null;
       img.setAttribute('visibility', 'hidden');
       var NS = 'http://www.w3.org/2000/svg';
       var x = Number(img.getAttribute('x')) + 13, y = Number(img.getAttribute('y')) + 13;
+      var logo = document.querySelector('.navbar a[href="#zigbee"] svg');
+      if (logo) {
+        var g = logo.cloneNode(true);
+        g.removeAttribute('style');
+        g.removeAttribute('class');
+        g.setAttribute('x', x - 10); g.setAttribute('y', y - 10);
+        g.setAttribute('width', 20); g.setAttribute('height', 20);
+        g.setAttribute('fill', RADIO_ICON_COLOR);
+        img.parentNode.insertBefore(g, img.nextSibling);
+        return;
+      }
       var box = document.createElementNS(NS, 'rect');
       box.setAttribute('x', x - 8); box.setAttribute('y', y - 10); box.setAttribute('width', 16); box.setAttribute('height', 20);
       box.setAttribute('rx', 3); box.setAttribute('fill', '#e9ecef'); box.setAttribute('stroke', '#6c757d'); box.setAttribute('stroke-width', 1.5);
@@ -161,8 +175,44 @@
   };
   window._zbImgErr = function(img) {
     var alt = img.getAttribute('data-alt');
-    if (alt) { img.removeAttribute('data-alt'); img.src = alt; }
-    else { img.onerror = null; img.style.visibility = 'hidden'; }
+    if (alt) { img.removeAttribute('data-alt'); img.src = alt; return; }
+    img.onerror = null;
+    // Meme taille que l'image prevue (48 px sur les cartes, 32 px dans un titre)
+    var px = (img.style.height && parseInt(img.style.height, 10)) || Number(img.getAttribute('height')) || 48;
+    var fb = img.getAttribute('data-ip') ? window.LixeeIpIcon(px) : window.LixeeRadioIcon(img.getAttribute('data-fb'), px);
+    if (fb) img.outerHTML = fb;
+    else img.style.visibility = 'hidden';
+  };
+  // Icone par defaut d'un appareil Zigbee ou LoRa sans image : celle de son
+  // entree de menu (Appareils > Zigbee / LoRa), en gris, dans un carre de px
+  var RADIO_ICON_COLOR = '#8a9096';
+  window.LixeeRadioIcon = function(kind, px) {
+    var href = kind === 'lora' ? '#configLora' : kind === 'zigbee' ? '#zigbee' : '';
+    var src = href && document.querySelector('.navbar a[href="' + href + '"] svg');
+    if (!src) return '';
+    px = px || 48;
+    var g = src.cloneNode(true);
+    var inner = Math.round(px * 0.6);
+    g.removeAttribute('class');
+    g.setAttribute('width', inner);
+    g.setAttribute('height', inner);
+    g.setAttribute('aria-hidden', 'true');
+    g.style.cssText = 'width:' + inner + 'px;height:' + inner + 'px;';
+    return '<span style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:' + px +
+      'px;height:' + px + 'px;color:' + RADIO_ICON_COLOR + ';fill:currentColor;">' + g.outerHTML + '</span>';
+  };
+  // Icone generique des appareils IP sans image de modele : boitier blanc au
+  // trait gris (style des images d'appareils), ondes gravees, voyant vert
+  window.LixeeIpIcon = function(px) {
+    px = px || 48;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 6 48 52" width="' + px + '" height="' + px +
+      '" style="width:' + px + 'px;height:' + px + 'px;flex-shrink:0" aria-hidden="true">' +
+      '<rect x="15" y="10" width="34" height="46" rx="7" fill="#fff" stroke="#8a9096" stroke-width="1.6"/>' +
+      '<path d="M24 26a11 11 0 0 1 16 0" fill="none" stroke="#b8bec4" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<path d="M27.5 30a6 6 0 0 1 9 0" fill="none" stroke="#b8bec4" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<circle cx="32" cy="34" r="1.8" fill="#b8bec4"/>' +
+      '<line x1="22" y1="46" x2="42" y2="46" stroke="#dee2e6" stroke-width="1.2"/>' +
+      '<circle cx="32" cy="50" r="1.6" fill="#9bd1a5"/></svg>';
   };
 
   function errMsg(xhr, fallback) { return A.apiErrorText(xhr) || fallback || 'Erreur'; }
@@ -294,7 +344,7 @@
   function pageDevices() {
     A.setContent(CSS +
       '<div class="container py-4">' +
-        '<h4 style="font-weight:600;margin-bottom:20px;">Mesures des appareils</h4>' +
+        '<h4 style="font-weight:600;margin-bottom:20px;">Synth&egrave;se des appareils</h4>' +
         // Groupes d'actions (lot regles) : boutons affiches s'il en existe
         '<div id="ag-bar" class="mb-3"></div>' +
         '<div class="row g-4" id="zb-grid"><div class="col-12 text-center p-3"><div class="spinner-border"></div></div></div>' +
@@ -446,7 +496,7 @@
         var lh = '<div class="table-responsive"><table class="table table-sm align-middle" style="font-size:13px;">' +
           '<thead><tr><th>Nom</th><th>Valeur</th><th>Unit\u00e9</th><th></th></tr></thead><tbody>';
         list.forEach(function(s) {
-          lh += '<tr' + (s.vis ? '' : ' class="text-muted" title="Non affich\u00e9 sur la page Mesures"') + '>' +
+          lh += '<tr' + (s.vis ? '' : ' class="text-muted" title="Non affich\u00e9 sur la page Synth\u00e8se"') + '>' +
             '<td>' + esc(s.n) + '</td>' +
             '<td style="font-family:Courier New,monospace;"><span id="zb-s-' + s.i + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span></td>' +
             '<td>' + esc(s.u) + '</td>' +
@@ -458,7 +508,7 @@
         '<thead><tr><th>Nom</th><th>Cluster</th><th>Attribut</th><th>Mfr</th><th>Valeur</th><th>Unit\u00e9</th><th></th></tr></thead><tbody>';
       list.forEach(function(s) {
         var id = 'zb-s-' + s.i;
-        h += '<tr' + (s.vis ? '' : ' class="text-muted" title="Non affich\u00e9 sur la page Mesures"') + '>' +
+        h += '<tr' + (s.vis ? '' : ' class="text-muted" title="Non affich\u00e9 sur la page Synth\u00e8se"') + '>' +
           '<td>' + esc(s.n) + '</td>' +
           '<td><span class="zb-badge" style="background:#0d6efd;">' + hex4(s.cl) + '</span></td>' +
           '<td><span class="zb-badge" style="background:#6c757d;">' + hex4(s.at) + '</span></td>' +
@@ -1089,15 +1139,16 @@
         devs.forEach(function(d) {
           var fiche = '#device?ieee=' + esc(d.ieee);
           h += '<div class="col-12 col-sm-6 col-md-4 col-lg-3 zbc-cont"><div class="zbc-card">' +
-            '<div class="zbc-head"><a href="' + fiche + '">' + devIcon(d) + esc(d.alias || d.ieee) + '</a>' +
+            '<div class="zbc-head"><a href="' + fiche + '">' + devIcon(d) + esc(d.alias || d.model || d.ieee) + '</a>' +
               '<span class="zb-radio">' + radioIcon(d.radio, d) + '</span></div>' +
             '<div class="zbc-body"><table style="width:100%;font-size:12px;">' +
-              row('Manufacturer', esc(d.manufacturer || '')) +
-              row('Model', esc(d.model || '')) +
-              row('Short Addr', hex4(d.short)) +
+              row('IEEE', esc(d.ieee)) +
+              row('Fabricant', esc(d.manufacturer || '')) +
+              row('Mod\u00e8le', esc(d.model || '')) +
+              row('Adresse courte', hex4(d.short)) +
               row('Device Id', hex4(d.deviceId) + ' <a class="zb-c" data-op="rediscover" data-ieee="' + esc(d.ieee) + '" title="Redécouvrir (endpoints, Device ID)">' + ICO.refresh + '</a>') +
-              row('Soft Version', esc(d.swVersion || '') + ' <a class="zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Relire la version">' + ICO.refresh + '</a>') +
-              row('Last seen', esc(fmtSeen(d))) +
+              row('Version', esc(d.swVersion || '') + ' <a class="zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Relire la version">' + ICO.refresh + '</a>') +
+              row('Vu le', esc(fmtSeen(d))) +
               row('LQI', hex2(d.lqi)) +
             '</table>' +
             '<div class="zb-ota" data-ieee="' + esc(d.ieee) + '" style="display:none;margin-top:10px;"></div>' +
@@ -1105,7 +1156,7 @@
               '<a href="' + fiche + '" class="btn btn-info" title="Fiche appareil">' + ICO.card + '</a>' +
               '<a href="#zigbeeOta?ieee=' + esc(d.ieee) + '" class="btn btn-warning" title="Mise &agrave; jour du firmware (OTA)">' + ICO.ota + '</a>' +
               (ha ? '<button class="btn btn-warning zb-c" data-op="discover" data-ieee="' + esc(d.ieee) + '" title="MQTT Discover">' + ICO.mqtt + '</button>' : '') +
-              '<button class="btn btn-warning zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Refresh">' + ICO.refresh + '</button>' +
+              '<button class="btn btn-warning zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Actualiser">' + ICO.refresh + '</button>' +
               '<button class="btn btn-danger zb-c" data-op="delete" data-ieee="' + esc(d.ieee) + '" title="Supprimer">' + ICO.trash + '</button>' +
             '</div></div></div></div>';
         });

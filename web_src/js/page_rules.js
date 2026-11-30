@@ -181,7 +181,7 @@
     A.setContent(
       '<div class="container p-4" id="rules-page">' +
         '<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">' +
-          '<h4 class="card-title mb-0">Config règles</h4>' +
+          '<h4 class="card-title mb-0">Config Règles</h4>' +
           '<div><button type="button" class="btn btn-outline-secondary me-2" id="rules-raw-toggle">' + ICON_CODE + ' Éditeur JSON</button>' +
           '<a href="#addRule" class="btn btn-primary">' + ICON_PLUS + ' Ajouter une règle</a></div>' +
         '</div>' +
@@ -457,7 +457,7 @@
       '<div class="container py-4" id="ag-page">' +
         '<h4 class="mb-1">Groupes d\'actions</h4>' +
         '<p class="ag-muted">Un groupe rassemble plusieurs actions, sur des appareils différents, derrière un seul bouton ' +
-          'affiché en haut de la page <b>Appareils</b>. Une règle peut aussi déclencher un groupe.</p>' +
+          'affiché en haut de la page <b>Appareils › Synthèse</b>. Une règle peut aussi déclencher un groupe.</p>' +
         '<div id="ag-list">' + SPINNER + '</div>' +
         '<button type="button" class="btn btn-primary" id="ag-new">Ajouter un groupe</button>' +
         '<div id="ag-editor" style="display:none;" class="ag-card mt-3"></div>' +

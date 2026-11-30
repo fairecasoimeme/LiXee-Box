@@ -210,7 +210,7 @@
       '<div class="container-fluid" id="hist-page" style="max-width:1400px;">' +
         '<div class="d-flex align-items-center gap-2 hist-head" style="margin:1rem 0;">' +
           '<h3 class="mb-0 me-auto">Historique de consommation</h3>' +
-          '<a href="#energy" class="btn btn-sm btn-outline-dark">&larr; &Eacute;nergie</a>' +
+          '<a href="#energy" class="btn btn-sm btn-outline-dark">&larr; Tableau de bord</a>' +
         '</div>' +
         // Barre d'outils
         '<div class="card p-3 mb-3 hist-card"><div class="d-flex flex-wrap align-items-center gap-2">' +

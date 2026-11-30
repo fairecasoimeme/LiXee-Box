@@ -125,7 +125,7 @@
                 : 'Au rythme actuel, le mois restera dans l\'objectif (' + pct + ' %).') + '</div>';
       if (m.hourlyBudgetWh) body += '<div class="small text-muted mt-1">Soit en moyenne ' + fmt(m.hourlyBudgetWh, 0) + ' Wh par heure.</div>';
     } else if (m.unit !== 'EUR') {
-      body += '<div class="small text-muted mt-2">Saisis tes prix dans <a href="#configEnergy">Config Énergie</a> pour voir les montants en euros.</div>';
+      body += '<div class="small text-muted mt-2">Saisissez vos prix dans <a href="#configEnergy">Config Énergie</a> pour voir les montants en euros.</div>';
     }
     if (m.subscriptionMissing) {
       body += '<div class="small text-warning-emphasis mt-2">L\'abonnement n\'est pas saisi dans <a href="#configEnergy">Config Énergie</a> : les coûts sont sous-estimés.</div>';

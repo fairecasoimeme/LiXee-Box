@@ -24,8 +24,12 @@
   // Icone de carte absente : DeviceId, puis rien
   window._loraImgErr = function(img) {
     var alt = img.getAttribute('data-alt');
-    if (alt) { img.setAttribute('data-alt', ''); img.src = alt; }
-    else { img.onerror = null; img.style.display = 'none'; }
+    if (alt) { img.setAttribute('data-alt', ''); img.src = alt; return; }
+    img.onerror = null;
+    // Sans image : icone LoRa du menu (page_zigbee.js)
+    var fb = window.LixeeRadioIcon ? window.LixeeRadioIcon('lora', 48) : '';
+    if (fb) img.outerHTML = fb.replace('<span style="', '<span class="me-2" style="');
+    else img.style.display = 'none';
   };
   var ICON_GEAR = '<svg xmlns="http://www.w3.org/2000/svg" style="width:16px;" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>';
   var ICON_PLUS = '<svg xmlns="http://www.w3.org/2000/svg" style="width:16px;" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4"/></svg>';
@@ -157,7 +161,7 @@
     var html = '<h5>Liste des appareils</h5><div class="row g-4" style="font-size:12px;">';
     for (var i = 0; i < em.length; i++) {
       var e = em[i], dev = byIeee[e.ieee] || null;
-      // Icone : modele, puis DeviceId, sinon aucune (comme les cartes Zigbee)
+      // Icone : modele, puis DeviceId, sinon celle de LoRa (comme les cartes Zigbee)
       var icon = 'img/icon_' + encodeURIComponent(e.model || e.deviceId || '-') + '.png';
       var iconAlt = (e.model && e.deviceId) ? 'img/icon_' + encodeURIComponent(e.deviceId) + '.png' : '';
       var fiche = '#device?ieee=' + encodeURIComponent(e.ieee);

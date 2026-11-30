@@ -1,5 +1,5 @@
 // ============================================================================
-// Page Config > Modules (#configModules) : materiel detecte et modules
+// Page Système > Modules (#configModules) : materiel detecte et modules
 // optionnels actives ou non. API : /api/modules (components/webserver/web_modules.cpp).
 //
 // Un module inactif ne demarre ni tache ni connexion et ses menus sont masques
@@ -28,7 +28,8 @@
     { k: 'ip',     name: 'Appareils IP',       icon: '#ipDevices',  page: '#ipDevices',   desc: 'Shelly, Tasmota, go-e et modèles personnels' },
     { k: 'mcp',    name: 'Assistants IA',      icon: '#configMcp',  page: '#configMcp',   desc: 'Claude, ChatGPT, Mistral (serveur MCP)' },
     { k: 'mqtt',   name: 'MQTT',               icon: '#mqtt',       page: '#mqtt',        desc: 'Envoi vers un broker (Home Assistant, Jeedom…)' },
-    { k: 'push',   name: 'Notifications push', icon: '#webpush',    page: '#webpush',     desc: 'Alertes sur le téléphone (Web Push)' },
+    { k: 'push',   name: 'WebPush', icon: '#webpush',    page: '#webpush',     desc: 'Alertes sur le téléphone (Web Push)' },
+    { k: 'ocpp',   name: 'Bornes OCPP',        icon: '#ocpp',       page: '#ocpp',        desc: 'Bornes de recharge OCPP 1.6J (serveur local)', beta: true, need: 'Nécessite le module Appareils IP' },
     { k: 'router', name: 'Routeur solaire',    icon: '#router',     page: '#router',      desc: 'Prises et relais allumés sur le surplus solaire', beta: true }
   ];
 
@@ -51,7 +52,7 @@
 
   function modState(m, s) {
     if (m.k === 'matter' && s.reboot) return badge('bg-warning text-dark', 'Au redémarrage');
-    if (m.k === 'fbx' && !s.avail) return badge('bg-light text-muted border', 'Indisponible');
+    if ((m.k === 'fbx' || m.k === 'ocpp') && !s.avail) return badge('bg-light text-muted border', 'Indisponible');
     if (!s.on) return badge('bg-light text-muted border', 'Inactif');
     if (m.k === 'mqtt' && !s.setup) return badge('bg-warning text-dark', 'Serveur à régler');
     if (m.k === 'mqtt' && !s.connected) return badge('bg-warning text-dark', 'Non connecté');
@@ -59,7 +60,7 @@
   }
 
   function modNote(m, s) {
-    if (m.k === 'fbx') return s.avail ? '' : m.need;
+    if (m.k === 'fbx' || m.k === 'ocpp') return s.avail ? '' : m.need;
     if (m.k === 'ip' && s.on && s.devices) return s.devices + ' appareil' + (s.devices > 1 ? 's' : '');
     if (m.k === 'push' && !s.setup) return 'Adresse du serveur à régler d\'abord';
     return '';
@@ -99,7 +100,7 @@
       var s = d.modules[m.k];
       if (!s) return;
       var note = modNote(m, s);
-      var dis = m.k === 'fbx' && !s.avail;
+      var dis = (m.k === 'fbx' || m.k === 'ocpp') && !s.avail;
       h += '<li class="list-group-item d-flex flex-wrap align-items-center gap-3" data-k="' + m.k + '">' + iconOf(m) +
         '<div style="flex:1 1 220px;min-width:0"><div class="fw-semibold">' + esc(m.name) +
           (m.beta ? ' <span class="badge bg-info text-dark fw-normal">Bêta</span>' : '') + '</div>' +

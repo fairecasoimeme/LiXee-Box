@@ -158,6 +158,16 @@ esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref,
                              const char *alias, int interval_s, uint64_t *ieee_out, char *err, size_t err_len);
 
 /**
+ * Pilote externe "ocpp" (bornes de recharge, composant ocpp) : un modele avec
+ * "driver":"ocpp" est releve par fetch(ref, chemin de "poll") qui rend un JSON
+ * synthetique, ses actions "ocpp:<commande>" passent par action(ref, commande).
+ */
+typedef esp_err_t (*ipdev_drv_fetch_t)(const char *ref, const char *what, char *buf, size_t cap,
+                                       char *err, size_t err_len);
+typedef esp_err_t (*ipdev_drv_action_t)(const char *ref, const char *cmd, char *err, size_t err_len);
+void ip_devices_set_ocpp_driver(ipdev_drv_fetch_t fetch, ipdev_drv_action_t action);
+
+/**
  * Ecriture d'une mesure modifiable ("set" du modele : URL avec {value}) :
  * raw = valeur brute rangee (celle que la fiche envoie, apres division par le
  * coefficient) ; la valeur de l'appareil est raw / scale. Mise en file : ESP_OK
@@ -171,7 +181,7 @@ uint64_t ip_devices_mac_key(const char *mac);
 /** Operation du pilote Freebox (fbx_op_t) confiee a la tache ipdev. */
 esp_err_t ip_devices_fbx_op(int op);
 
-/** Module Freebox (Config > Modules). L'activer necessite Appareils IP (ESP_ERR_INVALID_STATE). */
+/** Module Freebox (Système > Modules). L'activer necessite Appareils IP (ESP_ERR_INVALID_STATE). */
 bool ip_devices_fbx_enabled(void);
 esp_err_t ip_devices_fbx_set_enabled(bool on);
 

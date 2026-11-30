@@ -29,6 +29,7 @@ idf_component_register(
         thermostat
         delestage
         solar_router
+        ocpp
         zigate
         matter_bridge
         webserver

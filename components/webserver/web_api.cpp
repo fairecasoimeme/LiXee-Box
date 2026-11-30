@@ -18,6 +18,8 @@
 #include "ip_devices.h"
 #include "web_thermostat.h"
 #include "web_router.h"
+#include "web_ocpp.h"
+#include "ocpp.h"
 #include "solar_router.h"
 #include "web_notif.h"
 #include "tunnel.h"
@@ -880,12 +882,13 @@ static esp_err_t api_system_info_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(mods, "lora", lora_is_detected());
     cJSON_AddBoolToObject(mods, "ip", ip_devices_enabled());
     cJSON_AddBoolToObject(mods, "matter", main_is_matter_enabled());
-    // Modules optionnels (Config > Modules) : menus masques s'ils sont inactifs
+    // Modules optionnels (Système > Modules) : menus masques s'ils sont inactifs
     cJSON_AddBoolToObject(mods, "fbx", ip_devices_enabled() && ip_devices_fbx_enabled());
     cJSON_AddBoolToObject(mods, "mcp", web_mcp_enabled());
     cJSON_AddBoolToObject(mods, "mqtt", cfg_get_settings()->enable_mqtt);
     cJSON_AddBoolToObject(mods, "push", cfg_get_settings()->enable_webpush);
     cJSON_AddBoolToObject(mods, "router", solar_router_enabled());
+    cJSON_AddBoolToObject(mods, "ocpp", ip_devices_enabled() && ocpp_enabled());
 
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -2336,11 +2339,12 @@ esp_err_t web_api_register_handlers(httpd_handle_t server)
     web_tunnel_register(server);
     web_lora_register(server);
     web_ipdev_register(server);
-    web_modules_register(server);       // page Config > Modules
+    web_modules_register(server);       // page Système > Modules
     web_packages_register(server);      // paquets (catalogue, installation)
     web_notif_register(server);
     web_thermostat_register(server);
     web_router_register(server);        // routeur solaire (/api/router)
+    web_ocpp_register(server);          // bornes OCPP (WebSocket /ocpp/<id>, /api/ocpp)
     web_compat_register(server);
 
     // --- Config API ---

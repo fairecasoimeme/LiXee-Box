@@ -33,6 +33,7 @@ char *ip_devices_model_json(const char *) { return NULL; }
 esp_err_t ip_devices_add_ref(const char *, const char *, const char *, const char *, const char *, int, uint64_t *,
                              char *err, size_t err_len) { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
 uint64_t ip_devices_mac_key(const char *) { return 0; }
+void ip_devices_set_ocpp_driver(ipdev_drv_fetch_t, ipdev_drv_action_t) {}
 esp_err_t ip_devices_fbx_op(int) { return ESP_ERR_NOT_SUPPORTED; }
 bool ip_devices_fbx_enabled(void) { return false; }
 esp_err_t ip_devices_fbx_set_enabled(bool) { return ESP_ERR_NOT_SUPPORTED; }
@@ -71,6 +72,7 @@ char *ip_devices_fetch(const char *, uint16_t, const char *, const char *, const
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "esp_netif.h"
+#include "esp_attr.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -147,6 +149,7 @@ typedef struct {
     urlpath_t mac, name;
     urlpath_t serial;           // sans MAC dans l'API : numero de serie (cle derivee)
     bool      fbx;              // "driver":"freebox" : releves et commandes par le pilote Freebox (fbx.cpp)
+    bool      ocpp;             // "driver":"ocpp" : borne de recharge, composant ocpp (ip_devices_set_ocpp_driver)
     char      base[72];         // service Internet : "https://hote" (paquet), URL = base + chemin
     // OAuth2 "client credentials" (http.auth) : jeton demande en POST au
     // chemin tok_path de la meme base, avec "Authorization: Basic <tok_basic>"
@@ -191,6 +194,7 @@ typedef struct {
     uint8_t  fails;
     uint32_t polls, errors;
     char     last_error[48];
+    int64_t  last_req_us;           // derniere requete a un service a quota (0 : aucune)
     bool     has_val[ST_MAX];
     int32_t  last_val[ST_MAX];
     int64_t  sent_us[ST_MAX];
@@ -300,6 +304,7 @@ static void add_models(const char *path, const char *pkg)
         char drv[16] = "";
         jstr(h, "driver", drv, sizeof(drv));
         md->fbx = !strcmp(drv, "freebox");
+        md->ocpp = !strcmp(drv, "ocpp");
         char a[12] = "";
         jstr(h, "auth", a, sizeof(a));
         md->auth = !strcmp(a, "basic") ? AUTH_BASIC : !strcmp(a, "digest") ? AUTH_DIGEST
@@ -538,6 +543,8 @@ static esp_err_t http_get(const char *ip, uint16_t port, const char *path, auth_
 }
 
 static ipdev_var_cb_t s_var_cb;
+static ipdev_drv_fetch_t  s_ocpp_fetch;
+static ipdev_drv_action_t s_ocpp_action;
 
 /**
  * Variables {nom} d'une URL de paquet : {date} et {date+1} (AAAA-MM-JJ,
@@ -835,7 +842,62 @@ static void emit(uint64_t ieee, const mstatus_t *s, int32_t v)
 }
 
 /** Copie des parametres d'un appareil (la requete HTTP se fait sans verrou). */
-typedef struct { uint64_t ieee; char ip[40]; uint16_t port; char model[32]; char user[32]; char pass[64]; char ref[40]; } dev_ref_t;
+typedef struct { uint64_t ieee; char ip[40]; uint16_t port; char model[32]; char user[32]; char pass[64]; char ref[40];
+                 uint16_t interval; int64_t last_req_us; } dev_ref_t;
+
+// ----------------------------------------------------------------------------
+// Services a quota (EcoWatt : 1 requete / 15 min, sinon HTTP 429). Un service
+// Internet releve toutes les QUOTA_MIN_S ou plus n'est jamais interroge plus
+// souvent que son intervalle : ni au demarrage (heure de la derniere requete
+// gardee en RTC, conservee par un redemarrage logiciel : mise a jour,
+// restauration...), ni par « Relever maintenant » ou un changement de reglage.
+// ----------------------------------------------------------------------------
+#define QUOTA_MIN_S   600
+#define QUOTA_SLOTS   8
+#define QUOTA_MAGIC   0x51554F54u
+typedef struct { uint64_t ieee; int64_t epoch; } quota_slot_t;
+static RTC_NOINIT_ATTR uint32_t     s_quota_magic;
+static RTC_NOINIT_ATTR quota_slot_t s_quota[QUOTA_SLOTS];
+
+static bool time_valid(time_t t) { return t > 1700000000; }
+
+static void quota_mark(uint64_t ieee)
+{
+    time_t now = time(NULL);
+    if (!time_valid(now)) return;
+    if (s_quota_magic != QUOTA_MAGIC) {
+        memset(s_quota, 0, sizeof(s_quota));
+        s_quota_magic = QUOTA_MAGIC;
+    }
+    int slot = -1;
+    for (int i = 0; i < QUOTA_SLOTS && slot < 0; i++) if (s_quota[i].ieee == ieee) slot = i;
+    for (int i = 0; i < QUOTA_SLOTS && slot < 0; i++) if (!s_quota[i].ieee) slot = i;
+    if (slot < 0) {                                    // plein : la plus ancienne
+        slot = 0;
+        for (int i = 1; i < QUOTA_SLOTS; i++) if (s_quota[i].epoch < s_quota[slot].epoch) slot = i;
+    }
+    s_quota[slot].ieee = ieee;
+    s_quota[slot].epoch = now;
+}
+
+/** Secondes a attendre avant la prochaine requete permise (0 : tout de suite). */
+static int quota_wait_s(uint64_t ieee, int interval, int64_t last_req_us)
+{
+    int64_t wait = 0;
+    if (last_req_us) {
+        int64_t el = (now_us() - last_req_us) / 1000000;
+        if (el < interval) wait = interval - el;
+    }
+    time_t now = time(NULL);
+    if (s_quota_magic == QUOTA_MAGIC && time_valid(now)) {
+        for (int i = 0; i < QUOTA_SLOTS; i++) {
+            if (s_quota[i].ieee != ieee || !time_valid((time_t)s_quota[i].epoch)) continue;
+            int64_t el = (int64_t)now - s_quota[i].epoch;
+            if (el >= 0 && el < interval && interval - el > wait) wait = interval - el;
+        }
+    }
+    return (int)wait;
+}
 
 static bool take_ref(uint64_t ieee, dev_ref_t *r)
 {
@@ -849,6 +911,8 @@ static bool take_ref(uint64_t ieee, dev_ref_t *r)
         strlcpy(r->user, d->user, sizeof(r->user));
         strlcpy(r->pass, d->pass, sizeof(r->pass));
         strlcpy(r->ref, d->ref, sizeof(r->ref));
+        r->interval = d->interval;
+        r->last_req_us = d->last_req_us;
     }
     unlock();
     return d != NULL;
@@ -968,6 +1032,25 @@ static void poll_device(uint64_t ieee)
     dev_ref_t r;
     if (!take_ref(ieee, &r)) return;
     const model_t *m = find_model(r.model);
+    if (m && m->base[0] && r.interval >= QUOTA_MIN_S) {
+        int wait = quota_wait_s(ieee, r.interval, r.last_req_us);
+        lock();
+        ipdev_entry_t *d = find_dev(ieee);
+        if (d && wait > 0) {
+            // Trop tot pour le quota du service : releve reporte, sans erreur
+            d->next_us = now_us() + (int64_t)wait * 1000000;
+            if (!d->last_ok_us && !d->last_error[0])
+                snprintf(d->last_error, sizeof(d->last_error), "premier relev\u00e9 dans %d min (quota)", (wait + 59) / 60);
+        } else if (d) {
+            d->last_req_us = now_us();
+        }
+        unlock();
+        if (wait > 0) {
+            ESP_LOGI(TAG, "%016llX : quota du service, releve dans %d s", (unsigned long long)ieee, wait);
+            return;
+        }
+        quota_mark(ieee);                    // la requete compte, meme en echec
+    }
     char err_txt[48] = "";
     bool ok = m && m->npoll > 0;
     if (!m) strlcpy(err_txt, "mod\u00e8le inconnu", sizeof(err_txt));
@@ -983,6 +1066,15 @@ static void poll_device(uint64_t ieee)
             // Pilote Freebox : "freebox" ou "host" (ref = hote suivi), JSON synthetique
             e = fbx_fetch(r.ip, m->poll[p], r.ref, buf, RESP_MAX, err_txt, sizeof(err_txt));
             if (e != ESP_OK) { ok = false; break; }
+        } else if (m->ocpp) {
+            // Pilote OCPP : etat de la borne (ref = identifiant OCPP), JSON synthetique
+            e = s_ocpp_fetch ? s_ocpp_fetch(r.ref, m->poll[p], buf, RESP_MAX, err_txt, sizeof(err_txt))
+                             : ESP_ERR_NOT_SUPPORTED;
+            if (e != ESP_OK) {
+                ok = false;
+                if (!err_txt[0]) strlcpy(err_txt, "module OCPP arr\u00eat\u00e9", sizeof(err_txt));
+                break;
+            }
         } else {
             e = dev_get(m, &r, m->poll[p], buf, RESP_MAX, &status);
             if (e != ESP_OK) { ok = false; http_error_text(e, status, err_txt, sizeof(err_txt)); break; }
@@ -1074,6 +1166,11 @@ static void run_action(const job_t *j)
         char ferr[112] = "";
         e = fbx_action(r.ip, url + 4, ferr, sizeof(ferr));
         status = e == ESP_OK ? 200 : 400;
+    } else if (!strncmp(url, "ocpp:", 5)) {
+        char oerr[96] = "";
+        e = s_ocpp_action ? s_ocpp_action(r.ref, url + 5, oerr, sizeof(oerr)) : ESP_ERR_NOT_SUPPORTED;
+        status = e == ESP_OK ? 200 : 400;
+        if (e != ESP_OK) ESP_LOGW(TAG, "%016llX : %s : %s", (unsigned long long)j->ieee, url, oerr);
     } else {
         e = dev_get(m, &r, url, NULL, 0, &status);
     }
@@ -2021,7 +2118,7 @@ esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref,
     d->used = true;
     d->ieee = ieee;
     strlcpy(d->ip, ip, sizeof(d->ip));
-    d->port = 443;
+    d->port = m->ocpp ? 80 : 443;          // borne OCPP : c'est elle qui se connecte (ws:// port 80)
     strlcpy(d->model, m->key, sizeof(d->model));
     strlcpy(d->ref, ref, sizeof(d->ref));
     d->interval = (uint16_t)interval_s;
@@ -2041,6 +2138,12 @@ esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref,
 // ----------------------------------------------------------------------------
 
 void ip_devices_set_var_cb(ipdev_var_cb_t cb) { s_var_cb = cb; }
+
+void ip_devices_set_ocpp_driver(ipdev_drv_fetch_t fetch, ipdev_drv_action_t action)
+{
+    s_ocpp_fetch = fetch;
+    s_ocpp_action = action;
+}
 
 void ip_devices_reload_models(void)
 {

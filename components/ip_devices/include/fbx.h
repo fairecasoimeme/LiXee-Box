@@ -17,7 +17,7 @@
 /** Configuration (/littlefs/config/freebox.json) lue au demarrage. */
 void fbx_init(void);
 
-/** Module Freebox (Config > Modules) : inactif, aucun appel a la Freebox. */
+/** Module Freebox (Système > Modules) : inactif, aucun appel a la Freebox. */
 bool fbx_enabled(void);
 void fbx_set_enabled(bool on);
 
