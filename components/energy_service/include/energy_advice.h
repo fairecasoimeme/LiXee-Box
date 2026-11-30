@@ -22,7 +22,7 @@ extern "C" {
  */
 char *energy_advice_json(void);
 
-/** Meteo de l'electricite et cout de l'instant seuls (bandeau du tableau de bord). */
+/** Meteo de l'electricite, cout de l'instant et risque de coupure seuls (bandeau, ?part=weather). */
 char *energy_advice_weather_json(void);
 
 /** Niveaux courts, pour MQTT : chaines vides si inconnus. */

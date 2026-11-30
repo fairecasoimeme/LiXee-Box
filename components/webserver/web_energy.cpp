@@ -259,7 +259,7 @@ static time_t box_alert_time(const char *s)
  */
 static esp_err_t advice_handler(httpd_req_t *req)
 {
-    // ?part=weather : meteo seule, pour le bandeau du tarif (rafraichi chaque minute)
+    // ?part=weather : meteo et risque de coupure seuls, pour le bandeau du tarif (rafraichi chaque minute)
     char q[48], part[16];
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
         httpd_query_key_value(q, "part", part, sizeof(part)) == ESP_OK && !strcmp(part, "weather")) {

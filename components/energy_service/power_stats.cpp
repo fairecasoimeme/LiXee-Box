@@ -32,6 +32,16 @@ static const char *TAG = "PWR_STATS";
 #define PS_PLATEAU_MIN     10           // plateau : moyenne sur 10 min consecutives
 #define PS_MAX_GAP_MS      120000u      // au-dela, la serie de mesures est rompue
 #define PS_PHASE_FRESH_MS  60000u       // triphase Standard : age max d'une phase pour le total
+// Historique triphase : IINST1..3 ne remontent qu'une fois par minute (template
+// ZLinky : min 60 s, max 61 s) ; un seuil de 60 s ecartait regulierement les
+// echantillons par phase.
+#define PS_HIST_FRESH_MS   90000u
+// Version du calcul par phase, rangee dans chaque jour et chaque mois crees
+// avec lui ("pc"). Historique triphase : jusqu'a la v3.2, IINST x 200 VA ; en
+// v3.3, PAPP repartie a chaque attribut (prorata parfois vieux d'une minute) ;
+// version 1 : PAPP repartie seulement a l'arrivee des intensites. Les jours et
+// mois sans marqueur sont signales ("legacy") dans /api/power/summary.
+#define PS_PHASE_CALC      1
 #define PS_SAMPLES         128
 #define PS_MAX_TRANSITIONS 8
 #define PS_OBSERVED_MIN    60           // un jour compte comme observe a partir d'1 h de mesures
@@ -52,6 +62,7 @@ typedef struct {
     int32_t    subVA;
     uint8_t    tri;
     uint16_t   obsMin;
+    uint8_t    pc;                      // version du calcul par phase (0 : ancien)
     chan_day_t ch[PS_CH];
 } day_stat_t;
 
@@ -66,6 +77,7 @@ typedef struct {
     int32_t      subVA;
     uint8_t      tri;
     uint16_t     obsDays;
+    uint8_t      pc;                    // version du calcul par phase (0 : ancien)
     chan_month_t ch[PS_CH];
 } month_stat_t;
 
@@ -239,6 +251,7 @@ static day_stat_t *today(const char *key, bool *created)
     day_stat_t *d = &s_days[s_count++];
     reset_day(d);
     strlcpy(d->date, key, sizeof(d->date));
+    d->pc = PS_PHASE_CALC;                  // jour entierement mesure avec ce calcul
     s_dirty = true;
     if (created) *created = true;
     return d;
@@ -257,6 +270,7 @@ static month_stat_t *month_of(const day_stat_t *d)
     month_stat_t *m = &s_months[s_mcount++];
     reset_month(m);
     strlcpy(m->month, key, sizeof(m->month));
+    m->pc = PS_PHASE_CALC;
     return m;
 }
 
@@ -351,15 +365,20 @@ void power_stats_on_attribute(uint64_t ieee, uint16_t cluster, uint16_t attr, in
         // Historique triphase : PAPP totale ; par phase, PAPP repartie au
         // prorata des intensites IINST1..3 (somme des phases = PAPP), comme
         // energy_service. Intensites toutes nulles : parts egales.
+        // PAPP remonte toutes les 1 a 20 s, les intensites une fois par minute :
+        // repartie a chaque PAPP, une hausse prenait l'ancien prorata (un four
+        // sur la phase 2 comptait sur la phase 1 jusqu'a une minute). Les phases
+        // ne sont donc echantillonnees qu'a l'arrivee des intensites, avec la
+        // PAPP du moment (une valeur par phase et par minute).
         int k = (attr == 1295) ? 0 : (attr == 1288) ? 1 : (attr == 2312) ? 2 : 3;
         if (k == 0) push_sample(0, (long)value);
         uint32_t now = now_ms();
         s_histLast[k] = (long)value;
         s_histLastMs[k] = now ? now : 1;
-        bool fresh = true;
+        bool fresh = k != 0;
         long isum = 0;
-        for (int i = 0; i < 4; i++) {
-            if (s_histLastMs[i] == 0 || now - s_histLastMs[i] > PS_PHASE_FRESH_MS) { fresh = false; break; }
+        for (int i = 0; fresh && i < 4; i++) {
+            if (s_histLastMs[i] == 0 || now - s_histLastMs[i] > PS_HIST_FRESH_MS) { fresh = false; break; }
             if (i) isum += s_histLast[i];
         }
         if (fresh) {
@@ -468,6 +487,7 @@ static void load_file(void)
         d->subVA  = jint(o, "sub", 0);
         d->tri    = (uint8_t)jint(o, "t", 0);
         d->obsMin = (uint16_t)jint(o, "o", 0);
+        d->pc     = (uint8_t)jint(o, "pc", 0);
         const cJSON *ca = cJSON_GetObjectItem(o, "c");
         if (ca) {
             const cJSON *mt = cJSON_GetObjectItem(o, "mt");
@@ -501,6 +521,7 @@ static void load_file(void)
         m->subVA   = jint(o, "sub", 0);
         m->tri     = (uint8_t)jint(o, "t", 0);
         m->obsDays = (uint16_t)jint(o, "o", 0);
+        m->pc      = (uint8_t)jint(o, "pc", 0);
         const cJSON *ca = cJSON_GetObjectItem(o, "c");
         if (ca) {
             for (int c = 0; c < PS_CH; c++) {
@@ -554,6 +575,7 @@ static void save_file(void)
         if (d->subVA > 0) cJSON_AddNumberToObject(o, "sub", d->subVA);
         if (d->tri) cJSON_AddNumberToObject(o, "t", 1);
         cJSON_AddNumberToObject(o, "o", d->obsMin);
+        if (d->pc) cJSON_AddNumberToObject(o, "pc", d->pc);
         cJSON *ca = cJSON_AddArrayToObject(o, "c");
         for (int c = 0; c < PS_CH; c++) {
             cJSON *v = cJSON_CreateArray();
@@ -576,6 +598,7 @@ static void save_file(void)
         if (m->subVA > 0) cJSON_AddNumberToObject(o, "sub", m->subVA);
         if (m->tri) cJSON_AddNumberToObject(o, "t", 1);
         cJSON_AddNumberToObject(o, "o", m->obsDays);
+        if (m->pc) cJSON_AddNumberToObject(o, "pc", m->pc);
         cJSON *ca = cJSON_AddArrayToObject(o, "c");
         for (int c = 0; c < PS_CH; c++) {
             cJSON *v = cJSON_CreateArray();
@@ -929,7 +952,8 @@ static const char *rate_label(int events, int observed)
 
 static int32_t chan_field(const chan_day_t *c, int f) { return f == 0 ? c->instVA : (f == 1 ? c->va1m : c->va10m); }
 
-static void worst_json(cJSON *parent, int c)
+/** mark : jours sans marqueur de calcul signales ("legacy", historique triphase). */
+static void worst_json(cJSON *parent, int c, bool mark = false)
 {
     static const char *const K[3] = { "instVA", "va1m", "va10m" };
     for (int f = 0; f < 3; f++) {
@@ -942,6 +966,7 @@ static void worst_json(cJSON *parent, int c)
         if (best >= 0) {
             cJSON_AddNumberToObject(o, "va", chan_field(&s_days[best].ch[c], f));
             cJSON_AddStringToObject(o, "date", s_days[best].date);
+            if (mark && s_days[best].pc < PS_PHASE_CALC) cJSON_AddBoolToObject(o, "legacy", true);
         } else {
             cJSON_AddNullToObject(o, "va");
             cJSON_AddNullToObject(o, "date");
@@ -951,7 +976,9 @@ static void worst_json(cJSON *parent, int c)
 
 char *power_stats_summary_json(void)
 {
-    bool tri = is_tri(linky_mode(zlinky()));
+    int mode = linky_mode(zlinky());
+    bool tri = is_tri(mode);
+    bool hist_tri = tri && !is_standard(mode);      // marqueur de calcul par phase utile
     cJSON *root = cJSON_CreateObject();
     if (!s_days) return json_out(root);
     lock();
@@ -968,13 +995,14 @@ char *power_stats_summary_json(void)
         for (int p = 1; p <= 3; p++) {
             cJSON *x = cJSON_CreateObject();
             cJSON_AddNumberToObject(x, "phase", p);
-            worst_json(x, p);
+            worst_json(x, p, hist_tri);
             cJSON_AddItemToArray(ph, x);
         }
     }
 
     // Frequence par tranche ; triphase : un jour compte des qu'UNE phase atteint la tranche
     cJSON_AddStringToObject(root, "frequencyBasis", tri ? "phases" : "total");
+    if (hist_tri) cJSON_AddNumberToObject(root, "phaseCalc", PS_PHASE_CALC);
     cJSON *freq = cJSON_AddObjectToObject(root, "frequency");
     for (int k = 0; k < PS_BANDS; k++) {
         int d7 = 0, d30 = 0, d90 = 0, obs = 0;
@@ -1012,6 +1040,7 @@ char *power_stats_summary_json(void)
         if (m->subVA > 0) cJSON_AddNumberToObject(o, "subscribedVA", m->subVA);
         chan_month_json(o, &m->ch[0]);
         if (m->tri) {
+            if (hist_tri && m->pc < PS_PHASE_CALC) cJSON_AddBoolToObject(o, "phasesLegacy", true);
             cJSON *ph = cJSON_AddArrayToObject(o, "phases");
             for (int p = 1; p <= 3; p++) {
                 cJSON *x = cJSON_CreateObject();

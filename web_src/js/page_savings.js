@@ -127,6 +127,9 @@
     } else if (m.unit !== 'EUR') {
       body += '<div class="small text-muted mt-2">Saisis tes prix dans <a href="#configEnergy">Config Énergie</a> pour voir les montants en euros.</div>';
     }
+    if (m.subscriptionMissing) {
+      body += '<div class="small text-warning-emphasis mt-2">L\'abonnement n\'est pas saisi dans <a href="#configEnergy">Config Énergie</a> : les coûts sont sous-estimés.</div>';
+    }
     if (m.daily && m.daily.length) body += canvas('sv-month');
     return card('Mois en cours', body);
   }

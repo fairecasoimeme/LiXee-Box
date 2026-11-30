@@ -584,6 +584,9 @@ static void subscription_json(cJSON *root)
     };
     int kva = (int)lround(sub / 1000.0);
     bool tight = often(rate90, false) || often(rate100, true);
+    // Souvent : 90 % ou 100 % atteints chaque jour ou chaque semaine. Sinon
+    // (100 % quelques jours par mois) : le maximum a seulement ete atteint parfois.
+    bool tight_often = often(rate90, false) || often(rate100, false);
     bool rarely_high = !often(rate80, true);
     // Triphase : la phase la plus chargee coupe a un tiers de l'abonnement
     int sizing = (tri && phase_peak > 0) ? phase_peak * 3 : peak;
@@ -602,11 +605,51 @@ static void subscription_json(cJSON *root)
     else cJSON_AddNullToObject(o, "peakVA");
     cJSON_AddNumberToObject(o, "days", observed);
     cJSON_AddBoolToObject(o, "tight", tight);
+    cJSON_AddBoolToObject(o, "tightOften", tight_often);
     if (suggested) cJSON_AddNumberToObject(o, "suggestedKva", suggested);
     else cJSON_AddNullToObject(o, "suggestedKva");
     if (tri && phase_peak > 0) {
         cJSON_AddNumberToObject(o, "phasePeakVA", phase_peak);
         cJSON_AddNumberToObject(o, "phaseLimitVA", lround(sub / 3.0));
+        // Pic de chaque phase (moyenne 1 min) et sa date : jour des 90 derniers
+        // jours, sinon mois connu ("2026-01"), comme /api/power/summary
+        cJSON *pa = cJSON_AddArrayToObject(o, "phases");
+        for (int ph = 1; ph <= 3; ph++) {
+            int best = -1;
+            bool legacy = false;            // pic de l'ancien calcul par phase (historique triphase)
+            char at[12] = "";
+            cJSON_ArrayForEach(p, cJSON_GetObjectItem(worst, "phases")) {
+                if (jint(cJSON_GetObjectItem(p, "phase")) != ph) continue;
+                const cJSON *v = cJSON_GetObjectItem(p, "va1m");
+                const cJSON *d = cJSON_GetObjectItem(v, "date");
+                int pv = jint(v);
+                if (pv > best) {
+                    best = pv;
+                    legacy = cJSON_IsTrue(cJSON_GetObjectItem(v, "legacy"));
+                    strlcpy(at, cJSON_IsString(d) ? d->valuestring : "", sizeof(at));
+                }
+            }
+            cJSON_ArrayForEach(m, months) {
+                const cJSON *mk = cJSON_GetObjectItem(m, "month");
+                cJSON_ArrayForEach(p, cJSON_GetObjectItem(m, "phases")) {
+                    if (jint(cJSON_GetObjectItem(p, "phase")) != ph) continue;
+                    int pv = jint(cJSON_GetObjectItem(p, "va1m"));
+                    if (pv > best) {
+                        best = pv;
+                        legacy = cJSON_IsTrue(cJSON_GetObjectItem(m, "phasesLegacy"));
+                        strlcpy(at, cJSON_IsString(mk) ? mk->valuestring : "", sizeof(at));
+                    }
+                }
+            }
+            if (best <= 0) continue;
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddNumberToObject(e, "phase", ph);
+            cJSON_AddNumberToObject(e, "va", best);
+            if (at[0]) cJSON_AddStringToObject(e, "at", at);
+            else cJSON_AddNullToObject(e, "at");
+            if (legacy) cJSON_AddBoolToObject(e, "legacy", true);
+            cJSON_AddItemToArray(pa, e);
+        }
     }
     if (days30_80 >= 0) cJSON_AddNumberToObject(o, "days30Over80", days30_80);
     // Graphe : plus fort appel (moyenne 1 min) de chaque mois connu, et la
@@ -634,8 +677,10 @@ static void subscription_json(cJSON *root)
     char text[220];
     if (observed < SUB_MIN_DAYS)
         snprintf(text, sizeof(text), "Encore %d jours de mesures avant de juger l'abonnement.", SUB_MIN_DAYS - observed);
-    else if (tight)
+    else if (tight && tight_often)
         snprintf(text, sizeof(text), "Ton abonnement de %d kVA est juste : la consommation frôle souvent le maximum. Étale les gros appareils pour éviter les coupures.", kva);
+    else if (tight)
+        snprintf(text, sizeof(text), "Ton abonnement de %d kVA est juste : la consommation a parfois atteint le maximum. Étale les gros appareils pour éviter les coupures.", kva);
     else if (suggested)
         snprintf(text, sizeof(text), "Ton plus fort appel est de %.1f kVA : un abonnement de %d kVA suffirait au lieu de %d kVA, et coûterait moins cher.",
                  sizing / 1000.0, suggested, kva);
@@ -679,6 +724,13 @@ static void month_json(cJSON *root)
     cJSON_AddNumberToObject(o, "projected", round2(projected));
     cJSON_AddStringToObject(o, "unit", euros ? "EUR" : "kWh");
     cJSON_AddNumberToObject(o, "days", len);
+    // Prix du kWh saisis sans abonnement (0 par defaut) : couts sous-estimes
+    {
+        char b[24];
+        strlcpy(b, cfg_get_general()->tarif_abo, sizeof(b));
+        for (char *c = b; *c; c++) if (*c == ',') *c = '.';
+        cJSON_AddBoolToObject(o, "subscriptionMissing", euros && atof(b) <= 0);
+    }
     double budget = budget_eur();
     if (budget > 0 && euros) {
         cJSON_AddNumberToObject(o, "budget", budget);
@@ -1113,10 +1165,14 @@ char *energy_advice_weather_json(void)
     energy_live_t L;
     memset(&L, 0, sizeof(L));
     es_tariff_t tr;
-    if (energy_service_get_live(&L) && es_tariff_now(&tr)) {
+    bool live = energy_service_get_live(&L);
+    if (live && es_tariff_now(&tr)) {
         weather(&tr, &L, root);
         if (L.valid && tr.price > 0) cJSON_AddNumberToObject(root, "costPerHour", round2(L.total_va / 1000.0 * tr.price));
     }
+    // Risque de coupure : calcul leger (moyenne de la minute deja tenue),
+    // meme format que la reponse complete ; la box en reste la seule source
+    if (live) cut_risk(&L, root);
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;

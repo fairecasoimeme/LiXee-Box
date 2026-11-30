@@ -3109,11 +3109,16 @@
                 '<div class="mb-3"><label class="form-label">Surface habitable (en m&sup2;)</label><input class="form-control" id="cfg-shon" type="text"></div>' +
                 '<h5>Tarifs <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#tarifLinky">+/-</button></h5>' +
                 '<div class="collapse" id="tarifLinky">' +
-                  '<div class="mb-3"><label>Tarif abonnement (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAbo" type="text"></div>' +
+                  '<div class="alert alert-light border small py-2">Saisis les prix <b>TTC</b> de ta facture (ou de la grille de ton fournisseur) : la box n\'ajoute pas de TVA. ' +
+                    'Avec des prix TTC, laisse l\'accise et la CTA &agrave; 0 : elles sont d&eacute;j&agrave; comprises, l\'accise dans le prix du kWh, la CTA dans l\'abonnement. ' +
+                    'Elles ne servent qu\'avec des prix hors taxes.</div>' +
+                  '<div class="mb-3"><label>Tarif abonnement (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAbo" type="text">' +
+                    '<div class="form-text">Prix TTC de l\'abonnement, CTA comprise.</div>' +
+                    '<div class="form-text text-warning-emphasis" id="cfg-aboMissing" style="display:none">L\'abonnement n\'est pas saisi : les co&ucirc;ts sont sous-estim&eacute;s.</div></div>' +
                   '<div class="mb-3"><label>Accise sur l\'Electricit&eacute; (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifCSPE" type="text">' +
-                    '<div class="form-text">Ancienne CSPE : taxe par kWh consomm&eacute;, ligne &laquo; Accise sur l\'&eacute;lectricit&eacute; &raquo; du d&eacute;tail des taxes de la facture.</div></div>' +
+                    '<div class="form-text">Ancienne CSPE, ligne &laquo; Accise sur l\'&eacute;lectricit&eacute; &raquo; de la facture. Seulement avec des prix hors taxes : avec des prix TTC, laisse 0 (d&eacute;j&agrave; dans le prix du kWh).</div></div>' +
                   '<div class="mb-3"><label>CTA (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifCTA" type="text">' +
-                    '<div class="form-text">Contribution Tarifaire d\'Acheminement : montant fixe, ligne &laquo; CTA &raquo; de la facture, &agrave; c&ocirc;t&eacute; de l\'abonnement. Ramener au mois si la facture couvre plusieurs mois.</div></div>' +
+                    '<div class="form-text">Contribution Tarifaire d\'Acheminement, ligne &laquo; CTA &raquo; de la facture, ramen&eacute;e au mois. Seulement avec un abonnement hors taxes : avec un abonnement TTC, laisse 0 (d&eacute;j&agrave; dedans).</div></div>' +
                   '<div class="mb-3"><label>Tarif BASE/HC/EJPHN/BBRHCJB/EASF01 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx2" type="text"></div>' +
                   '<div class="mb-3"><label>Tarif HP/EJPHPM/BBRHPJB/EASF02 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx3" type="text"></div>' +
                   '<div class="mb-3"><label>Tarif BBRHCJW/EASF03 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx4" type="text"></div>' +
@@ -3272,6 +3277,13 @@
     var TARIF_KEYS = ['tarifAbo','tarifCSPE','tarifCTA','tarifIdx2','tarifIdx3','tarifIdx4',
                       'tarifIdx5','tarifIdx6','tarifIdx7','tarifIdx8','tarifIdx9','tarifIdx10'];
     function dec(sel) { return String($(sel).val() || '').trim().replace(',', '.'); }
+    // Prix du kWh saisis sans abonnement : couts sous-estimes (meme regle que
+    // month.subscriptionMissing de /api/energy/advice)
+    function aboMissing() {
+      var kwh = TARIF_KEYS.some(function(k) { return /^tarifIdx/.test(k) && parseFloat(dec('#cfg-' + k)) > 0; });
+      $('#cfg-aboMissing').toggle(kwh && !(parseFloat(dec('#cfg-tarifAbo')) > 0));
+    }
+    $(document).off('input.abomiss').on('input.abomiss', '#tarifLinky input', aboMissing);
 
     // Appareils Zigbee ET emetteurs LoRa (ZLinky LoRa), comme la LiXee-Box qui
     // liste tous ses appareils ; une radio absente ne bloque pas l'autre
@@ -3336,6 +3348,7 @@
         $('#cfg-zlinky').val(cfg.ZLinky || '');
         $('#cfg-shon').val(cfg.shon || '');
         TARIF_KEYS.forEach(function(k) { $('#cfg-' + k).val(cfg[k] || ''); });
+        aboMissing();
         $('#cfg-production').val(cfg.Production || '');
         $('#cfg-tarifProd').val(cfg.tarifIdxProd || '');
         $('#cfg-tarifAboProd').val(cfg.tarifAboProd || '');
