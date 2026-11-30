@@ -261,6 +261,46 @@
     document.getElementById('page-content').innerHTML = html;
   }
 
+  // Icone devant le titre de chaque page : celle de son entree de menu (meme
+  // dessin), ou de la page parente pour une sous-page sans entree. Posee des
+  // que le titre (premier h2..h4) apparait, y compris apres un chargement ;
+  // un titre qui a deja son icone (routeur solaire) est laisse tel quel.
+  var ICON_PARENT = {
+    energyHistory: 'energy', wifi: 'network',
+    device: 'devices', configDevice: 'devices',
+    configZigbee: 'zigbee', configDevices: 'zigbee', assistDevice: 'zigbee', zigbeeOta: 'zigbee',
+    ipAdd: 'ipDevices', ipEdit: 'ipDevices', ipConfig: 'ipDevices', ipModel: 'ipDevices',
+    configLoraSettings: 'configLora', loraOta: 'configLora', assistLora: 'configLora',
+    addRule: 'configRules', editRule: 'configRules', editThermostat: 'configThermostats',
+    files: 'tools', logs: 'tools', ota: 'update', backup: 'update'
+  };
+  function pageTitleIcon() {
+    var root = document.getElementById('page-content');
+    var h = root && root.querySelector('h2, h3, h4');
+    if (!h || h.querySelector('svg')) return;
+    var prev = h.previousElementSibling;
+    if (prev && prev.querySelector('svg')) return;
+    var route = (location.hash || '').slice(1).split('?')[0] || 'energy';
+    // Tableau de bord des appareils : icone du menu Mesures (maison)
+    if (route === 'dashboard') route = '';
+    route = ICON_PARENT[route] || route;
+    // Entrees du menu seulement : le logo (horloge) pointe aussi vers #energy
+    var src = route ? document.querySelector('.navbar .dropdown-item[href="#' + route + '"] svg, .navbar .nav-link[href="#' + route + '"] svg')
+                    : document.querySelector('#navbarDropdownMesures svg');
+    if (!src) return;
+    var ic = src.cloneNode(true);
+    ic.removeAttribute('class');
+    ic.setAttribute('aria-hidden', 'true');
+    ic.setAttribute('width', '1em');
+    ic.setAttribute('height', '1em');
+    ic.style.cssText = 'width:1em;height:1em;vertical-align:-0.125em;margin-right:0.4em;flex:none;';
+    h.insertBefore(ic, h.firstChild);
+  }
+  $(function() {
+    var pc = document.getElementById('page-content');
+    if (pc && window.MutationObserver) new MutationObserver(pageTitleIcon).observe(pc, { childList: true, subtree: true });
+  });
+
   // Page affichee pour une fonction absente de ce firmware.
   function pageUnavailable() {
     setContent(
