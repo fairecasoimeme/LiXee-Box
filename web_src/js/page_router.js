@@ -48,6 +48,7 @@
     return {
       enabled: d.enabled, margin: d.margin, onDelay: d.onDelay, offDelay: d.offDelay,
       manualPause: d.manualPause, dayEnd: d.dayEnd,
+      charger: { ieee: (d.charger && d.charger.ieee) || '', enabled: !!(d.charger && d.charger.enabled) },
       loads: (d.loads || []).map(function(l) {
         return { ieee: l.ieee, name: l.name, power: l.power, minOn: l.minOn, minOff: l.minOff,
                  from: l.from, to: l.to, goal: l.goal, hc: l.hc };
@@ -234,8 +235,65 @@
     $('#rt-dirty').toggle(v);
   }
 
+  // --------------------------------------------------------------------------
+  // Borne de recharge (go-e) : surplus regle par la borne
+  // --------------------------------------------------------------------------
+
+  var CAR = { 1: 'Non branché', 2: 'En charge', 3: 'Branché, en attente', 4: 'Charge terminée', 5: 'Erreur' };
+
+  function tile(label, id) {
+    return '<div class="col-6 col-md"><div class="p-2 px-3 rounded bg-body-tertiary h-100"><div class="small text-muted">' + label +
+      '</div><div class="fw-semibold" id="' + id + '">–</div></div></div>';
+  }
+
+  function renderCharger() {
+    var chs = (data && data.chargers) || [];
+    var c = cfg.charger || { ieee: '', enabled: false };
+    if (!chs.length && !c.ieee) { $('#rt-charger').html(''); return; }
+    var opts = (c.ieee ? '' : opt('', 'Choisir une borne', true)) + chs.map(function(x) {
+      return opt(x.ieee, x.name + ' (go-e, IP)', x.ieee === c.ieee);
+    }).join('');
+    if (c.ieee && !chs.some(function(x) { return x.ieee === c.ieee; })) opts = opt(c.ieee, c.ieee + ' (absente)', true) + opts;
+    $('#rt-charger').html(
+      '<div class="card mb-3"><div class="card-body">' +
+        '<div class="d-flex flex-wrap align-items-center gap-2 mb-1"><h6 class="mb-0">Borne de recharge</h6>' +
+          '<span id="rt-chg-state" class="badge bg-light text-muted border">…</span>' +
+          '<div class="form-check form-switch ms-auto m-0"><input class="form-check-input" type="checkbox" role="switch" id="rt-chg-on"' +
+            (c.enabled ? ' checked' : '') + '><label class="form-check-label small" for="rt-chg-on">Charger sur le surplus</label></div></div>' +
+        '<div class="small text-muted mb-2">La borne règle elle-même son courant d\'après la puissance réseau que la box lui envoie toutes les 5 s. ' +
+          'Elle passe avant les charges marche / arrêt.</div>' +
+        '<div class="row g-2 align-items-end">' +
+          '<div class="col-12 col-md-4"><label class="form-label small text-muted mb-1" for="rt-chg-sel">Borne</label>' +
+            '<select class="form-select form-select-sm" id="rt-chg-sel">' + opts + '</select></div>' +
+          tile('Véhicule', 'rt-chg-car') + tile('Puissance', 'rt-chg-pw') + tile('Dernier envoi', 'rt-chg-push') +
+        '</div>' +
+        '<div class="small text-muted mt-2">Bornes possibles : go-e (Gemini, HOME, Pro) ajoutées dans <a href="#ipDevices">Appareils IP</a>. ' +
+          'Les autres bornes passeront par la passerelle OCPP.</div>' +
+      '</div></div>');
+    renderChargerLive();
+  }
+
+  /** Mesures de la borne seules (rafraichies toutes les 5 s sans toucher au choix en cours). */
+  function renderChargerLive() {
+    if (!$('#rt-chg-state').length || !cfg) return;
+    var c = (data && data.charger) || {}, k = cfg.charger || {};
+    var same = k.ieee && c.ieee === k.ieee;
+    var st = !k.enabled || !k.ieee ? ['bg-light text-muted border', 'Arrêté'] :
+             !data.enabled ? ['bg-light text-muted border', 'Routeur arrêté'] :
+             !same ? ['bg-light text-muted border', 'À enregistrer'] :
+             !c.present ? ['bg-danger', 'Borne absente'] :
+             !c.online ? ['bg-warning text-dark', 'Hors ligne'] :
+             !c.pushOk ? ['bg-warning text-dark', 'Sans mesure'] : ['bg-success', 'Surplus actif'];
+    $('#rt-chg-state').attr('class', 'badge ' + st[0]).text(st[1]);
+    $('#rt-chg-car').text(same && c.car != null ? (CAR[c.car] || '–') : '–');
+    $('#rt-chg-pw').text(same && c.power != null ? w(c.power) + (c.amp != null ? ' · ' + c.amp + ' A' : '') : '–');
+    $('#rt-chg-push').text(same && c.pgrid != null && c.pushAgo >= 0 ?
+      (c.pgrid < 0 ? '−' : '') + w(Math.abs(c.pgrid)) + ' · ' + c.pushAgo + ' s' : '–');
+  }
+
   function renderAll() {
     renderLive();
+    renderCharger();
     renderLoads();
     renderSettings();
   }
@@ -247,7 +305,7 @@
       var editing = dirty || Object.keys(open).some(function(k) { return open[k]; });
       if (!cfg) cfg = cfgOf(d);
       if (!editing) { cfg = cfgOf(d); renderAll(); }
-      else renderLive();                           // saisie en cours : mesures seulement (pas de perte de focus)
+      else { renderLive(); renderChargerLive(); }  // saisie en cours : mesures seulement (pas de perte de focus)
     }).fail(function(x) {
       $('#rt-reason').html('<span class="text-danger">' + A.apiErrorMsg(x, 'Lecture impossible') + '</span>');
     });
@@ -256,6 +314,7 @@
   function save() {
     var bad = cfg.loads.filter(function(c) { return !c.ieee; });
     if (bad.length) { A.showAlert('Choisissez un appareil pour chaque charge', 'danger'); return; }
+    if (cfg.charger && cfg.charger.enabled && !cfg.charger.ieee) { A.showAlert('Choisissez la borne de recharge', 'danger'); return; }
     $('#rt-save').prop('disabled', true);
     A.postJSON('/api/router', cfg).done(function(d) {
       data = d;
@@ -309,6 +368,13 @@
       cfg.enabled = this.checked;
       setDirty(true);
     });
+    $c.on('change', '#rt-chg-on, #rt-chg-sel', function() {
+      cfg.charger = cfg.charger || { ieee: '', enabled: false };
+      if (this.id === 'rt-chg-on') cfg.charger.enabled = this.checked;
+      else cfg.charger.ieee = $(this).val();
+      setDirty(true);
+      renderChargerLive();
+    });
     $c.on('click', '#rt-add', function() {
       if (cfg.loads.length >= 8) { A.showAlert('8 charges au plus', 'warning'); return; }
       var free = (data.candidates || []).filter(function(x) {
@@ -339,6 +405,7 @@
         '<div class="small text-muted mb-2">Fonction en test : surveillez ses premières journées et signalez-nous tout comportement inattendu.</div>' +
         '<div class="row g-3 mb-2" id="rt-live"></div>' +
         '<div class="small text-muted mb-3" id="rt-reason">Chargement…</div>' +
+        '<div id="rt-charger"></div>' +
         '<div class="card mb-3"><div class="card-body">' +
           '<div class="d-flex align-items-center gap-2 mb-1"><h6 class="mb-0">Charges, par priorité</h6>' +
             '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="rt-add">Ajouter une charge</button></div>' +

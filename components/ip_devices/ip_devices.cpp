@@ -131,6 +131,7 @@ typedef struct {
     int      command;
     int32_t  value;
     uint8_t  endpoint;
+    bool     no_poll;           // "poll": false : pas de releve apres (envoi periodique, go-e ids)
     char     url[URL_LEN];
 } maction_t;
 
@@ -343,6 +344,7 @@ static void add_models(const char *path, const char *pkg)
             ac->command = (int)jnum(p, "command", 0);
             ac->value = (int32_t)jnum(p, "value", 0);
             ac->endpoint = (uint8_t)jnum(p, "endpoint", 0);
+            ac->no_poll = cJSON_IsFalse(cJSON_GetObjectItem(p, "poll"));
             strlcpy(ac->url, u->valuestring, sizeof(ac->url));
         }
     }
@@ -1074,6 +1076,11 @@ static void run_action(const job_t *j)
         status = e == ESP_OK ? 200 : 400;
     } else {
         e = dev_get(m, &r, url, NULL, 0, &status);
+    }
+    if (a->no_poll) {
+        // Envoi periodique (puissance reseau vers la go-e toutes les 5 s) : journal discret, pas de releve
+        ESP_LOGD(TAG, "%016llX : %s -> %s", (unsigned long long)j->ieee, url, e == ESP_OK ? "ok" : "echec");
+        return;
     }
     ESP_LOGI(TAG, "%016llX : %s -> %s", (unsigned long long)j->ieee, url,
              e == ESP_OK ? "ok" : (status ? "refus" : "injoignable"));

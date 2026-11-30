@@ -52,6 +52,9 @@ static const char *TAG = "ROUTER";
 #define BLOCK_US      (600LL * 1000000)     // charge qui n'obeit pas : laissee 10 min
 #define REFUSED_US    (60LL * 1000000)      // commande refusee (appareil, module IP) : nouvel essai
 #define ESTIMATED_ON_S 60                   // injection estimee : courant remonte une fois par minute
+// Borne go-e en surplus (modele go-e-Charger, data/tp/ip.json) : actions du template
+#define CMD_GOE_SURPLUS 503                 // 1 : mode eco + surplus PV (lmo=4, fup), 0 : normal
+#define CMD_GOE_GRID    504                 // puissance reseau signee, a envoyer toutes les 5 s (ids)
 
 typedef struct {
     char ieee[20];
@@ -72,6 +75,8 @@ typedef struct {
     int        day_end;     // minutes du jour : fin de la journee de comptage
     int        n;
     load_cfg_t load[ROUTER_MAX_LOADS];
+    char       charger[20];         // borne go-e en surplus (IEEE), "" : aucune
+    bool       charger_on;
 } rcfg_t;
 
 typedef enum {
@@ -121,7 +126,9 @@ static char          s_day[12];          // jour de comptage (AAAA-MM-JJ)
 static double        s_wh, s_eur;        // routes aujourd'hui
 static int64_t       s_last_data_us, s_settle_until, s_cand_since, s_cut_since, s_last_save;
 static int           s_cand = -1;
-static cJSON        *s_day_pending;      // compteurs du fichier, repris quand l'heure est valide
+static cJSON        *s_day_pending;
+static int64_t       s_chg_push_us;      // dernier envoi de la puissance reseau a la borne
+static bool          s_chg_push_ok;      // compteurs du fichier, repris quand l'heure est valide
 // Puissance d'une charge sans mesure, apprise du Linky : variation du reseau
 // entre avant la commande et la fin de l'attente qui la suit (commande seule)
 static int           s_cmds_tick, s_cmd_i = -1;
@@ -205,6 +212,13 @@ static bool parse_cfg(const cJSON *j, rcfg_t *c, char *msg, size_t len)
     c->on_delay = jint(j, "onDelay", 60, 10, 1800);
     c->off_delay = jint(j, "offDelay", 20, 5, 600);
     c->manual_pause = jint(j, "manualPause", 30, 0, 1440);
+    const cJSON *ch = cJSON_GetObjectItem(j, "charger");
+    const cJSON *ci = cJSON_GetObjectItem(ch, "ieee");
+    if (cJSON_IsString(ci) && strlen(ci->valuestring) < sizeof(c->charger)) {
+        strlcpy(c->charger, ci->valuestring, sizeof(c->charger));
+        for (char *p = c->charger; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 32;
+    }
+    c->charger_on = c->charger[0] && cJSON_IsTrue(cJSON_GetObjectItem(ch, "enabled"));
     const cJSON *de = cJSON_GetObjectItem(j, "dayEnd");
     c->day_end = cJSON_IsString(de) ? hhmm(de->valuestring) : -1;
     if (c->day_end < 0 || c->day_end >= 1440) c->day_end = 7 * 60;
@@ -245,6 +259,9 @@ static cJSON *cfg_to_json(const rcfg_t *c)
     cJSON_AddNumberToObject(j, "manualPause", c->manual_pause);
     fmt_hhmm(c->day_end, t, sizeof(t));
     cJSON_AddStringToObject(j, "dayEnd", t);
+    cJSON *chg = cJSON_AddObjectToObject(j, "charger");
+    cJSON_AddStringToObject(chg, "ieee", c->charger);
+    cJSON_AddBoolToObject(chg, "enabled", c->charger_on);
     cJSON *arr = cJSON_AddArrayToObject(j, "loads");
     for (int i = 0; i < c->n; i++) {
         const load_cfg_t *L = &c->load[i];
@@ -434,6 +451,36 @@ static bool send_onoff(uint64_t ieee, bool on)
     return e == ESP_OK;
 }
 
+/** Borne go-e pilotable en surplus : appareil IP dont le template a l'envoi de la puissance reseau. */
+static bool goe_capable(uint64_t ieee)
+{
+    if (!ip_devices_is_ip(ieee)) return false;
+    const devdata_template_t *t = device_data_get_template(ieee);
+    for (int i = 0; t && t->loaded && i < t->action_count; i++) {
+        if (t->actions[i].command == CMD_GOE_GRID) return true;
+    }
+    return false;
+}
+
+/** Mode de la borne : surplus PV gere par elle (eco + fup) ou normal. */
+static void charger_mode(const char *ieee_s, bool surplus)
+{
+    uint64_t ieee = ieee_of(ieee_s);
+    if (!ieee || !goe_capable(ieee)) return;
+    esp_err_t e = ip_devices_send_action(ieee, CMD_GOE_SURPLUS, 0, surplus ? 1 : 0);
+    ESP_LOGI(TAG, "Borne %s : surplus solaire %s%s", ieee_s, surplus ? "active" : "arrete", e == ESP_OK ? "" : " (refuse)");
+}
+
+/** Valeur numerique d'un attribut (coefficient du template applique), false si inconnue. */
+static bool attr_num(uint64_t ieee, uint16_t cl, uint16_t at, double *out)
+{
+    const devdata_attr_t *a = device_data_get_attr(ieee, cl, at);
+    int64_t v;
+    if (!a || !a->value[0] || !device_data_hex_to_int64(a->value, a->type, cl, at, &v)) return false;
+    *out = (double)v * device_data_get_coefficient(ieee, cl, at);
+    return true;
+}
+
 /** Demande l'etat a l'appareil (lecture Zigbee 0006/0000, releve IP). */
 static void request_state(uint64_t ieee)
 {
@@ -551,6 +598,20 @@ static void tick_locked(int64_t now, double dt)
         s_hc = s_sim_hc;
     }
     if (has_grid) s_last_data_us = now;
+
+    // Borne go-e en surplus : puissance reseau signee envoyee a chaque pas
+    // (5 s, comme la borne le demande), elle regle elle-meme son courant. Sans
+    // mesure, plus d'envoi : la borne arrete d'elle-meme la charge sur surplus.
+    if (s_cfg.charger_on && has_grid) {
+        uint64_t ce = ieee_of(s_cfg.charger);
+        ipdev_info_t ci;
+        if (ip_devices_find(ce, &ci) && ci.online && goe_capable(ce)) {
+            s_chg_push_ok = ip_devices_send_action(ce, CMD_GOE_GRID, 0, s_grid.net_va) == ESP_OK;
+            if (s_chg_push_ok) s_chg_push_us = now;
+        } else {
+            s_chg_push_ok = false;
+        }
+    }
     s_night = mins >= 18 * 60 || mins < s_cfg.day_end;
     s_deles = delestage_is_active();
 
@@ -873,6 +934,7 @@ esp_err_t solar_router_set_enabled(bool on)
     if (!s_mx) return ESP_ERR_INVALID_STATE;
     lock();
     if (s_cfg.enabled && !on) all_off_locked("routeur arrete");
+    if (s_cfg.charger_on && s_cfg.enabled != on) charger_mode(s_cfg.charger, on);
     s_cfg.enabled = on;
     cJSON *j = cfg_to_json(&s_cfg);
     bool ok = write_json(CFG_PATH, j);
@@ -888,8 +950,20 @@ esp_err_t solar_router_save(const cJSON *in, char *msg, size_t len)
     load_rt_t *rt = (load_rt_t *)calloc(ROUTER_MAX_LOADS, sizeof(load_rt_t));
     if (!c || !rt) { free(c); free(rt); strlcpy(msg, "Mémoire insuffisante", len); return ESP_ERR_NO_MEM; }
     if (!parse_cfg(in, c, msg, len)) { free(c); free(rt); return ESP_ERR_INVALID_ARG; }
+    if (c->charger[0] && !goe_capable(ieee_of(c->charger))) {
+        snprintf(msg, len, "%s : borne go-e introuvable (module Appareils IP, modèle go-e)", c->charger);
+        free(c);
+        free(rt);
+        return ESP_ERR_INVALID_ARG;
+    }
     for (int i = 0; i < c->n; i++) {
         bool ip;
+        if (c->charger[0] && !strcmp(c->charger, c->load[i].ieee)) {
+            strlcpy(msg, "La borne en surplus ne peut pas être aussi une charge marche / arrêt", len);
+            free(c);
+            free(rt);
+            return ESP_ERR_INVALID_ARG;
+        }
         if (!switchable(ieee_of(c->load[i].ieee), &ip)) {
             snprintf(msg, len, "%s : appareil inconnu ou sans marche / arrêt", c->load[i].ieee);
             free(c);
@@ -907,6 +981,11 @@ esp_err_t solar_router_save(const cJSON *in, char *msg, size_t len)
         else if (s_rt[k].on && s_rt[k].manual_until <= now) command_locked(k, false, false, "retiree du routeur");
     }
     if (s_cfg.enabled && !c->enabled) all_off_locked("routeur arrete");
+    // Borne : mode surplus quitte ou pris (changement de borne, d'option ou de marche du routeur)
+    bool was = s_cfg.enabled && s_cfg.charger_on, will = c->enabled && c->charger_on;
+    bool same_chg = !strcmp(s_cfg.charger, c->charger);
+    if (was && (!will || !same_chg)) charger_mode(s_cfg.charger, false);
+    if (will && (!was || !same_chg)) charger_mode(c->charger, true);
     bool day_end_changed = c->day_end != s_cfg.day_end;
     s_cfg = *c;
     memcpy(s_rt, rt, sizeof(s_rt));
@@ -977,6 +1056,40 @@ char *solar_router_json(void)
     unlock();
 
     // Appareils marche / arret possibles (Zigbee et IP)
+    // Borne en surplus : etat lu sur ses mesures (modele go-e)
+    {
+        cJSON *chg = cJSON_GetObjectItem(root, "charger");
+        uint64_t ce = ieee_of(s_cfg.charger);
+        if (chg && ce) {
+            ipdev_info_t ci;
+            char label[48];
+            device_label(ce, label, sizeof(label));
+            cJSON_AddStringToObject(chg, "device", label);
+            bool found = ip_devices_find(ce, &ci);
+            cJSON_AddBoolToObject(chg, "present", found && goe_capable(ce));
+            cJSON_AddBoolToObject(chg, "online", found && ci.online);
+            cJSON_AddNumberToObject(chg, "pushAgo", s_chg_push_us ? (now_us() - s_chg_push_us) / 1000000 : -1);
+            cJSON_AddBoolToObject(chg, "pushOk", s_chg_push_ok);
+            double v;
+            if (attr_num(ce, 0xFF10, 0, &v)) cJSON_AddNumberToObject(chg, "car", v);        // 1 libre 2 charge 3 attente 4 fini
+            if (attr_num(ce, 0x0B04, 0x050B, &v)) cJSON_AddNumberToObject(chg, "power", lround(v));
+            if (attr_num(ce, 0xFF10, 2, &v)) cJSON_AddNumberToObject(chg, "amp", lround(v));
+            if (attr_num(ce, 0xFF10, 6, &v)) cJSON_AddBoolToObject(chg, "fup", v != 0);
+            if (attr_num(ce, 0xFF10, 8, &v)) cJSON_AddNumberToObject(chg, "pgrid", lround(v));
+        }
+    }
+    cJSON *chs = cJSON_AddArrayToObject(root, "chargers");
+    for (int i = 0; i < ip_devices_count(); i++) {
+        ipdev_info_t ipi;
+        if (!ip_devices_get(i, &ipi) || !goe_capable(ipi.ieee)) continue;
+        cJSON *o = cJSON_CreateObject();
+        char id[20], label[48];
+        snprintf(id, sizeof(id), "%016llX", (unsigned long long)ipi.ieee);
+        device_label(ipi.ieee, label, sizeof(label));
+        cJSON_AddStringToObject(o, "ieee", id);
+        cJSON_AddStringToObject(o, "name", label);
+        cJSON_AddItemToArray(chs, o);
+    }
     cJSON *cand = cJSON_AddArrayToObject(root, "candidates");
     for (int i = 0; i < zigate_devices_count(); i++) {
         const zigate_device_t *d = zigate_devices_get(i);
@@ -996,6 +1109,7 @@ char *solar_router_json(void)
         ipdev_info_t ipi;
         bool ip;
         if (!ip_devices_get(i, &ipi) || !switchable(ipi.ieee, &ip)) continue;
+        if (s_cfg.charger_on && ipi.ieee == ieee_of(s_cfg.charger)) continue;   // borne en surplus
         cJSON *o = cJSON_CreateObject();
         char id[20], label[48];
         snprintf(id, sizeof(id), "%016llX", (unsigned long long)ipi.ieee);
