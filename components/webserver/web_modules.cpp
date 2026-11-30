@@ -19,6 +19,7 @@
 #include "web_mcp.h"
 #include "ip_devices.h"
 #include "packages.h"
+#include "solar_router.h"
 #include "config_manager.h"
 #include "mqtt_manager.h"
 #include "zigate_driver.h"
@@ -84,6 +85,8 @@ static cJSON *modules_json(void)
     o = cJSON_AddObjectToObject(m, "push");
     cJSON_AddBoolToObject(o, "on", s->enable_webpush);
     cJSON_AddBoolToObject(o, "setup", g->serv_webpush[0] != '\0');
+    o = cJSON_AddObjectToObject(m, "router");
+    cJSON_AddBoolToObject(o, "on", solar_router_enabled());
     return r;
 }
 
@@ -175,6 +178,9 @@ static esp_err_t modules_post(httpd_req_t *req)
         s->enable_webpush = on;
         e = cfg_save_general();
         msg = on ? "Notifications push actives" : "Notifications push arrêtées";
+    } else if (!strcmp(mod, "router")) {
+        e = solar_router_set_enabled(on);
+        msg = on ? "Routeur solaire actif" : "Routeur solaire arrêté";
     } else {
         return error_reply(req, "404 Not Found", "Module inconnu");
     }

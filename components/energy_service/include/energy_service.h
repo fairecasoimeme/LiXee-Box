@@ -79,6 +79,27 @@ typedef struct {
 /** Dernieres valeurs du ZLinky configure. false si aucun ZLinky. */
 bool energy_service_get_live(energy_live_t *out);
 
+/**
+ * Puissance au point de livraison, signee (routeur solaire) : soutirage moins
+ * injection. Injection lue (SINSTI, standard producteur : exact) ou estimee
+ * quand la puissance soutiree d'une phase est a 0 avec un courant : U x I en
+ * standard, 200 V x I en historique. Estimee meme sans production declaree.
+ */
+typedef struct {
+    bool    valid;              // au moins une puissance connue
+    bool    connected;          // ZLinky entendu depuis moins de 10 min
+    bool    exact;              // injection lue (SINSTI), pas estimee
+    bool    tri;
+    int     mode;               // mode TIC (comme energy_live_t)
+    int32_t import_va;          // soutire (>= 0)
+    int32_t inject_va;          // injecte (>= 0)
+    int32_t net_va;             // import - injection (< 0 : surplus)
+    int32_t phase_net[3];       // par phase (estimation : phases a 0 seulement)
+} energy_grid_t;
+
+/** false si aucun ZLinky configure. */
+bool energy_service_get_grid(energy_grid_t *out);
+
 typedef enum {
     ENERGY_COST_TODAY = 0,
     ENERGY_COST_YESTERDAY,

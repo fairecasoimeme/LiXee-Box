@@ -25,6 +25,9 @@ extern "C" {
 /** Relit l'etat (delestage en cours au redemarrage) et demarre la tache. */
 esp_err_t delestage_init(void);
 
+/** Delestage en cours (prises coupees sur depassement). */
+bool delestage_is_active(void);
+
 /** Demande de rallumage manuel (route web), executee par la tache. false si aucun delestage. */
 bool delestage_request_restore(void);
 

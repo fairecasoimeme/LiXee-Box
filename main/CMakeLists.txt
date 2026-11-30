@@ -28,6 +28,7 @@ idf_component_register(
         energy_service
         thermostat
         delestage
+        solar_router
         zigate
         matter_bridge
         webserver

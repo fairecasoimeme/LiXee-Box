@@ -1,0 +1,18 @@
+idf_component_register(
+    SRCS
+        "solar_router.cpp"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        json
+    PRIV_REQUIRES
+        log
+        vfs
+        esp_timer
+        zigate
+        device_data
+        energy_service
+        delestage
+        ip_devices
+        config_manager
+)

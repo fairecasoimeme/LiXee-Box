@@ -357,7 +357,8 @@ typedef struct {
     int32_t goal_phase;
 } live_t;
 
-static void read_live(uint64_t zl, live_t *L)
+/** force_inj : injection estimee meme sans production declaree (routeur solaire). */
+static void read_live(uint64_t zl, live_t *L, bool force_inj = false)
 {
     memset(L, 0, sizeof(*L));
     L->mode = linky_mode(zl);
@@ -439,16 +440,26 @@ static void read_live(uint64_t zl, live_t *L)
 
     // Injection : SINSTI en standard producteur, sinon estimation quand la
     // puissance soutiree tombe a 0 (U x I, ou 200 V x I en historique), comme
-    // la LiXee-Box. Seulement si une production est attendue.
-    if (!L->producer) return;
+    // la LiXee-Box. Seulement si une production est attendue (ou demandee).
+    if (!L->producer && !force_inj) return;
     if ((L->mode == 5 || L->mode == 7) && dd_num(zl, 0xFF66, 519, &v)) {
         L->inj = (int32_t)v;
         L->inj_phase[0] = L->inj;
         L->has_inj = true;
         return;
     }
+    // Le courant (IINST / IRMS) ne remonte qu'une fois par minute, la puissance
+    // toutes les 1 a 20 s : juste apres le passage a 0, le courant affiche est
+    // encore celui du soutirage, et donnait une fausse injection pendant une
+    // minute. Il ne compte que s'il a ete remonte apres ce passage a 0.
+    static uint32_t s_zero_since[3];        // s depuis le demarrage, 0 : puissance non nulle
     for (int p = 0; p < nph; p++) {
-        if (!L->has_phase[p] || L->phase[p] != 0) continue;
+        if (!L->has_phase[p]) continue;
+        if (L->phase[p] != 0) { s_zero_since[p] = 0; continue; }
+        const devdata_attr_t *pw = device_data_get_attr(zl, 0x0B04, L->mode == 2 ? PAPP[0] : PAPP[p]);
+        if (!s_zero_since[p]) s_zero_since[p] = (pw && pw->last_update) ? pw->last_update : 1;
+        const devdata_attr_t *ia = device_data_get_attr(zl, 0x0B04, CURR[p]);
+        if (!ia || ia->last_update < s_zero_since[p]) continue;   // courant d'avant : du soutirage
         if (!dd_num(zl, 0x0B04, CURR[p], &i)) continue;
         int32_t est = mode_is_histo(L->mode) ? (int32_t)(200 * i)
                     : (dd_num(zl, 0x0B04, VOLT[p], &u) ? (int32_t)(u * i) : 0);
@@ -2836,6 +2847,25 @@ bool energy_service_get_live(energy_live_t *out)
     out->tariff_price = ti.known ? price_for_attr(ti.index) : 0;
     out->tempo_today = ti.today;
     out->tempo_tomorrow = ti.tomorrow;
+    return true;
+}
+
+bool energy_service_get_grid(energy_grid_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    roles_t r = get_roles();
+    if (!r.zl) return false;
+    live_t L;
+    read_live(r.zl, &L, true);              // injection estimee meme sans production declaree
+    out->valid = L.has_total || L.has_inj;
+    out->connected = zlinky_connected(r.zl);
+    out->mode = L.mode;
+    out->tri = L.tri;
+    out->exact = (L.mode == 5 || L.mode == 7) && L.has_inj;
+    out->import_va = L.has_total ? L.total : 0;
+    out->inject_va = L.inj;
+    out->net_va = out->import_va - out->inject_va;
+    for (int p = 0; p < 3; p++) out->phase_net[p] = L.phase[p] - L.inj_phase[p];
     return true;
 }
 

@@ -18,6 +18,7 @@ idf_component_register(
         "web_mcp_oauth.cpp"
         "web_modules.cpp"
         "web_packages.cpp"
+        "web_router.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -54,4 +55,5 @@ idf_component_register(
         thermostat
         delestage
         packages
+        solar_router
 )

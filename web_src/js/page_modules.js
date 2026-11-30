@@ -28,7 +28,8 @@
     { k: 'ip',     name: 'Appareils IP',       icon: '#ipDevices',  page: '#ipDevices',   desc: 'Shelly, Tasmota, go-e et modèles personnels' },
     { k: 'mcp',    name: 'Assistants IA',      icon: '#configMcp',  page: '#configMcp',   desc: 'Claude, ChatGPT, Mistral (serveur MCP)' },
     { k: 'mqtt',   name: 'MQTT',               icon: '#mqtt',       page: '#mqtt',        desc: 'Envoi vers un broker (Home Assistant, Jeedom…)' },
-    { k: 'push',   name: 'Notifications push', icon: '#webpush',    page: '#webpush',     desc: 'Alertes sur le téléphone (Web Push)' }
+    { k: 'push',   name: 'Notifications push', icon: '#webpush',    page: '#webpush',     desc: 'Alertes sur le téléphone (Web Push)' },
+    { k: 'router', name: 'Routeur solaire',    icon: '#router',     page: '#router',      desc: 'Prises et relais allumés sur le surplus solaire', beta: true }
   ];
 
   var last = null;
@@ -100,7 +101,8 @@
       var note = modNote(m, s);
       var dis = m.k === 'fbx' && !s.avail;
       h += '<li class="list-group-item d-flex flex-wrap align-items-center gap-3" data-k="' + m.k + '">' + iconOf(m) +
-        '<div style="flex:1 1 220px;min-width:0"><div class="fw-semibold">' + esc(m.name) + '</div>' +
+        '<div style="flex:1 1 220px;min-width:0"><div class="fw-semibold">' + esc(m.name) +
+          (m.beta ? ' <span class="badge bg-info text-dark fw-normal">Bêta</span>' : '') + '</div>' +
         '<div class="small text-muted">' + esc(m.desc) + (note ? ' · <span class="text-body">' + esc(note) + '</span>' : '') + '</div></div>' +
         modState(m, s) +
         '<a class="small text-nowrap" href="' + m.page + '">Régler</a>' +

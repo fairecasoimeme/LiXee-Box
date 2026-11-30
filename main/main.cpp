@@ -46,6 +46,7 @@
 #include "zigate_actions.h"
 #include "thermostat.h"
 #include "delestage.h"
+#include "solar_router.h"
 #include "web_zigbee_remove.h"
 #include "zigate_devices.h"
 #include "matter_bridge.h"
@@ -1756,6 +1757,7 @@ extern "C" void app_main(void)
     thermostat_init();          // thermostats virtuels (lit thermostats.json, regulation 30 s)
     onoff_history_init(onoff_name);   // frise marche / arret des prises (/littlefs/hst/onoff.bin)
     delestage_init();           // delestage des prises sur depassement de puissance souscrite
+    solar_router_init();        // routeur solaire tout ou rien (routeur.json, tache 5 s)
     {
         // Module LoRa : absent sur la plupart des cartes (ESP_ERR_NOT_FOUND, sans gravite)
         // Callbacks avant lora_init() : la tache radio demarre dans lora_init

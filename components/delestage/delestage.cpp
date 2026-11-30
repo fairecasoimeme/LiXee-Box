@@ -369,6 +369,15 @@ esp_err_t delestage_init(void)
     return ESP_OK;
 }
 
+bool delestage_is_active(void)
+{
+    if (!s_mx) return false;
+    lock();
+    bool active = s_active;
+    unlock();
+    return active;
+}
+
 bool delestage_request_restore(void)
 {
     lock();
