@@ -145,6 +145,13 @@ static bool is_secret_key(const char *key)
            strcasecmp(key, "key") == 0;
 }
 
+/** Fichier dont les secrets sont masques a la lecture et repris a l'ecriture. */
+static bool has_secrets(const char *dir, const char *name)
+{
+    if (!strcmp(dir, "config")) return ends_with(name, ".json");
+    return !strcmp(dir, "db") && !strcmp(name, "ip_devices.json");   // mots de passe Shelly, Tasmota...
+}
+
 static void mask_secrets(cJSON *node)
 {
     for (cJSON *it = node ? node->child : NULL; it; it = it->next) {
@@ -302,7 +309,7 @@ static esp_err_t files_read_handler(httpd_req_t *req)
     }
 
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    if (strcmp(dir, "config") == 0 && ends_with(name, ".json")) {
+    if (has_secrets(dir, name)) {
         cJSON *doc = cJSON_Parse(buf);
         char *masked = NULL;
         if (doc) {
@@ -370,7 +377,7 @@ static esp_err_t legacy_readfile_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    if (strcmp(dir, "config") == 0 && ends_with(name, ".json")) {
+    if (has_secrets(dir, name)) {
         cJSON *doc = cJSON_Parse(buf);
         char *masked = NULL;
         if (doc) {
@@ -452,7 +459,7 @@ static esp_err_t files_write_handler(httpd_req_t *req)
             free(buf);
             return send_json_error(req, "400 Bad Request", "JSON invalide : fichier non enregistre");
         }
-        if (strcmp(dir, "config") == 0) {
+        if (has_secrets(dir, name)) {
             // Secrets laisses masques : reprendre ceux du fichier actuel
             char *cur_txt = read_whole_file(path, NULL);
             cJSON *cur = cur_txt ? cJSON_Parse(cur_txt) : NULL;

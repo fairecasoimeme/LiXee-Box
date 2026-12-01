@@ -66,8 +66,6 @@ static const char *TAG = "MCP_OAUTH";
 #define FORM_TTL_S        (15 * 60)
 #define REG_WINDOW_US     (10LL * 60 * 1000000)
 #define REG_MAX           6                      // enregistrements par 10 min
-#define LOGIN_FAIL_MAX    5
-#define LOGIN_LOCK_US     (5LL * 60 * 1000000)
 
 static const char SCOPE_READ[]    = "mcp:read";
 static const char SCOPE_CONTROL[] = "mcp:control";
@@ -101,8 +99,6 @@ static oauth_code_t   *s_codes;
 static uint8_t         s_form_key[32];
 static int64_t         s_reg_start_us;
 static int             s_reg_count;
-static int             s_login_fails;
-static int64_t         s_login_lock_until;
 
 // ----------------------------------------------------------------------------
 // Aides
@@ -352,7 +348,21 @@ static bool redirect_ok(const char *u)
     if (n < 10 || n >= REDIRECT_LEN || strchr(u, '#')) return false;
     for (const char *p = u; *p; p++) if ((unsigned char)*p <= 0x20 || *p == '"' || *p == '<' || *p == '>') return false;
     if (!strncmp(u, "https://", 8)) return true;
-    return !strncmp(u, "http://localhost", 16) || !strncmp(u, "http://127.0.0.1", 16) || !strncmp(u, "http://[::1]", 12);
+    // http seulement vers la machine elle-meme : hote exact, suivi d'un port
+    // ou du chemin ("http://localhost.evil.com", "http://localhost@evil.com" refuses)
+    static const char *const LOOP[] = { "http://localhost", "http://127.0.0.1", "http://[::1]" };
+    for (size_t i = 0; i < sizeof(LOOP) / sizeof(LOOP[0]); i++) {
+        size_t n = strlen(LOOP[i]);
+        if (strncmp(u, LOOP[i], n)) continue;
+        const char *p = u + n;
+        if (*p == ':') {
+            p++;
+            if (*p < '0' || *p > '9') return false;
+            while (*p >= '0' && *p <= '9') p++;
+        }
+        return *p == '\0' || *p == '/';
+    }
+    return false;
 }
 
 /** Hote de l'adresse de retour, affiche sur la page (anti-hameconnage). */
@@ -468,10 +478,21 @@ static esp_err_t register_handler(httpd_req_t *req)
         c.has_secret = true;
     }
 
-    // Plein : le plus ancien laisse la place (son acces reste revocable dans la page)
+    // Plein : le plus ancien client SANS acces accorde laisse la place. Un
+    // client qui a un acces n'est jamais evince : sinon quelques
+    // enregistrements anonymes casseraient les connecteurs (renouvellement refuse)
     if (s_cli_count >= MAX_CLIENTS) {
-        int old = 0;
-        for (int i = 1; i < s_cli_count; i++) if (s_cli[i].created < s_cli[old].created) old = i;
+        int old = -1;
+        for (int i = 0; i < s_cli_count; i++) {
+            if (mcp_client_has_grant(s_cli[i].id)) continue;
+            if (old < 0 || s_cli[i].created < s_cli[old].created) old = i;
+        }
+        if (old < 0) {
+            cJSON_Delete(in);
+            httpd_resp_set_hdr(req, "Retry-After", "600");
+            return oauth_error(req, "429 Too Many Requests", "temporarily_unavailable",
+                               "Trop d'applications : retirez un accès dans la page Assistants IA");
+        }
         ESP_LOGI(TAG, "Client %s (%s) remplace", s_cli[old].id, s_cli[old].name);
         memmove(&s_cli[old], &s_cli[old + 1], sizeof(s_cli[0]) * (size_t)(s_cli_count - old - 1));
         s_cli_count--;
@@ -611,7 +632,9 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
     bool want_admin = strstr(p->scope, SCOPE_ADMIN) != NULL;
     bool login = auth_required();
     const cfg_general_t *g = cfg_get_general();
-    html_esc(x->user, sizeof(x->user), login ? g->user_http : "");
+    // Identifiant jamais pre-rempli : la page est accessible sans compte
+    (void)g;
+    x->user[0] = '\0';
 
     int n = snprintf(html, cap,
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
@@ -742,20 +765,24 @@ static esp_err_t authorize_post(httpd_req_t *req)
     }
 
     if (auth_required()) {
-        int64_t now_us = esp_timer_get_time();
-        if (now_us < s_login_lock_until) {
+        // Memes essais que la page de connexion (/login), local et tunnel a
+        // part : un attaquant n'a pas deux reserves d'essais
+        uint32_t wait = web_login_wait_s(req);
+        if (wait) {
             memset(pass, 0, sizeof(pass));
-            return consent_page(req, &p, c, "Trop d'essais : réessayez dans quelques minutes.");
+            char m[96];
+            snprintf(m, sizeof(m), "Trop d'essais : réessayez dans %u s.", (unsigned)wait);
+            return consent_page(req, &p, c, m);
         }
         const cfg_general_t *g = cfg_get_general();
         bool ok = ct_str_equal(user, g->user_http) & ct_str_equal(pass, g->pass_http);
         memset(pass, 0, sizeof(pass));
         if (!ok) {
-            if (++s_login_fails >= LOGIN_FAIL_MAX) { s_login_lock_until = now_us + LOGIN_LOCK_US; s_login_fails = 0; }
+            web_login_failed(req);
             ESP_LOGW(TAG, "Autorisation : identifiants invalides (%s)", web_tunnel_req_is_tunnel(req) ? "tunnel" : "local");
             return consent_page(req, &p, c, "Identifiant ou mot de passe incorrect.");
         }
-        s_login_fails = 0;
+        web_login_succeeded(req);
     }
 
     // Code a usage unique, 2 minutes
@@ -868,7 +895,11 @@ static esp_err_t token_handler(httpd_req_t *req)
         bool control = k->control, admin = k->admin;
         memset(k, 0, sizeof(*k));                            // usage unique, meme en cas d'echec
         if (!pkce) return oauth_error(req, "400 Bad Request", "invalid_grant", "code_verifier invalide");
-        if (mcp_grant_issue(c->id, c->name, control, admin, access, refresh, sizeof(access)) != 0)
+        int gi = mcp_grant_issue(c->id, c->name, control, admin, access, refresh, sizeof(access));
+        if (gi == MCP_GRANT_NO_TIME)
+            return oauth_error(req, "503 Service Unavailable", "temporarily_unavailable",
+                               "Heure de la box pas encore à jour : réessayez dans une minute");
+        if (gi != 0)
             return oauth_error(req, "400 Bad Request", "invalid_grant",
                                "Liste des accès pleine : en révoquer un dans Système > Assistants IA");
         e = token_response(req, access, refresh, control, admin);
@@ -877,8 +908,12 @@ static esp_err_t token_handler(httpd_req_t *req)
         form_get(body, "refresh_token", rt, sizeof(rt));
         free(body);
         bool control = false, admin = false;
-        if (mcp_grant_refresh(c->id, rt, access, refresh, sizeof(access), &control, &admin) != 0) {
+        int gr = mcp_grant_refresh(c->id, rt, access, refresh, sizeof(access), &control, &admin);
+        if (gr != 0) {
             memset(rt, 0, sizeof(rt));
+            if (gr == MCP_GRANT_NO_TIME)
+                return oauth_error(req, "503 Service Unavailable", "temporarily_unavailable",
+                                   "Heure de la box pas encore à jour : réessayez dans une minute");
             return oauth_error(req, "400 Bad Request", "invalid_grant", "Jeton de renouvellement invalide ou révoqué");
         }
         memset(rt, 0, sizeof(rt));

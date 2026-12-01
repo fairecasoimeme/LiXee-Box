@@ -77,6 +77,17 @@ void mcp_random_token(const char *prefix, char *out, size_t len);
 /** Empreinte SHA-256. */
 void mcp_sha256(const char *s, size_t n, uint8_t out[32]);
 
+/** mcp_grant_issue / mcp_grant_refresh : heure de la box inconnue (pas encore de NTP). */
+#define MCP_GRANT_NO_TIME (-2)
+
+/** Le client OAuth a un acces accorde (non expire). */
+bool mcp_client_has_grant(const char *client_id);
+
+/** Freins des essais de mot de passe, partages avec /login (web_server.cpp). */
+uint32_t web_login_wait_s(httpd_req_t *req);
+void web_login_failed(httpd_req_t *req);
+void web_login_succeeded(httpd_req_t *req);
+
 /**
  * Acces OAuth accorde a un client : un seul par client (le precedent est
  * remplace). access / refresh : jetons en clair a rendre au client.

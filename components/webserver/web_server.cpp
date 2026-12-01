@@ -726,6 +726,11 @@ static void login_succeeded(httpd_req_t *req)
     g->until_us = 0;
 }
 
+// Memes freins pour la page d'autorisation OAuth (web_mcp_oauth.cpp)
+uint32_t web_login_wait_s(httpd_req_t *req) { return login_wait_s(req); }
+void web_login_failed(httpd_req_t *req) { login_failed(req); }
+void web_login_succeeded(httpd_req_t *req) { login_succeeded(req); }
+
 // Corps "chunked" (voir plus bas, avec chunked_body_end)
 static bool is_chunked(httpd_req_t *req);
 static int chunked_read(httpd_req_t *req, char *out, size_t cap, int timeout_ms);

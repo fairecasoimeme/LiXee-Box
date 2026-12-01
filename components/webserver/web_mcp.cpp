@@ -490,6 +490,8 @@ static void grant_new_tokens(mcp_token_t *k, char *access, char *refresh, size_t
 int mcp_grant_issue(const char *client_id, const char *name, bool control, bool admin,
                     char *access, char *refresh, size_t len)
 {
+    // Heure inconnue (box sans NTP) : le jeton n'aurait pas de fin de validite
+    if (!now_epoch()) return MCP_GRANT_NO_TIME;
     purge_expired();
     mcp_token_t *k = NULL;
     for (int i = 0; i < s_tok_count && !k; i++) {
@@ -514,9 +516,18 @@ int mcp_grant_issue(const char *client_id, const char *name, bool control, bool 
     return 0;
 }
 
+bool mcp_client_has_grant(const char *client_id)
+{
+    purge_expired();
+    for (int i = 0; i < s_tok_count; i++)
+        if (s_tok[i].oauth && !strcmp(s_tok[i].client, client_id)) return true;
+    return false;
+}
+
 int mcp_grant_refresh(const char *client_id, const char *refresh,
                       char *access, char *refresh_out, size_t len, bool *control, bool *admin)
 {
+    if (!now_epoch()) return MCP_GRANT_NO_TIME;
     if (purge_expired()) store_save();
     if (!refresh || strncmp(refresh, REFRESH_PREFIX, 4) != 0) return -1;
     uint8_t h[32];
