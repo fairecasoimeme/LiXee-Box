@@ -15,7 +15,7 @@ extern "C" {
 #define ZIGATE_MAX_DEVICES   64
 #define ZIGATE_MAX_EPS       8      // endpoints applicatifs retenus par appareil
 #define ZIGATE_MAX_CLUSTERS  48     // clusters retenus (tous endpoints confondus)
-#define ZIGATE_MAX_MATTER_WAYS 4    // voies exposees en Matter par leur propre endpoint
+#define ZIGATE_MAX_MATTER_WAYS 8    // voies exposees en Matter par leur propre endpoint
 
 /** Endpoint applicatif d'un appareil (Simple Descriptor, profil HA ou ZLL) */
 typedef struct {
@@ -153,6 +153,12 @@ int zigate_devices_get_matter_way(uint64_t ieee_addr, uint8_t zb_ep);
  * Enregistre l'endpoint Matter de la voie zb_ep (sauvegarde si change)
  */
 esp_err_t zigate_devices_set_matter_way(uint64_t ieee_addr, uint8_t zb_ep, uint16_t matter_ep);
+
+/**
+ * Oublie les voies qui ne sont plus dans keep_mask (bit n : endpoint Zigbee n),
+ * template modifie par exemple (sauvegarde si change)
+ */
+void zigate_devices_prune_matter_ways(uint64_t ieee_addr, uint16_t keep_mask);
 
 /**
  * Note la date de la derniere trame d'un appareil (enregistree plus tard par

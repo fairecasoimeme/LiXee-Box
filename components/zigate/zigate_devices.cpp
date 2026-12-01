@@ -234,6 +234,24 @@ esp_err_t zigate_devices_set_matter_way(uint64_t ieee_addr, uint8_t zb_ep, uint1
     return err;
 }
 
+void zigate_devices_prune_matter_ways(uint64_t ieee_addr, uint16_t keep_mask)
+{
+    devs_lock();
+    zigate_device_t *dev = zigate_devices_find_by_ieee(ieee_addr);
+    int n = 0;
+    bool changed = false;
+    for (int i = 0; dev && i < dev->matter_way_count && i < ZIGATE_MAX_MATTER_WAYS; i++) {
+        uint8_t ep = dev->matter_ways[i].zb_ep;
+        if (ep < 16 && (keep_mask & (1u << ep))) dev->matter_ways[n++] = dev->matter_ways[i];
+        else changed = true;
+    }
+    if (dev && changed) {
+        dev->matter_way_count = (uint8_t)n;
+        zigate_devices_save();
+    }
+    devs_unlock();
+}
+
 // ============================================================================
 // Endpoints multiples
 // ============================================================================

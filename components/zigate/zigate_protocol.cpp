@@ -149,12 +149,20 @@ static void desc_timeout_proc(void *arg)
 {
     uint16_t addr = (uint16_t)(uintptr_t)arg;
     bool app = false;
-    if (desc_claim(addr, &app) && app) {
-        ESP_LOGW(TAG, "0x%04X : endpoints incomplets apres %d ms, decouverte terminee",
-                 addr, DESC_TIMEOUT_MS);
+    if (desc_claim(addr, &app)) {
+        // Endpoints en retard : une seule fin de decouverte apres le dernier,
+        // y compris quand aucun endpoint applicatif n'a encore repondu (sinon
+        // chacun relancerait la configuration de l'appareil)
         s_late_until_s = zigate_uptime_s() + DESC_LATE_WINDOW_S;
         s_late_addr = addr;
-        discovery_finish(addr);
+        if (app) {
+            ESP_LOGW(TAG, "0x%04X : endpoints incomplets apres %d ms, decouverte terminee",
+                     addr, DESC_TIMEOUT_MS);
+            discovery_finish(addr);
+        } else {
+            ESP_LOGW(TAG, "0x%04X : aucun endpoint apres %d ms, en attente des retardataires",
+                     addr, DESC_TIMEOUT_MS);
+        }
     }
 }
 

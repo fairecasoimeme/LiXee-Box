@@ -1898,6 +1898,9 @@ extern "C" void app_main(void)
             // Assistant identifie l'appareil ponte par ce numero).
             // Le template est charge d'abord : il fixe les types d'appareil et les
             // attributs Matter de l'endpoint (voir matter_profile.h).
+            // Les voies des appareils multi-voies viennent apres tous les
+            // appareils : une box pleine garde ses appareils d'avant la 3.4
+            matter_device_manager_defer_ways(true);
             for (int i = 0; i < zigate_devices_count(); i++) {
                 zigate_device_t *dev = zigate_devices_get(i);
                 if (!dev || !dev->active) continue;
@@ -1912,6 +1915,14 @@ extern "C" void app_main(void)
             int nlem = lora_get_emitters(lem, LORA_MAX_EMITTERS);
             for (int i = 0; i < nlem; i++) {
                 if (lem[i].identified) lora_map_to_matter(&lem[i]);
+            }
+
+            matter_device_manager_defer_ways(false);
+            for (int i = 0; i < zigate_devices_count(); i++) {
+                zigate_device_t *dev = zigate_devices_get(i);
+                if (!dev || !dev->active) continue;
+                zigate_device_t snap = *dev;
+                matter_device_manager_map_ways(&snap);
             }
 
             // Appareils IP, sur leur endpoint memorise dans ip_devices.json ;

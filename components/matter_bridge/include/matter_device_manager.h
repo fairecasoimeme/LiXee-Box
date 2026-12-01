@@ -57,6 +57,13 @@ int matter_device_manager_map_device(const zigate_device_t *zigbee_dev);
 int matter_device_manager_refresh_device(const zigate_device_t *zigbee_dev);
 
 /**
+ * Demarrage : voies des appareils multi-voies differees (true), puis mappees
+ * une fois tous les appareils en place (matter_device_manager_map_ways).
+ */
+void matter_device_manager_defer_ways(bool on);
+void matter_device_manager_map_ways(const zigate_device_t *zigbee_dev);
+
+/**
  * Supprime le mapping d'un device
  */
 esp_err_t matter_device_manager_unmap_device(uint64_t ieee_addr);

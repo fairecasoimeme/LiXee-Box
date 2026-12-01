@@ -256,6 +256,20 @@ esp_err_t matter_device_manager_init(void)
 static int map_device_locked(const zigate_device_t *zigbee_dev);
 static void map_ways_locked(const zigate_device_t *zd, const char *label, matter_device_type_t mtype);
 
+// Voies mappees a part (au demarrage : apres tous les appareils, qui gardent
+// ainsi leur place parmi les endpoints disponibles)
+static bool s_defer_ways;
+
+/**
+ * Place libre dans s_mappings : celle d'un appareil retire (inactive), sinon
+ * a la suite ; -1 si plein. L'entree est remise a zero par l'appelant.
+ */
+static int free_slot_locked(void)
+{
+    for (int i = 0; i < s_mapping_count; i++) if (!s_mappings[i].active) return i;
+    return s_mapping_count < MATTER_BRIDGE_MAX_ENDPOINTS ? s_mapping_count : -1;
+}
+
 int matter_device_manager_map_device(const zigate_device_t *zigbee_dev)
 {
     if (!zigbee_dev) return -1;
@@ -279,7 +293,7 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
         }
     }
 
-    if (s_mapping_count >= MATTER_BRIDGE_MAX_ENDPOINTS) {
+    if (free_slot_locked() < 0) {
         ESP_LOGE(TAG, "Max endpoints reached (%d)", MATTER_BRIDGE_MAX_ENDPOINTS);
         return -1;
     }
@@ -344,8 +358,10 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
         return -1;
     }
 
-    // Enregistrer le mapping
-    bridge_device_mapping_t *m = &s_mappings[s_mapping_count];
+    // Enregistrer le mapping (place d'un appareil retire, sinon a la suite)
+    const int slot = free_slot_locked();
+    bridge_device_mapping_t *m = &s_mappings[slot];
+    memset(m, 0, sizeof(*m));
     m->matter_endpoint = ep_id;
     m->zigbee_ieee = zigbee_dev->ieee_addr;
     m->zigbee_short_addr = zigbee_dev->short_addr;
@@ -356,7 +372,7 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
     m->last_lift100 = -1;
     m->last_move_us = 0;
     reset_phases(m);
-    s_mapping_count++;
+    if (slot == s_mapping_count) s_mapping_count++;
     replay_stored_values(m);        // dernieres valeurs connues, sans attendre les rapports
 
     // Mettre a jour le device Zigbee avec l'endpoint Matter
@@ -365,7 +381,7 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
     ESP_LOGI(TAG, "Mapped Zigbee 0x%016llX -> Matter endpoint %d (type=0x%04X)",
              zigbee_dev->ieee_addr, ep_id, mtype);
 
-    if (profile) map_ways_locked(zigbee_dev, label, mtype);
+    if (profile && !s_defer_ways) map_ways_locked(zigbee_dev, label, mtype);
     return ep_id;
 }
 
@@ -400,15 +416,25 @@ static void map_ways_locked(const zigate_device_t *zd, const char *label, matter
     const devdata_template_t *tmpl = device_data_get_template(zd->ieee_addr);
     const matter_meter_role_t role = meter_role(zd->ieee_addr);
     const uint16_t ways = matter_profile_ways(tmpl, zd->model, role);
+    if (ways) zigate_devices_prune_matter_ways(zd->ieee_addr, ways);
+    int exposed = 0;
     for (uint8_t zep = 2; zep <= 15; zep++) {
         if (!(ways & (1u << zep))) continue;
+        // Au-dela, le numero ne serait pas garde : un nouvel endpoint a chaque
+        // demarrage, vu comme un nouvel appareil par le controleur
+        if (exposed++ >= ZIGATE_MAX_MATTER_WAYS) {
+            ESP_LOGW(TAG, "0x%016llX : voies au-dela de %d non exposees", (unsigned long long)zd->ieee_addr,
+                     ZIGATE_MAX_MATTER_WAYS);
+            break;
+        }
         bool known = false;
         for (int i = 0; i < s_mapping_count; i++) {
             const bridge_device_mapping_t *x = &s_mappings[i];
             if (x->active && x->zigbee_ieee == zd->ieee_addr && x->zb_ep == zep) known = true;
         }
         if (known) continue;
-        if (s_mapping_count >= MATTER_BRIDGE_MAX_ENDPOINTS) {
+        const int wslot = free_slot_locked();
+        if (wslot < 0) {
             ESP_LOGE(TAG, "Max endpoints reached (%d) : voie %u de 0x%016llX non exposee",
                      MATTER_BRIDGE_MAX_ENDPOINTS, (unsigned)zep, (unsigned long long)zd->ieee_addr);
             return;
@@ -441,7 +467,8 @@ static void map_ways_locked(const zigate_device_t *zd, const char *label, matter
             free(wp);
             continue;
         }
-        bridge_device_mapping_t *m = &s_mappings[s_mapping_count];
+        bridge_device_mapping_t *m = &s_mappings[wslot];
+        memset(m, 0, sizeof(*m));
         m->matter_endpoint = ep_id;
         m->zigbee_ieee = zd->ieee_addr;
         m->zigbee_short_addr = zd->short_addr;
@@ -452,9 +479,11 @@ static void map_ways_locked(const zigate_device_t *zd, const char *label, matter
         m->last_lift100 = -1;
         m->last_move_us = 0;
         reset_phases(m);
-        s_mapping_count++;
+        if (wslot == s_mapping_count) s_mapping_count++;
         replay_stored_values(m);
-        if (pref != ep_id) zigate_devices_set_matter_way(zd->ieee_addr, zep, (uint16_t)ep_id);
+        if (pref != ep_id && zigate_devices_set_matter_way(zd->ieee_addr, zep, (uint16_t)ep_id) != ESP_OK)
+            ESP_LOGW(TAG, "Numero de la voie %u de 0x%016llX non enregistre", (unsigned)zep,
+                     (unsigned long long)zd->ieee_addr);
         ESP_LOGI(TAG, "Voie %u de 0x%016llX -> Matter endpoint %d (%s)", (unsigned)zep,
                  (unsigned long long)zd->ieee_addr, ep_id, name);
     }
@@ -501,6 +530,28 @@ int matter_device_manager_refresh_device(const zigate_device_t *zigbee_dev)
     return ep;
 }
 
+void matter_device_manager_defer_ways(bool on)
+{
+    map_lock();
+    s_defer_ways = on;
+    map_unlock();
+}
+
+void matter_device_manager_map_ways(const zigate_device_t *zd)
+{
+    if (!zd) return;
+    map_lock();
+    for (int i = 0; i < s_mapping_count; i++) {
+        const bridge_device_mapping_t *m = &s_mappings[i];
+        if (m->active && m->zigbee_ieee == zd->ieee_addr && !m->zb_ep && m->profile) {
+            const matter_device_type_t mtype = m->device_type;
+            map_ways_locked(zd, zd->alias[0] ? zd->alias : zd->model, mtype);
+            break;
+        }
+    }
+    map_unlock();
+}
+
 esp_err_t matter_device_manager_unmap_device(uint64_t ieee_addr)
 {
     esp_err_t ret = ESP_ERR_NOT_FOUND;
@@ -544,7 +595,7 @@ int matter_device_manager_map_lora_device(uint64_t ieee, const char *model,
     if (known) {
         ep_id = known->matter_endpoint;
         free(profile);
-    } else if (s_mapping_count >= MATTER_BRIDGE_MAX_ENDPOINTS) {
+    } else if (free_slot_locked() < 0) {
         ESP_LOGE(TAG, "Max endpoints reached (%d)", MATTER_BRIDGE_MAX_ENDPOINTS);
         free(profile);
     } else {
@@ -555,7 +606,10 @@ int matter_device_manager_map_lora_device(uint64_t ieee, const char *model,
             profile = NULL;
         }
         if (ep_id >= 0) {
-            bridge_device_mapping_t *m = &s_mappings[s_mapping_count++];
+            const int slot = free_slot_locked();
+            bridge_device_mapping_t *m = &s_mappings[slot];
+            memset(m, 0, sizeof(*m));
+            if (slot == s_mapping_count) s_mapping_count++;
             m->matter_endpoint = ep_id;
             m->zigbee_ieee = ieee;
             m->zigbee_short_addr = 0xFFFF;      // pas d'adresse Zigbee
