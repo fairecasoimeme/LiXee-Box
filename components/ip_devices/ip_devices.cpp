@@ -476,6 +476,7 @@ static esp_err_t http_evt(esp_http_client_event_t *e)
 {
     body_t *b = (body_t *)e->user_data;
     if (e->event_id == HTTP_EVENT_ON_DATA && b && esp_http_client_get_status_code(e->client) == 200) {
+        if (!b->buf) return ESP_OK;                     // commande : la reponse ne sert pas
         if (b->len + e->data_len >= b->cap) { b->overflow = true; return ESP_OK; }
         memcpy(b->buf + b->len, e->data, e->data_len);
         b->len += e->data_len;
@@ -1678,7 +1679,7 @@ static void scan_task(void *arg)
     if (!own_ipv4(&me)) {
         s_scan_phase = "erreur";
         s_scan_running = false;
-        vTaskDelete(NULL);
+        vTaskDeleteWithCaps(NULL);                       // pile en PSRAM : liberee avec la tache
         return;
     }
     uint32_t base = me & 0xFFFFFF00u;
@@ -1717,7 +1718,7 @@ static void scan_task(void *arg)
     }
     s_scan_phase = "fini";
     s_scan_running = false;
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 esp_err_t ip_devices_scan_start(void)
@@ -2091,6 +2092,7 @@ esp_err_t ip_devices_write(uint64_t ieee, uint16_t cluster, uint16_t attr, const
     char *end = NULL;
     double v = raw ? strtod(raw, &end) : 0;
     if (!raw || end == raw || (*end && *end != ' ')) { strlcpy(err, "Valeur num\u00e9rique attendue", err_len); return ESP_ERR_INVALID_ARG; }
+    if (!(v >= -2147483000.0 && v <= 2147483000.0)) { strlcpy(err, "Valeur hors limites", err_len); return ESP_ERR_INVALID_ARG; }
     if (!s_task || !s_q) { strlcpy(err, "Module Appareils IP arr\u00eat\u00e9", err_len); return ESP_ERR_INVALID_STATE; }
     job_t j = { JOB_WRITE, ieee, idx, 0, (int32_t)lround(v) };
     return xQueueSend(s_q, &j, pdMS_TO_TICKS(200)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;

@@ -174,7 +174,7 @@
         devices = (d[0] && d[0].devices) || [];
         cards = {};
         ((c[0] && c[0].devices) || []).forEach(function(x) { cards[x.ieee] = x; });
-        $('#fbx-away').val(st.awayMin || 15);
+        if (!$('#fbx-away').data('edited')) $('#fbx-away').val(st.awayMin || 15);   // saisie en cours gardee
         renderAccess();
         renderBox();
         if (st.auth === 'granted' && (hosts === null || st.hostsAge < 0)) refreshHosts(false);
@@ -269,10 +269,13 @@
     $c.on('click.fbx', '#fbx-hosts-refresh', function() { refreshHosts(true); });
     $c.on('change.fbx', '.fbx-track', function() {
       var $t = $(this), on = this.checked;
-      A.postJSON('/api/ip/fbx/track', { ref: $t.data('ref'), mac: $t.data('mac'), name: $t.data('name'), on: on })
+      // attr et non data : un nom "1234" ou "true" resterait une chaine
+      A.postJSON('/api/ip/fbx/track', { ref: $t.attr('data-ref'), mac: $t.attr('data-mac'), name: $t.attr('data-name'), on: on })
         .then(function() { load(); }, function(xhr) { $t.prop('checked', !on); msg('#fbx-msg', 'danger', esc(A.apiErrorText(xhr))); });
     });
+    $c.on('input.fbx', '#fbx-away', function() { $(this).data('edited', true); });
     $c.on('click.fbx', '#fbx-away-save', function() {
+      $('#fbx-away').data('edited', false);
       A.postJSON('/api/ip/fbx/config', { awayMin: Number($('#fbx-away').val()) || 15 })
         .then(function(r) { msg('#fbx-msg', 'success', esc(r.message)); });
     });

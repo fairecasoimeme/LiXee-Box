@@ -190,7 +190,7 @@ esp_err_t fbx_set_host(const char *host)
     strlcpy(S.host, host, sizeof(S.host));
     if (changed) { S.api_major = 0; S.session[0] = '\0'; }
     unlock();
-    save_config();
+    if (changed) save_config();
     return ESP_OK;
 }
 
@@ -493,7 +493,9 @@ esp_err_t fbx_fetch(const char *host, const char *what, const char *ref, char *b
     if (!S.enabled) { snprintf(err, err_len, "module Freebox désactivé"); return ESP_ERR_INVALID_STATE; }
     if (!s_buf) s_buf = (char *)heap_caps_malloc(BUF_CAP, MALLOC_CAP_SPIRAM);
     if (!s_buf) { snprintf(err, err_len, "mémoire"); return ESP_ERR_NO_MEM; }
-    if (host && host[0] && strcmp(host, S.host)) fbx_set_host(host);
+    // Adresse de la page Freebox, seule source : celle d'une fiche (presence,
+    // ancienne adresse) ne la remplace plus a chaque releve
+    if (host && host[0] && !S.host[0]) fbx_set_host(host);
     cJSON *out = cJSON_CreateObject();
     esp_err_t ret = ESP_OK;
     if (!strcmp(what, "freebox")) {
@@ -570,7 +572,9 @@ esp_err_t fbx_action(const char *host, const char *cmd, char *err, size_t err_le
     if (!S.enabled) { snprintf(err, err_len, "module Freebox désactivé"); return ESP_ERR_INVALID_STATE; }
     if (!s_buf) s_buf = (char *)heap_caps_malloc(BUF_CAP, MALLOC_CAP_SPIRAM);
     if (!s_buf) { snprintf(err, err_len, "mémoire"); return ESP_ERR_NO_MEM; }
-    if (host && host[0] && strcmp(host, S.host)) fbx_set_host(host);
+    // Adresse de la page Freebox, seule source : celle d'une fiche (presence,
+    // ancienne adresse) ne la remplace plus a chaque releve
+    if (host && host[0] && !S.host[0]) fbx_set_host(host);
     cJSON *r = NULL;
     if (!strcmp(cmd, "wifi_on") || !strcmp(cmd, "wifi_off")) {
         r = api(M_PUT, "wifi/config/", !strcmp(cmd, "wifi_on") ? "{\"enabled\":true}" : "{\"enabled\":false}",
