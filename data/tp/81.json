@@ -2054,19 +2054,6 @@
           "unit": "W"
         },
         {
-          "name": "Energie ?",
-          "cluster": "EF00",
-          "attribut": 908,
-          "mqtt_device_class": "energy",
-          "mqtt_icon": "transmission-tower",
-          "mqtt_state_class": "total_increasing",
-          "type": "numeric",
-          "visible": 1,
-          "coefficient": 0.01,
-          "jauge": "text",
-          "unit": "kWh"
-        },
-        {
           "name": "Energie produite",
           "cluster": "EF00",
           "attribut": 23,
@@ -2079,9 +2066,9 @@
           "unit": "kWh"
         },
         {
-          "name": "Energie L1 ?",
+          "name": "Energie L1",
           "cluster": "EF00",
-          "attribut": 910,
+          "attribut": 120,
           "mqtt_device_class": "energy",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "total_increasing",
@@ -2091,9 +2078,9 @@
           "unit": "kWh"
         },
         {
-          "name": "Energie L2 ?",
+          "name": "Energie L2",
           "cluster": "EF00",
-          "attribut": 911,
+          "attribut": 118,
           "mqtt_device_class": "energy",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "total_increasing",
@@ -2127,7 +2114,7 @@
           "unit": "kWh"
         },
         {
-          "name": "Facteur de puissance ?",
+          "name": "Facteur de puissance",
           "cluster": "EF00",
           "attribut": 50,
           "mqtt_device_class": "power_factor",
