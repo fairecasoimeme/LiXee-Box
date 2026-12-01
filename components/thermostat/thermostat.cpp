@@ -911,6 +911,17 @@ char *thermostat_config_json(void)
         char uid[20];
         snprintf(uid, sizeof(uid), "%016llX", (unsigned long long)(MATTER_UID_BASE | t->uid));
         cJSON_AddStringToObject(o, "matterUid", uid);
+        // Presets personnalises Matter (issue #80) : lecture seule sur la fiche,
+        // seul un controleur Matter peut les creer/modifier.
+        cJSON *cp = cJSON_AddArrayToObject(o, "customPresets");
+        for (int k = 0; k < t->custom_preset_count; k++) {
+            cJSON *po = cJSON_CreateObject();
+            cJSON_AddNumberToObject(po, "handle", t->custom_presets[k].handle);
+            cJSON_AddStringToObject(po, "name", t->custom_presets[k].name);
+            cJSON_AddNumberToObject(po, "setpoint", round1(t->custom_presets[k].heating_setpoint / 100.0f));
+            cJSON_AddItemToArray(cp, po);
+        }
+        cJSON_AddNumberToObject(o, "activeCustomHandle", t->active_custom_handle);
         cJSON_AddItemToArray(arr, o);
     }
     unlock();
@@ -1156,15 +1167,39 @@ static bool set_enabled_locked(zone_t *t, bool enabled)
 
 static bool set_frost_locked(zone_t *t, bool on)
 {
+    bool was_preset = t->active_custom_handle != 0;
     t->active_custom_handle = 0;   // Confort/Hors-gel et preset personnalise sont exclusifs
     if (on) {
-        if (!t->frost_mode) { t->setpoint_saved = t->setpoint; t->frost_mode = true; }
+        // Comme un preset personnalise, le hors-gel memorise la consigne Confort
+        // en y entrant seulement si aucun des deux n'etait deja actif (sinon
+        // setpoint_saved porte deja la bonne valeur, issue #80).
+        if (!t->frost_mode && !was_preset) { t->setpoint_saved = t->setpoint; }
         t->setpoint = t->frost_temp;
+        t->frost_mode = true;
         t->force_mode = 0;
-    } else if (t->frost_mode) {
+    } else if (t->frost_mode || was_preset) {
         t->setpoint = t->setpoint_saved;
         t->frost_mode = false;
     }
+    t->integral = 0.0f;
+    t->cycle_start_ms = 0;
+    return save_locked();
+}
+
+/**
+ * Applique un preset personnalise Matter (issue #80) : comme set_frost_locked(),
+ * la consigne Confort est memorisee dans setpoint_saved en entrant dans un preset
+ * (si aucun preset ni hors-gel n'etait deja actif) et la consigne, l'etat actif et
+ * la sauvegarde sont mis a jour en une seule fois, pour que active_custom_handle
+ * soit bien persiste (contrairement a set_setpoint_locked(), qui le remet a 0).
+ */
+static bool set_custom_preset_locked(zone_t *t, uint8_t handle, float value)
+{
+    if (!isfinite(value)) value = t->setpoint;
+    if (!t->frost_mode && !t->active_custom_handle) t->setpoint_saved = t->setpoint;
+    t->frost_mode = false;
+    t->setpoint = value < 0.0f ? 0.0f : (value > 40.0f ? 40.0f : value);
+    t->active_custom_handle = handle;
     t->integral = 0.0f;
     t->cycle_start_ms = 0;
     return save_locked();
@@ -1325,10 +1360,10 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
     if (force || t->m_mode != mode) matter_bridge_set_number(ep, 0x0201, 0x001C, mode, false);
     if (force || t->m_run != run) matter_bridge_set_number(ep, 0x0201, 0x0029, run, false);
     if (feat & 1) {
-        // Presets Matter (issue #51/#80) : "Confort" suit la consigne hors bascule
-        // hors-gel (restauree a la sortie du hors-gel, cf. setpoint_saved).
+        // Presets Matter (issue #51/#80) : "Confort" suit la consigne hors hors-gel
+        // et hors preset personnalise (restauree a leur sortie, cf. setpoint_saved).
         int32_t comfort_sp = clamp32(
-            (int32_t)lroundf((t->frost_mode ? t->setpoint_saved : t->setpoint) * 100.0f),
+            (int32_t)lroundf(((t->frost_mode || t->active_custom_handle) ? t->setpoint_saved : t->setpoint) * 100.0f),
             700,
             3000
         );
@@ -1403,8 +1438,7 @@ static void matter_apply_preset(const thermo_msg_t *m)
             return;
         }
         ESP_LOGI(TAG, "zone \"%s\" : preset Matter -> \"%s\"", t->name, p->name);
-        set_setpoint_locked(t, p->heating_setpoint / 100.0f);
-        t->active_custom_handle = handle;        // set_setpoint_locked() vient de le remettre a 0
+        set_custom_preset_locked(t, handle, p->heating_setpoint / 100.0f);
     }
     refresh_sensors(t);
     t->m_pushed = false;                         // republier l'etat reel (consigne, ActivePresetHandle...)
@@ -1430,7 +1464,10 @@ static void matter_apply_preset_commit(const thermo_msg_t *m)
     if (t->active_custom_handle) {
         for (int i = 0; i < count; i++)
             if (fresh[i].handle == t->active_custom_handle) { active = &fresh[i]; break; }
-        if (!active) t->active_custom_handle = 0;   // preset actif supprime par l'edition : repli sur Confort
+        if (!active) {
+            t->setpoint = t->setpoint_saved;   // preset actif supprime par l'edition : repli sur Confort
+            t->active_custom_handle = 0;
+        }
     }
 
     memcpy(t->custom_presets, fresh, sizeof(matter_preset_t) * count);
@@ -1439,11 +1476,10 @@ static void matter_apply_preset_commit(const thermo_msg_t *m)
     bool reapplied = false;
     if (active) {
         // Preset actif toujours present : si sa consigne a change, la reappliquer en
-        // direct (set_setpoint_locked() sauvegarde alors aussi le tableau qu'on vient
-        // de copier ci-dessus, pas besoin d'un second save_locked()).
+        // direct (set_custom_preset_locked() sauvegarde alors aussi le tableau qu'on
+        // vient de copier ci-dessus, pas besoin d'un second save_locked()).
         float sp = active->heating_setpoint / 100.0f;
-        if (fabsf(sp - t->setpoint) > 0.001f) { set_setpoint_locked(t, sp); reapplied = true; }
-        t->active_custom_handle = active->handle;   // set_setpoint_locked() vient de le remettre a 0
+        if (fabsf(sp - t->setpoint) > 0.001f) { set_custom_preset_locked(t, active->handle, sp); reapplied = true; }
     }
     if (!reapplied) save_locked();
     ESP_LOGI(TAG, "zone \"%s\" : %d preset(s) personnalise(s) Matter mis a jour", t->name, count);

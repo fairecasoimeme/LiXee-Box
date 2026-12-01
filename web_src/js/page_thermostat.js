@@ -241,6 +241,16 @@
         h += '<tr><td style="color:#6c757d;">Pr&eacute;sence</td><td style="text-align:right;">' + (t.presenceIEEE ? lbl(t.presenceLabel, t.presenceIEEE) : '&mdash;') + '</td></tr>';
         h += '<tr><td style="color:#6c757d;">Ouvertures</td><td style="text-align:right;">' + (t.openSensors || []).length + '</td></tr>';
         h += '</table>';
+        if ((t.customPresets || []).length) {
+          h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e9ecef;font-size:12px;">';
+          h += '<div style="color:#6c757d;margin-bottom:4px;">Presets personnalis&eacute;s (Matter)</div>';
+          t.customPresets.forEach(function(p) {
+            var on = (p.handle === t.activeCustomHandle);
+            h += '<div style="display:flex;justify-content:space-between;' + (on ? 'font-weight:600;color:#5dade2;' : 'color:#495057;') + '">' +
+                 '<span>' + esc(p.name) + (on ? ' &#9679;' : '') + '</span><span>' + Number(p.setpoint).toFixed(1) + ' &deg;C</span></div>';
+          });
+          h += '</div>';
+        }
         h += '<div class="btn-actions">';
         h += '<a class="btn btn-info" href="#editThermostat?id=' + i + '" title="Modifier">' + SVG_PEN + '</a>';
         h += '<button class="btn btn-danger th-del" data-id="' + i + '" data-name="' + esc(t.name) + '" title="Supprimer">' + SVG_TRASH + '</button>';
