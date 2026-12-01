@@ -29,6 +29,8 @@
 #include "action_groups.h"
 #include "thermostat.h"
 #include "delestage.h"
+#include "solar_router.h"
+#include "ocpp.h"
 #include "notifications.h"
 #include "board.h"
 #include "tunnel.h"
@@ -477,6 +479,10 @@ static char *tool_control_device(const cJSON *args, char *err, size_t err_len)
     bool needs_value = (g && g->value < 0) || (!g && a && (zigate_action_is_cover_position(command) ||
                                                            zigate_action_is_level(command)));
     if (cJSON_IsNumber(jv)) {
+        if (jv->valuedouble < -2147483000.0 || jv->valuedouble > 2147483000.0) {
+            snprintf(err, err_len, "'value' hors limites");
+            return NULL;
+        }
         value = (int32_t)(jv->valuedouble < 0 ? jv->valuedouble - 0.5 : jv->valuedouble + 0.5);
     } else if (needs_value) {
         snprintf(err, err_len, "Argument 'value' requis (0 à 100 %%)");
@@ -752,6 +758,136 @@ static char *tool_load_shedding(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
     return owned(delestage_json(), err, err_len, "Délestage");
+}
+
+static bool arg_uint(const cJSON *args, const char *key, long max, long *out);
+
+/** Delestage : paliers, declenchement, rallumage (delestage_save_config), et "tout rallumer". */
+static char *tool_set_load_shedding(const cJSON *args, char *err, size_t err_len)
+{
+    const cJSON *rn = cJSON_GetObjectItem(args, "restoreNow");
+    bool restore = cJSON_IsTrue(rn);
+    // Reglages : tout sauf restoreNow, passe tel quel
+    cJSON *cfg = cJSON_Duplicate(args, true);
+    if (!cfg) { snprintf(err, err_len, "Mémoire insuffisante"); return NULL; }
+    cJSON_DeleteItemFromObject(cfg, "restoreNow");
+    bool change = cJSON_GetArraySize(cfg) > 0;
+    if (!change && !restore) {
+        cJSON_Delete(cfg);
+        snprintf(err, err_len, "Rien à changer : trigger, linkyPercent, anticipationPercent, restoreMinutes, restorePercent, tiers ou restoreNow");
+        return NULL;
+    }
+    char msg[96] = "";
+    if (change) {
+        esp_err_t e = delestage_save_config(cfg, msg, sizeof(msg));
+        if (e != ESP_OK) { cJSON_Delete(cfg); snprintf(err, err_len, "%s", msg); return NULL; }
+        ESP_LOGI(TAG, "%s : delestage modifie", mcp_caller_name());
+    }
+    cJSON_Delete(cfg);
+    bool restored = restore && delestage_request_restore();
+    if (restored) ESP_LOGI(TAG, "%s : rallumage du delestage", mcp_caller_name());
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "saved", change);
+    if (restore) cJSON_AddBoolToObject(doc, "restoreRequested", restored);
+    cJSON_AddStringToObject(doc, "next", "Relire l'état avec get_load_shedding.");
+    return finish(doc);
+}
+
+// ----------------------------------------------------------------------------
+// Routeur solaire, bornes de recharge
+// ----------------------------------------------------------------------------
+
+static char *tool_solar_router(const cJSON *args, char *err, size_t err_len)
+{
+    (void)args;
+    if (!solar_router_enabled()) { snprintf(err, err_len, "Module Routeur solaire désactivé (Système > Modules)"); return NULL; }
+    return owned(solar_router_json(), err, err_len, "Routeur solaire");
+}
+
+/**
+ * Reglages du routeur : on repart des reglages en cours (solar_router_json),
+ * on y applique enabled et les champs de config, puis enregistrement complet.
+ */
+static char *tool_set_solar_router(const cJSON *args, char *err, size_t err_len)
+{
+    if (!solar_router_enabled()) { snprintf(err, err_len, "Module Routeur solaire désactivé (Système > Modules)"); return NULL; }
+    const cJSON *en = cJSON_GetObjectItem(args, "enabled");
+    const cJSON *in = cJSON_GetObjectItem(args, "config");
+    if (!cJSON_IsBool(en) && !cJSON_IsObject(in)) { snprintf(err, err_len, "Rien à changer : enabled ou config"); return NULL; }
+    char *js = solar_router_json();
+    cJSON *cur = js ? cJSON_Parse(js) : NULL;
+    free(js);
+    if (!cur) { snprintf(err, err_len, "Routeur solaire indisponible"); return NULL; }
+    static const char *const KEEP[] = { "enabled", "margin", "onDelay", "offDelay", "manualPause", "dayEnd", "charger", "loads" };
+    cJSON *cfg = cJSON_CreateObject();
+    for (size_t k = 0; k < sizeof(KEEP) / sizeof(KEEP[0]); k++) {
+        const cJSON *v = cJSON_IsObject(in) ? cJSON_GetObjectItem(in, KEEP[k]) : NULL;
+        if (!v) v = cJSON_GetObjectItem(cur, KEEP[k]);
+        if (v) cJSON_AddItemToObject(cfg, KEEP[k], cJSON_Duplicate(v, true));
+    }
+    cJSON_Delete(cur);
+    if (cJSON_IsBool(en)) {
+        cJSON_DeleteItemFromObject(cfg, "enabled");
+        cJSON_AddBoolToObject(cfg, "enabled", cJSON_IsTrue(en));
+    }
+    char msg[120] = "";
+    esp_err_t e = solar_router_save(cfg, msg, sizeof(msg));
+    cJSON_Delete(cfg);
+    if (e != ESP_OK) { snprintf(err, err_len, "%s", msg[0] ? msg : esp_err_to_name(e)); return NULL; }
+    ESP_LOGI(TAG, "%s : routeur solaire modifie", mcp_caller_name());
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "saved", true);
+    cJSON_AddStringToObject(doc, "next", "Relire l'état avec get_solar_router.");
+    return finish(doc);
+}
+
+static char *tool_ev_chargers(const cJSON *args, char *err, size_t err_len)
+{
+    (void)args;
+    if (!ocpp_enabled()) { snprintf(err, err_len, "Module Bornes OCPP désactivé (Système > Modules)"); return NULL; }
+    return owned(ocpp_json(), err, err_len, "Bornes OCPP");
+}
+
+static char *tool_control_ev_charger(const cJSON *args, char *err, size_t err_len)
+{
+    if (!ocpp_enabled()) { snprintf(err, err_len, "Module Bornes OCPP désactivé (Système > Modules)"); return NULL; }
+    const char *who = arg_str(args, "charger"), *action = arg_str(args, "action");
+    if (!who || !action) { snprintf(err, err_len, "'charger' et 'action' requis"); return NULL; }
+    if (strcmp(action, "start") && strcmp(action, "stop") && strcmp(action, "limit")) {
+        snprintf(err, err_len, "action : start, stop ou limit");
+        return NULL;
+    }
+    long amps = 0;
+    if (!strcmp(action, "limit") && !arg_uint(args, "amps", 80, &amps)) { snprintf(err, err_len, "'amps' requis (0 à 80)"); return NULL; }
+    // Borne : identifiant OCPP ou nom
+    char *js = ocpp_json();
+    cJSON *doc = js ? cJSON_Parse(js) : NULL;
+    free(js);
+    char id[34] = "";
+    int matches = 0;
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(doc, "chargers")) {
+        const char *cid = arg_str(c, "id"), *cn = arg_str(c, "name");
+        if (!cid || !cJSON_IsTrue(cJSON_GetObjectItem(c, "approved"))) continue;
+        if (!strcasecmp(cid, who) || (cn && !strcasecmp(cn, who))) { strlcpy(id, cid, sizeof(id)); matches = 1; break; }
+        if (cn && strcasestr(cn, who)) { strlcpy(id, cid, sizeof(id)); matches++; }
+    }
+    cJSON_Delete(doc);
+    if (matches != 1) {
+        snprintf(err, err_len, matches ? "Plusieurs bornes correspondent : préciser (voir get_ev_chargers)"
+                                       : "Borne inconnue (voir get_ev_chargers)");
+        return NULL;
+    }
+    char msg[96] = "";
+    esp_err_t e = ocpp_do(action, id, NULL, NULL, (int)amps, msg, sizeof(msg));
+    if (e != ESP_OK) { snprintf(err, err_len, "%s", msg[0] ? msg : esp_err_to_name(e)); return NULL; }
+    ESP_LOGI(TAG, "%s : borne %s %s", mcp_caller_name(), id, action);
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddStringToObject(out, "charger", id);
+    cJSON_AddStringToObject(out, "action", action);
+    cJSON_AddBoolToObject(out, "sent", true);
+    cJSON_AddStringToObject(out, "next", "La borne répond en quelques secondes : relire avec get_ev_chargers.");
+    return finish(out);
 }
 
 // ----------------------------------------------------------------------------
@@ -1175,11 +1311,70 @@ static const mcp_tool_t TOOLS[] = {
       "Abonnement électrique configuré et prix de chaque période tarifaire.",
       NO_ARGS, false, tool_tariffs },
     { "get_energy_advice", "Conseils d'économie",
-      "Conseils et alertes d'économie d'énergie calculés par la box (veille, pics, Tempo, météo...).",
+      "Conseils et alertes d'économie d'énergie calculés par la box (veille, pics, Tempo, météo...). "
+      "Abonnement (subscription) : plus fort appel au sens du Linky (peakVA, filtre de coupure du compteur, "
+      "pas les pics de quelques secondes), pic instantané (instantVA, information seulement), seuil de "
+      "coupure (cutVA = 1,3 x l'abonnement), verdict et palier conseillé.",
       NO_ARGS, false, tool_advice },
     { "get_load_shedding", "Délestage",
-      "État du délestage : prises coupées pour ne pas dépasser la puissance souscrite.",
+      "Délestage par paliers : état (en cours, paliers appliqués), charge vue par le compteur en % de son "
+      "seuil de coupure (cutPercent ; le Linky coupe à 1,3 x l'abonnement tenu plusieurs minutes, "
+      "cutVA), paliers dans l'ordre (prise, borne OCPP, routeur solaire, thermostats), déclenchement, "
+      "rallumage, journal des délestages et bilan du mois (coupures évitées).",
       NO_ARGS, false, tool_load_shedding },
+    { "set_load_shedding", "Régler le délestage",
+      "Modifie le délestage (champs facultatifs) ou rallume tout (restoreNow). tiers remplace TOUTE la liste, "
+      "dans l'ordre, du moins gênant au plus gênant : relire d'abord get_load_shedding et renvoyer la liste "
+      "complète. Types : plug (ieee de list_devices, coupée), evse (id OCPP de get_ev_chargers, amps : courant "
+      "réduit, 6 A minimum, 0 = charge suspendue), router (routeur solaire en pause), thermo (mode 1 = -1 °C, "
+      "2 = -2 °C, 3 = hors-gel ; zones : uid de get_heating, vide = toutes). trigger : linky (recommandé : "
+      "avant que le compteur coupe, à linkyPercent % de son seuil), meter (signal du compteur seulement), "
+      "minute (moyenne 1 min >= anticipationPercent % de l'abonnement). Rallumage : un palier après "
+      "restoreMinutes min sous restorePercent % de l'abonnement (0 = jamais). Résumer le changement à "
+      "l'utilisateur avant de l'appliquer.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"trigger\":{\"type\":\"string\",\"enum\":[\"linky\",\"meter\",\"minute\"]},"
+      "\"linkyPercent\":{\"type\":\"integer\",\"minimum\":50,\"maximum\":100},"
+      "\"anticipationPercent\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100},"
+      "\"restoreMinutes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":240},"
+      "\"restorePercent\":{\"type\":\"integer\",\"minimum\":10,\"maximum\":100},"
+      "\"tiers\":{\"type\":\"array\",\"maxItems\":12,\"items\":{\"type\":\"object\",\"properties\":{"
+        "\"type\":{\"type\":\"string\",\"enum\":[\"plug\",\"evse\",\"router\",\"thermo\"]},"
+        "\"ieee\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},"
+        "\"amps\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":80},"
+        "\"mode\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3},"
+        "\"zones\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}},"
+        "\"required\":[\"type\"]}},"
+      "\"restoreNow\":{\"type\":\"boolean\",\"description\":\"Rallumer tout de suite\"}},"
+      "\"additionalProperties\":false}",
+      true, tool_set_load_shedding },
+    { "get_solar_router", "Routeur solaire",
+      "Routeur solaire tout ou rien : surplus mesuré, charges allumées sur le surplus par priorité "
+      "(état, raison, temps de marche du jour), borne go-e chargée sur le surplus, réglages et appareils "
+      "possibles (candidates).",
+      NO_ARGS, false, tool_solar_router },
+    { "set_solar_router", "Régler le routeur solaire",
+      "Active ou met en veille le routeur (enabled) et/ou modifie ses réglages (config : mêmes champs que "
+      "get_solar_router : margin, onDelay, offDelay, manualPause, dayEnd, charger {ieee, enabled}, loads "
+      "[{ieee, name, power, minOn, minOff, from, to, goal, hc}] ; loads remplace toute la liste). Résumer le "
+      "changement à l'utilisateur avant de l'appliquer.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"enabled\":{\"type\":\"boolean\"},"
+      "\"config\":{\"type\":\"object\"}},\"additionalProperties\":false}",
+      true, tool_set_solar_router },
+    { "get_ev_chargers", "Bornes de recharge",
+      "Bornes de recharge OCPP connectées à la box : état (libre, branchée, en charge, défaut), puissance, "
+      "énergie de la session, courant max, approbation.",
+      NO_ARGS, false, tool_ev_chargers },
+    { "control_ev_charger", "Commander une borne",
+      "Commande une borne OCPP (get_ev_chargers) : start (démarrer la charge), stop (arrêter), limit (courant "
+      "max en A, amps). Le délestage peut réduire le courant en plus de cette limite.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"charger\":{\"type\":\"string\",\"description\":\"Identifiant OCPP ou nom de la borne\"},"
+      "\"action\":{\"type\":\"string\",\"enum\":[\"start\",\"stop\",\"limit\"]},"
+      "\"amps\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":80}},"
+      "\"required\":[\"charger\",\"action\"],\"additionalProperties\":false}",
+      true, tool_control_ev_charger },
     { "get_heating", "Chauffage",
       "Thermostats virtuels de la box : zones, température mesurée, consigne, mode et état de chauffe.",
       NO_ARGS, false, tool_heating },

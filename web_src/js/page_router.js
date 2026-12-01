@@ -314,6 +314,8 @@
   function save() {
     var bad = cfg.loads.filter(function(c) { return !c.ieee; });
     if (bad.length) { A.showAlert('Choisissez un appareil pour chaque charge', 'danger'); return; }
+    var half = cfg.loads.filter(function(c) { return !!c.from !== !!c.to || (c.from && c.from === c.to); });
+    if (half.length) { A.showAlert('Plage horaire : indiquez un début et une fin différents, ou aucun des deux', 'danger'); return; }
     if (cfg.charger && cfg.charger.enabled && !cfg.charger.ieee) { A.showAlert('Choisissez la borne de recharge', 'danger'); return; }
     $('#rt-save').prop('disabled', true);
     A.postJSON('/api/router', cfg).done(function(d) {

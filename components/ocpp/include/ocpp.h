@@ -49,6 +49,19 @@ void ocpp_ws_rx(int fd, const char *text, size_t len);
 void ocpp_ws_closed(int fd);
 
 // --- Page / API ---------------------------------------------------------------
+/**
+ * Delestage : courant max de la borne id pendant le delestage (amps >= 6,
+ * 0 = suspendue), par un profil de charge a part (au-dessus de la limite
+ * reglee) ; amps < 0 : profil retire, la limite reglee reprend.
+ */
+esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len);
+
+/** Nom (sinon identifiant) et puissance en cours (W, -1 inconnue) d'une borne approuvee. */
+bool ocpp_charger_info(const char *id, char *name, size_t len, double *power_w);
+
+/** Passerelle demarree (ocpp_init fait). */
+bool ocpp_ready(void);
+
 /** Etat pour GET /api/ocpp. free(). */
 char *ocpp_json(void);
 /** Action de la page : approve, reject, delete, settings (name, password), start, stop, limit (value), reset. */

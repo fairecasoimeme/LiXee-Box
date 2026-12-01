@@ -20,10 +20,12 @@
 
   var TOOLS = 'appareils et leurs valeurs &middot; &eacute;lectricit&eacute; en ce moment &middot; ' +
     'historique d\'&eacute;nergie &middot; historique des prises &middot; compteur Linky &middot; tarifs &middot; ' +
-    'conseils &middot; d&eacute;lestage &middot; chauffage &middot; r&egrave;gles &middot; sc&egrave;nes &middot; ' +
+    'conseils et abonnement &middot; d&eacute;lestage &middot; routeur solaire &middot; bornes de recharge &middot; chauffage &middot; r&egrave;gles &middot; sc&egrave;nes &middot; ' +
     'notifications &middot; &eacute;tat de la box';
   var CONTROLS = 'allumer, &eacute;teindre, ouvrir, fermer ou positionner un appareil (prises, lumi&egrave;res, volets) ' +
-    '&middot; lancer une sc&egrave;ne &middot; r&eacute;gler le chauffage (consigne, mode, hors-gel)';
+    '&middot; lancer une sc&egrave;ne &middot; r&eacute;gler le chauffage (consigne, mode, hors-gel) ' +
+    '&middot; r&eacute;gler le d&eacute;lestage (paliers, d&eacute;clenchement) ou tout rallumer &middot; r&eacute;gler le routeur solaire ' +
+    '&middot; d&eacute;marrer, arr&ecirc;ter ou limiter une borne de recharge';
   var ADVANCED = 'lire et &eacute;crire des attributs Zigbee (r&eacute;glages des appareils, sens d\'un moteur de volet...) ' +
     '&middot; cr&eacute;er, modifier, activer ou supprimer des r&egrave;gles';
 
@@ -147,7 +149,7 @@
             '<div class="form-check mt-2">' +
               '<input class="form-check-input" type="checkbox" id="mcp-new-control">' +
               '<label class="form-check-label" for="mcp-new-control">Autoriser les commandes ' +
-                '<span class="text-muted small">(allumer, &eacute;teindre, volets, sc&egrave;nes, chauffage)</span></label>' +
+                '<span class="text-muted small">(allumer, &eacute;teindre, volets, sc&egrave;nes, chauffage, d&eacute;lestage, routeur, bornes)</span></label>' +
             '</div>' +
             '<div class="form-check">' +
               '<input class="form-check-input" type="checkbox" id="mcp-new-admin">' +

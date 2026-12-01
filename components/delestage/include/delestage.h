@@ -1,22 +1,34 @@
 #pragma once
 // ============================================================================
-// Delestage (portage de delestage.cpp de la LiXee-Box v2.26)
+// Delestage par paliers (page Config > Delestage)
 //
-// Sur depassement de la puissance souscrite signale par le compteur (ADPS en
-// mode historique, bit 7 de STGE en mode standard), les prises choisies dans
-// Config Energie sont coupees et leur etat precedent (0006/0000) memorise dans
-// /littlefs/config/delestage.json (format de la LiXee-Box).
-//   - re-coupure, au plus une fois par minute, d'une prise rallumee a la main ;
-//   - delestage anticipe (option) : coupure des que la charge moyenne sur
-//     1 minute atteint delestageAnticipPct % de la puissance souscrite (en
-//     triphase : la phase la plus chargee) ;
-//   - rallumage automatique apres delestageRestoreMin minutes sous
-//     delestageRestorePct % (0 minute : jamais), ou manuel. Seules les prises
-//     allumees avant la coupure sont rallumees.
+// Paliers ordonnes, du moins genant au plus genant : prise (coupee), borne
+// OCPP (courant reduit ou suspendue, profil de charge a part retire ensuite),
+// routeur solaire (en pause), thermostats (-1 °C, -2 °C ou hors-gel, sans
+// toucher a la consigne enregistree). Un palier a la fois, le suivant apres
+// 30 s (60 s en moyenne 1 min) si la charge reste trop haute.
+//
+// Declenchement ("trigger") :
+//   - "linky" (defaut) : la box reproduit le filtre de coupure du Linky
+//     (power_stats, Enedis-NOI-CPT_54E par. 7) et deleste quand il atteint
+//     linkyPercent % du seuil de coupure (1,3 x l'abonnement) alors que la
+//     charge du moment y est encore ; un pic de quelques secondes ne declenche
+//     rien. Sans mesure du filtre : signal du compteur ;
+//   - "meter" : signal du compteur seulement (ADPS historique, STGE bit 7) ;
+//   - "minute" : moyenne sur 1 minute >= delestageAnticipPct % de
+//     l'abonnement, ou signal du compteur.
+// Rallumage : un palier a la fois, dans l'ordre inverse, apres
+// delestageRestoreMin minutes sous delestageRestorePct % (0 : jamais), ou
+// manuel (tout). Une prise eteinte avant le delestage reste eteinte ; une
+// prise rallumee a la main pendant le delestage est recoupee (1 fois/min).
+// Fichiers : /littlefs/config/delestage_cfg.json (paliers), delestage.json
+// (etat), delestage_log.json (journal, 30 derniers).
 // ============================================================================
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "esp_err.h"
+#include "cJSON.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,13 +37,25 @@ extern "C" {
 /** Relit l'etat (delestage en cours au redemarrage) et demarre la tache. */
 esp_err_t delestage_init(void);
 
-/** Delestage en cours (prises coupees sur depassement). */
+/** Delestage en cours (au moins un palier applique). */
 bool delestage_is_active(void);
+
+/** Routeur solaire en pause : son palier est applique (ou, sans palier routeur, tout delestage). */
+bool delestage_router_paused(void);
+
+/**
+ * Configuration (page, IA) : champs facultatifs trigger ("linky" | "meter" |
+ * "minute"), linkyPercent (50..100), anticipationPercent, restoreMinutes,
+ * restorePercent, tiers [{type "plug" ieee | "evse" id amps | "router" |
+ * "thermo" mode zones[]}]. Paliers changes pendant un delestage : tout est
+ * d'abord retabli.
+ */
+esp_err_t delestage_save_config(const cJSON *cfg, char *msg, size_t len);
 
 /** Demande de rallumage manuel (route web), executee par la tache. false si aucun delestage. */
 bool delestage_request_restore(void);
 
-/** Etat pour GET /api/delestage, a liberer par free(). */
+/** Etat, paliers, journal et bilan du mois pour GET /api/delestage, a liberer par free(). */
 char *delestage_json(void);
 
 #ifdef __cplusplus

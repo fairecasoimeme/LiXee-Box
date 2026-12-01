@@ -83,6 +83,7 @@ typedef struct {
     int   matter_ep;                     // endpoint Matter memorise (0 : aucun)
 
     // --- Etat (RAM) ---
+    int     shed;                        // delestage : 0 aucun, 1 -1 °C, 2 -2 °C, 3 hors-gel
     float   current_temp;
     bool    sensor_valid;
     uint8_t sensor_reason;               // 0 OK, 1 introuvable, 2 sans temperature, 3 trop ancien
@@ -505,6 +506,17 @@ static void apply_output(zone_t *t, bool desired, int64_t now)
     }
 }
 
+/** Consigne de regulation : consigne, reduite pendant un delestage. */
+static float reg_setpoint(const zone_t *t)
+{
+    if (!t->shed) return t->setpoint;
+    if (t->shed == 3) return t->heating ? t->frost_temp : 40.0f;          // froid : arret
+    float d = t->shed == 2 ? 2.0f : 1.0f;
+    if (!t->heating) return t->setpoint + d;
+    float sp = t->setpoint - d;
+    return sp < t->frost_temp ? t->frost_temp : sp;
+}
+
 static void regulation_tick(void)
 {
     int64_t now = now_ms();
@@ -546,7 +558,8 @@ static void regulation_tick(void)
             } else if (inhibit) {
                 desired = false;                 // integrale gelee
             } else if (action_based(t)) {
-                float error = t->heating ? (t->setpoint - tc) : (tc - t->setpoint);
+                float sp = reg_setpoint(t);
+                float error = t->heating ? (sp - tc) : (tc - sp);
                 if (error > HYSTERESIS_C) desired = true;
                 else if (error < -HYSTERESIS_C) desired = false;
                 else desired = t->output;
@@ -555,7 +568,8 @@ static void regulation_tick(void)
                 // TPI : rapport cyclique recalcule a chaque debut de cycle
                 if (t->cycle_start_ms == 0 || now - t->cycle_start_ms >= (int64_t)t->tpi_cycle_s * 1000) {
                     t->cycle_start_ms = now;
-                    float error = t->heating ? (t->setpoint - tc) : (tc - t->setpoint);
+                    float sp = reg_setpoint(t);
+                    float error = t->heating ? (sp - tc) : (tc - sp);
                     t->integral += error;
                     if (t->ki > 0.0f) {          // anti-windup : Ki x integrale dans [0, 1]
                         float imax = 1.0f / t->ki;
@@ -776,8 +790,10 @@ char *thermostat_status_json(void)
         refresh_sensors(t);
         cJSON *o = cJSON_CreateObject();
         cJSON_AddNumberToObject(o, "id", i);
+        cJSON_AddNumberToObject(o, "uid", t->uid);
         cJSON_AddStringToObject(o, "name", t->name);
         cJSON_AddNumberToObject(o, "enabled", t->enabled ? 1 : 0);
+        if (t->shed) cJSON_AddNumberToObject(o, "shed", t->shed);
         cJSON_AddNumberToObject(o, "heating", t->heating ? 1 : 0);
         cJSON_AddNumberToObject(o, "setpoint", round1(t->setpoint));
         cJSON_AddNumberToObject(o, "frostTemp", round1(t->frost_temp));
@@ -1384,6 +1400,20 @@ bool thermostat_set_frost(int id, bool on)
     unlock();
     post_sync();
     return ok;
+}
+
+void thermostat_set_shed(uint32_t uid, int mode)
+{
+    if (mode < 0 || mode > 3) mode = 0;
+    lock();
+    for (int i = 0; i < s_count; i++) {
+        zone_t *t = &s_z[i];
+        if (uid && t->uid != uid) continue;
+        if (t->shed == mode) continue;
+        t->shed = mode;
+        t->cycle_start_ms = 0;                   // nouveau cycle TPI avec la consigne reduite
+    }
+    unlock();
 }
 
 bool thermostat_set_mode(int id, bool heating)

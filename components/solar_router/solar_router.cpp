@@ -178,6 +178,8 @@ static bool write_json(const char *path, cJSON *j)
     if (f) ok = (fclose(f) == 0) && ok;
     cJSON_free(t);
     if (!ok) { remove(tmp); return false; }
+    // rename remplace la cible d'un coup ; ne la supprimer que s'il echoue
+    if (rename(tmp, path) == 0) return true;
     remove(path);
     return rename(tmp, path) == 0;
 }
@@ -613,7 +615,7 @@ static void tick_locked(int64_t now, double dt)
         }
     }
     s_night = mins >= 18 * 60 || mins < s_cfg.day_end;
-    s_deles = delestage_is_active();
+    s_deles = delestage_router_paused();
 
     // 1. Etat des charges, compteurs, actions manuelles
     s_routed = 0;

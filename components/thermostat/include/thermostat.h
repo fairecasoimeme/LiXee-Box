@@ -70,6 +70,12 @@ bool thermostat_set_setpoint(int id, float value);
 bool thermostat_set_force(int id, int mode);       // 0 auto, 1 marche, 2 arret
 bool thermostat_set_mode(int id, bool heating);
 bool thermostat_set_frost(int id, bool on);
+/**
+ * Delestage : zone d'uid (0 = toutes) regulee sur une consigne reduite, sans
+ * toucher a la consigne enregistree. mode 0 aucun, 1 -1 °C, 2 -2 °C,
+ * 3 hors-gel (en froid : +1 / +2 °C, arret).
+ */
+void thermostat_set_shed(uint32_t uid, int mode);
 bool thermostat_toggle(int id);
 bool thermostat_delete(int id);
 

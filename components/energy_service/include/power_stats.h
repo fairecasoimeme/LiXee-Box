@@ -44,6 +44,14 @@ char *power_stats_summary_json(void);
 /** Charge de la derniere minute en % de la limite (phase la plus chargee en triphase), -1 si inconnue. */
 int power_stats_minute_load_pct(void);
 
+/**
+ * Filtre de coupure du Linky (meme calcul que le compteur) : sortie du filtre
+ * (filt) et charge du moment (now), en % du seuil de coupure (1,3 x
+ * l'abonnement ; triphase : la phase la plus haute). false si inconnu
+ * (abonnement non saisi, pas de mesure depuis 1 min).
+ */
+bool power_stats_cut_state(int *filt, int *now);
+
 /** Prochain changement de tarif observe "HH:MM" ; false si inconnu (Base, pas assez d'observations). */
 bool power_stats_next_change(char *out, size_t len);
 

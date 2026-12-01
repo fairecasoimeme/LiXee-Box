@@ -71,6 +71,7 @@ typedef struct {
     int      tx_id;
     double   tx_start_wh, session_wh;
     int      limit_a;           // dernier courant max demande (-1 : aucun)
+    int      shed_a;            // delestage : courant impose (-1 : aucun)
     uint32_t next_uid;
     pend_t   pend[MAX_PEND];
 } cp_t;
@@ -148,6 +149,7 @@ static void reset_state(cp_t *c)
     c->soc = -1;
     c->phases = 0;
     c->limit_a = -1;
+    c->shed_a = -1;
 }
 
 // ----------------------------------------------------------------------------
@@ -180,7 +182,8 @@ static void save_locked(void)
     bool ok = f && fwrite(t, 1, strlen(t), f) == strlen(t);
     if (f) ok = (fclose(f) == 0) && ok;
     cJSON_free(t);
-    if (ok) { remove(CFG_PATH); rename(CFG_PATH ".tmp", CFG_PATH); }
+    // rename remplace la cible d'un coup ; ne la supprimer que s'il echoue
+    if (ok && rename(CFG_PATH ".tmp", CFG_PATH) != 0) { remove(CFG_PATH); rename(CFG_PATH ".tmp", CFG_PATH); }
     else remove(CFG_PATH ".tmp");
 }
 
@@ -295,14 +298,18 @@ static void trigger(cp_t *c, const char *msg)
 #define MV_FULL  "Energy.Active.Import.Register,Power.Active.Import,Current.Import,Voltage,Current.Offered,SoC"
 #define MV_BASIC "Energy.Active.Import.Register,Power.Active.Import,Current.Import"
 
-/** Courant max (A) : profil par defaut des sessions, sans date (Relative) puis date (Absolute) si refuse. */
-static void set_limit(cp_t *c, int amps, bool absolute)
+/**
+ * Courant max (A) : profil par defaut des sessions, sans date (Relative) puis
+ * date (Absolute) si refuse. shed : profil du delestage (id 43, niveau 1, au-
+ * dessus de la limite reglee, id 42 niveau 0).
+ */
+static void set_profile(cp_t *c, int amps, bool absolute, bool shed)
 {
     cJSON *p = cJSON_CreateObject();
     cJSON_AddNumberToObject(p, "connectorId", 1);
     cJSON *pr = cJSON_AddObjectToObject(p, "csChargingProfiles");
-    cJSON_AddNumberToObject(pr, "chargingProfileId", 42);
-    cJSON_AddNumberToObject(pr, "stackLevel", 0);
+    cJSON_AddNumberToObject(pr, "chargingProfileId", shed ? 43 : 42);
+    cJSON_AddNumberToObject(pr, "stackLevel", shed ? 1 : 0);
     cJSON_AddStringToObject(pr, "chargingProfilePurpose", "TxDefaultProfile");
     cJSON_AddStringToObject(pr, "chargingProfileKind", absolute ? "Absolute" : "Relative");
     cJSON *sc = cJSON_AddObjectToObject(pr, "chargingSchedule");
@@ -317,9 +324,13 @@ static void set_limit(cp_t *c, int amps, bool absolute)
     cJSON_AddNumberToObject(e, "startPeriod", 0);
     cJSON_AddNumberToObject(e, "limit", amps);
     cJSON_AddItemToArray(per, e);
-    c->limit_a = amps;
-    call(c, "SetChargingProfile", p, absolute ? 2 : 1);
+    if (shed) c->shed_a = amps;
+    else c->limit_a = amps;
+    // arg : 1 limite sans date, 2 avec date, 3 delestage sans date, 4 avec date
+    call(c, "SetChargingProfile", p, (shed ? 2 : 0) + (absolute ? 2 : 1));
 }
+
+static void set_limit(cp_t *c, int amps, bool absolute) { set_profile(c, amps, absolute, false); }
 
 // ----------------------------------------------------------------------------
 // Reception
@@ -454,6 +465,8 @@ static void handle_result(cp_t *c, const char *uid, const cJSON *p, bool error)
         change_config(c, "MeterValuesSampledData", MV_BASIC, 0);
     if (!ok && !strcmp(pd->action, "SetChargingProfile") && pd->arg == 1 && c->limit_a >= 0)
         set_limit(c, c->limit_a, true);
+    if (!ok && !strcmp(pd->action, "SetChargingProfile") && pd->arg == 3 && c->shed_a >= 0)
+        set_profile(c, c->shed_a, true, true);
     pd->uid[0] = '\0';
 }
 
@@ -671,6 +684,16 @@ static void ocpp_task(void *arg)
                 change_config(c, "MeterValuesSampledData", MV_FULL, 1);
                 trigger(c, "StatusNotification");
                 trigger(c, "MeterValues");
+                // Delestage : limite encore en cours renvoyee, sinon levee. La
+                // borne garde le profil 43 : leve pendant qu'elle etait
+                // deconnectee (ou box redemarree), il la briderait pour de bon
+                if (c->shed_a >= 0) {
+                    set_profile(c, c->shed_a, false, true);
+                } else {
+                    cJSON *p = cJSON_CreateObject();
+                    cJSON_AddNumberToObject(p, "id", 43);
+                    call(c, "ClearChargingProfile", p, 0);
+                }
             }
         }
         unlock();
@@ -680,6 +703,45 @@ static void ocpp_task(void *arg)
 // ----------------------------------------------------------------------------
 // API
 // ----------------------------------------------------------------------------
+
+esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len)
+{
+    if (!s_mx) { strlcpy(msg, "module OCPP absent", len); return ESP_ERR_INVALID_STATE; }
+    lock();
+    cp_t *c = id ? by_id(id) : NULL;
+    esp_err_t e = ESP_OK;
+    if (!c || !c->approved) { strlcpy(msg, "borne inconnue", len); e = ESP_ERR_NOT_FOUND; }
+    else if (c->fd < 0) { strlcpy(msg, "borne déconnectée", len); e = ESP_ERR_INVALID_STATE; c->shed_a = amps >= 0 ? amps : -1; }
+    else if (amps >= 0) {
+        set_profile(c, amps, false, true);
+        snprintf(msg, len, "%s : %d A (délestage)", c->id, amps);
+    } else {
+        c->shed_a = -1;
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddNumberToObject(p, "id", 43);
+        call(c, "ClearChargingProfile", p, 0);
+        snprintf(msg, len, "%s : délestage levé", c->id);
+    }
+    unlock();
+    return e;
+}
+
+bool ocpp_ready(void)
+{
+    return s_mx != NULL;
+}
+
+bool ocpp_charger_info(const char *id, char *name, size_t len, double *power_w)
+{
+    if (!s_mx || !id) return false;
+    lock();
+    cp_t *c = by_id(id);
+    bool ok = c && c->approved;
+    if (ok && name && len) strlcpy(name, c->name[0] ? c->name : c->id, len);
+    if (ok && power_w) *power_w = (c->fd >= 0 && c->has_power) ? c->power_w : -1;
+    unlock();
+    return ok;
+}
 
 esp_err_t ocpp_init(void)
 {

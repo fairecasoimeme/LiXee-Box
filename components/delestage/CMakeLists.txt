@@ -5,6 +5,7 @@ idf_component_register(
         "include"
     REQUIRES
         esp_common
+        json
     PRIV_REQUIRES
         log
         json
@@ -16,4 +17,6 @@ idf_component_register(
         config_manager
         notifications
         ip_devices
+        ocpp
+        thermostat
 )

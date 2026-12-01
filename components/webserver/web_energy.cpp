@@ -619,6 +619,18 @@ static esp_err_t delestage_restore_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"status\":\"pending\"}");
 }
 
+// POST /api/delestage/config : paliers et declenchement (voir delestage.h)
+static esp_err_t delestage_config_handler(httpd_req_t *req)
+{
+    cJSON *j = read_body_json(req);
+    if (!j) return send_status(req, "400 Bad Request", "JSON invalide");
+    char msg[96];
+    esp_err_t e = delestage_save_config(j, msg, sizeof(msg));
+    cJSON_Delete(j);
+    if (e != ESP_OK) return send_status(req, "400 Bad Request", msg);
+    return send_status(req, "200 OK", msg);
+}
+
 void web_energy_register(httpd_handle_t server)
 {
     static const struct { const char *uri; httpd_method_t method; esp_err_t (*fn)(httpd_req_t *); } routes[] = {
@@ -646,6 +658,7 @@ void web_energy_register(httpd_handle_t server)
         { "/api/energy/plugs",              HTTP_GET,  plugs_handler },
         { "/api/delestage",                 HTTP_GET,  delestage_get_handler },
         { "/api/delestage/restore",         HTTP_POST, delestage_restore_handler },
+        { "/api/delestage/config",          HTTP_POST, delestage_config_handler },
         { "/api/energy/submeters",          HTTP_GET,  submeters_get_handler },
         { "/api/energy/submeters",          HTTP_POST, submeters_post_handler },
         { "/api/energy/submeters/eligible", HTTP_GET,  submeters_eligible_handler },

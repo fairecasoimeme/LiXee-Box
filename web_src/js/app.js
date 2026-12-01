@@ -133,6 +133,13 @@
     CHART_LIBS: CHART_LIBS,
     params: function() { return routeParams; },
     modules: function() { return activeModules; },
+    // Modules connus (lecture de /api/system/info faite) ; au plus 3 s d'attente
+    modulesReady: function() {
+      var d = $.Deferred();
+      modulesDef.always(function() { d.resolve(); });
+      setTimeout(function() { d.resolve(); }, 3000);
+      return d.promise();
+    },
     refreshModules: refreshModules
   };
 
@@ -186,8 +193,10 @@
   // faisait /modules.js sur la LiXee-Box. Masques et non retires : la page
   // Système > Modules les reaffiche (refreshModules) et reprend leurs icones.
   var activeModules = {};
+  var modulesDef = $.Deferred();          // resolu a la premiere lecture des modules
   function applyModules(mods) {
     activeModules = mods;
+    modulesDef.resolve();
     $('[data-mod]').each(function() {
       var wanted = String($(this).attr('data-mod')).split(',');
       var present = wanted.some(function(m) { return mods[$.trim(m)]; });
@@ -2028,6 +2037,10 @@
   // Bandeau du routeur solaire (tableau de bord) : une pastille d'etat, une
   // phrase, le cumul du jour. Le titre reprend l'icone du menu Routeur solaire.
   function loadRouterStrip(gen) {
+    if (modulesDef.state() === 'pending') {         // ouverture directe (F5) : modules pas encore lus
+      modulesDef.done(function() { if (energyAlive(gen)) loadRouterStrip(gen); });
+      return null;
+    }
     if (!activeModules.router) { $('#rt-strip').hide(); return null; }
     return $.ajax({ url: '/api/router', dataType: 'json', cache: false, global: false }).done(function(d) {
       if (!energyAlive(gen)) return;
@@ -3150,16 +3163,16 @@
                 '<div class="mb-3"><label class="form-label">Surface habitable (en m&sup2;)</label><input class="form-control" id="cfg-shon" type="text"></div>' +
                 '<h5>Tarifs <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#tarifLinky">+/-</button></h5>' +
                 '<div class="collapse" id="tarifLinky">' +
-                  '<div class="alert alert-light border small py-2">Saisis les prix <b>TTC</b> de ta facture (ou de la grille de ton fournisseur) : la box n\'ajoute pas de TVA. ' +
-                    'Avec des prix TTC, laisse l\'accise et la CTA &agrave; 0 : elles sont d&eacute;j&agrave; comprises, l\'accise dans le prix du kWh, la CTA dans l\'abonnement. ' +
+                  '<div class="alert alert-light border small py-2">Saisissez les prix <b>TTC</b> de votre facture (ou de la grille de votre fournisseur) : la box n\'ajoute pas de TVA. ' +
+                    'Avec des prix TTC, laissez l\'accise et la CTA &agrave; 0 : elles sont d&eacute;j&agrave; comprises, l\'accise dans le prix du kWh, la CTA dans l\'abonnement. ' +
                     'Elles ne servent qu\'avec des prix hors taxes.</div>' +
                   '<div class="mb-3"><label>Tarif abonnement (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAbo" type="text">' +
                     '<div class="form-text">Prix TTC de l\'abonnement, CTA comprise.</div>' +
                     '<div class="form-text text-warning-emphasis" id="cfg-aboMissing" style="display:none">L\'abonnement n\'est pas saisi : les co&ucirc;ts sont sous-estim&eacute;s.</div></div>' +
                   '<div class="mb-3"><label>Accise sur l\'Electricit&eacute; (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifCSPE" type="text">' +
-                    '<div class="form-text">Ancienne CSPE, ligne &laquo; Accise sur l\'&eacute;lectricit&eacute; &raquo; de la facture. Seulement avec des prix hors taxes : avec des prix TTC, laisse 0 (d&eacute;j&agrave; dans le prix du kWh).</div></div>' +
+                    '<div class="form-text">Ancienne CSPE, ligne &laquo; Accise sur l\'&eacute;lectricit&eacute; &raquo; de la facture. Seulement avec des prix hors taxes : avec des prix TTC, laissez 0 (d&eacute;j&agrave; dans le prix du kWh).</div></div>' +
                   '<div class="mb-3"><label>CTA (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifCTA" type="text">' +
-                    '<div class="form-text">Contribution Tarifaire d\'Acheminement, ligne &laquo; CTA &raquo; de la facture, ramen&eacute;e au mois. Seulement avec un abonnement hors taxes : avec un abonnement TTC, laisse 0 (d&eacute;j&agrave; dedans).</div></div>' +
+                    '<div class="form-text">Contribution Tarifaire d\'Acheminement, ligne &laquo; CTA &raquo; de la facture, ramen&eacute;e au mois. Seulement avec un abonnement hors taxes : avec un abonnement TTC, laissez 0 (d&eacute;j&agrave; dedans).</div></div>' +
                   '<div class="mb-3"><label>Tarif BASE/HC/EJPHN/BBRHCJB/EASF01 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx2" type="text"></div>' +
                   '<div class="mb-3"><label>Tarif HP/EJPHPM/BBRHPJB/EASF02 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx3" type="text"></div>' +
                   '<div class="mb-3"><label>Tarif BBRHCJW/EASF03 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx4" type="text"></div>' +
@@ -3170,22 +3183,8 @@
                   '<div class="mb-3"><label>Tarif EASF08 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx9" type="text"></div>' +
                   '<div class="mb-3"><label>Tarif EASF09 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx10" type="text"></div>' +
                 '</div>' +
-                '<h5>D&eacute;lestage automatique <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#delestageBox">+/-</button></h5>' +
-                '<div class="collapse" id="delestageBox">' +
-                  '<div id="dl-state" class="mb-2"></div>' +
-                  '<h6>Prise(s) connect&eacute;e(s) :</h6>' +
-                  '<div id="dl-plugs" class="mb-2"><span class="text-muted">Chargement...</span></div>' +
-                  '<div class="form-text mb-2">En cas de d&eacute;passement de la puissance souscrite signal&eacute; par le compteur, ces prises sont coup&eacute;es.</div>' +
-                  '<h6 class="mt-3">Rallumage automatique</h6>' +
-                  '<div class="row g-2">' +
-                    '<div class="col-sm-6"><label for="cfg-dlRestoreMin">Apr&egrave;s (minutes, 0 = jamais)</label><input class="form-control" id="cfg-dlRestoreMin" type="number" min="0" max="240"></div>' +
-                    '<div class="col-sm-6"><label for="cfg-dlRestorePct">Sous (% de la puissance souscrite)</label><input class="form-control" id="cfg-dlRestorePct" type="number" min="10" max="100"></div>' +
-                  '</div>' +
-                  '<small class="text-muted">Seules les prises allum&eacute;es avant la coupure sont rallum&eacute;es. La puissance est jug&eacute;e sur sa moyenne sur 1 minute, la dur&eacute;e sur laquelle le Linky coupe.</small>' +
-                  '<h6 class="mt-3">D&eacute;lestage anticip&eacute;</h6>' +
-                  '<label for="cfg-dlAnticip">Couper d&egrave;s que la moyenne sur 1 minute atteint (% de la puissance souscrite, 0 = seulement sur signal du compteur)</label>' +
-                  '<input class="form-control" id="cfg-dlAnticip" type="number" min="0" max="100">' +
-                '</div>' +
+                '<h5>D&eacute;lestage</h5>' +
+                '<p class="small text-muted mb-0">Paliers (prises, bornes, routeur, thermostats), d&eacute;clenchement et journal : <a href="#configDelestage">Config &rsaquo; D&eacute;lestage</a>.</p>' +
                 '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
               '</form>' +
               '<h5 class="mt-4">Historique <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#histBox">+/-</button></h5>' +
@@ -3338,16 +3337,9 @@
       var ipd = ((ipr && ipr.devices) || []).map(function(d) {
         return { ieee: d.id, alias: d.alias, model: d.label || d.model, onoff: d.onoff, temperature: d.temperature };
       });
-      // Delestage : prises et relais pilotables en marche/arret
+      // Prises et relais pilotables en marche/arret (frises ci-dessous)
       var plugs = zb.filter(function(d) { return d && d.onoff; })
         .concat(ipd.filter(function(d) { return d.onoff; }));
-      $('#dl-plugs').html(plugs.length ? '' : '<span class="text-muted">Aucune prise d&eacute;tect&eacute;e.</span>');
-      plugs.forEach(function(d) {
-        var id = 'dl-' + d.ieee;
-        $('#dl-plugs').append('<div class="form-check"><input type="checkbox" class="form-check-input dl-plug" id="' + escHtml(id) +
-          '" value="' + escHtml(d.ieee) + '"><label class="form-check-label" for="' + escHtml(id) + '">' +
-          escHtml((d.alias || d.model || d.ieee) + ' (' + d.ieee + ')') + '</label></div>');
-      });
 
       // Frises marche / arret : memes prises que le delestage
       $('#plug-hist-list').html(plugs.length ? '' : '<span class="text-muted">Aucune prise d&eacute;tect&eacute;e.</span>');
@@ -3404,11 +3396,6 @@
         $('#cfg-unitWater').val(cfg.unitWater || '');
         $('#cfg-tarifWater').val(cfg.tarifWater || '');
         $('#cfg-presence').val(cfg.Presence || '');
-        var dl = ',' + String(cfg.delestage || '').toUpperCase().replace(/\s/g, '') + ',';
-        $('.dl-plug').each(function() { this.checked = dl.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
-        $('#cfg-dlRestoreMin').val(cfg.delestageRestoreMin != null ? cfg.delestageRestoreMin : 5);
-        $('#cfg-dlRestorePct').val(cfg.delestageRestorePct != null ? cfg.delestageRestorePct : 80);
-        $('#cfg-dlAnticip').val(cfg.delestageAnticipPct != null ? cfg.delestageAnticipPct : 0);
         $('#cfg-presenceGraph').prop('checked', !!cfg.enablePresenceGraph);
         var ts = ',' + String(cfg.Temperature || '').toUpperCase().replace(/\s/g, '') + ',';
         $('.temp-sensor').each(function() { this.checked = ts.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
@@ -3431,10 +3418,6 @@
       e.preventDefault();
       var g = { ZLinky: $('#cfg-zlinky').val() || '', shon: parseInt($('#cfg-shon').val(), 10) || 0 };
       TARIF_KEYS.forEach(function(k) { g[k] = dec('#cfg-' + k); });
-      g.delestage = $('.dl-plug:checked').map(function() { return this.value; }).get().join(',');
-      g.delestageRestoreMin = parseInt($('#cfg-dlRestoreMin').val(), 10) || 0;
-      g.delestageRestorePct = parseInt($('#cfg-dlRestorePct').val(), 10) || 80;
-      g.delestageAnticipPct = parseInt($('#cfg-dlAnticip').val(), 10) || 0;
       // Les alertes se reglent dans Config -> Notifications
       postJSON('/api/config/general', g).then(saved('Configuration Linky enregistr&eacute;e'), failed);
     });
@@ -3442,33 +3425,6 @@
       if (!confirm('Effacer tout l\'historique de consommation et la courbe de puissance ? Cette action est d\u00e9finitive.')) return;
       postJSON('/api/energy/history/clear', { confirm: true }).then(saved('Historique effac&eacute;'), failed);
     });
-    function loadDelestage() {
-      $.getJSON('/api/delestage').done(function(d) {
-        d = d || {};
-        var h;
-        if (d.active) {
-          var cut = (d.devices || []).filter(function(x) { return x.cut; }).length;
-          h = '<div class="alert alert-warning py-2 mb-2">D&eacute;lestage en cours depuis ' + escHtml(d.since || '?') +
-              ' (' + (d.reason === 'anticipation' ? 'anticip&eacute;' : 'signal du compteur') + ') : ' + cut + ' prise(s) coup&eacute;e(s). ' +
-              '<button type="button" class="btn btn-sm btn-warning ms-2" id="dl-restore">Rallumer maintenant</button></div>';
-        } else {
-          h = '<div class="text-muted small mb-2">Aucun d&eacute;lestage en cours' + (d.lastEnd ? ' (dernier termin&eacute; le ' + escHtml(d.lastEnd) + ')' : '') + '.</div>';
-        }
-        if (d.minuteLoadPercent != null && d.minuteLoadPercent >= 0) {
-          h += '<div class="text-muted small mb-2">Charge moyenne sur 1 minute : ' + d.minuteLoadPercent + ' % de la puissance souscrite.</div>';
-        }
-        $('#dl-state').html(h);
-      });
-    }
-    loadDelestage();
-    pageInterval(loadDelestage, 30000);
-    $(document).off('click', '#dl-restore').on('click', '#dl-restore', function() {
-      postJSON('/api/delestage/restore', {}).then(function() {
-        showAlert('Rallumage demand&eacute;');
-        setTimeout(loadDelestage, 2000);
-      }, failed);
-    });
-
     $(document).off('submit','#form-production').on('submit','#form-production', function(e) {
       e.preventDefault();
       postJSON('/api/config/general', { Production: $('#cfg-production').val() || '', tarifIdxProd: dec('#cfg-tarifProd'),

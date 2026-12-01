@@ -172,6 +172,9 @@
       dragging = true;
       $(this).siblings('.oc-lim-v').text(this.value + ' A');
     });
+    // Curseur relache sur sa valeur de depart : pas de "change", le
+    // rafraichissement doit quand meme reprendre
+    $c.on('pointerup blur', '.oc-lim', function() { setTimeout(function() { dragging = false; }, 0); });
     $c.on('change', '.oc-lim', function() {
       dragging = false;
       post({ action: 'limit', id: String($(this).data('id')), value: parseInt(this.value, 10) });

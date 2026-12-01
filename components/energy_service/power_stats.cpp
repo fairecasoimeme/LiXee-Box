@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,14 @@ static const char *TAG = "PWR_STATS";
 #define PS_FILE            "/littlefs/hst/powerStats.json"
 #define PS_TICK_MS         10000u
 #define PS_SAVE_MS         3600000u     // au plus une ecriture par heure
-#define PS_WINDOW_MS       60000u       // moyenne sur 1 min : la duree qui fait couper le Linky
+#define PS_WINDOW_MS       60000u       // moyenne glissante sur 1 min (information)
+// Filtre du Linky (Enedis-NOI-CPT_54E, par. 6.2.3.11 et 7) : chaque seconde,
+// Y = B.S^2 + (1 - B).Y, B = 0,008 (constante de temps ~125 s). SMAXSN est le
+// maximum du jour de ce filtre ; le compteur coupe quand il atteint
+// (1,3 x puissance de coupure)^2, soit 1,3 x l'abonnement tenu en continu
+// (1,4 x : ~250 s, 2,5 x : ~40 s). La box le reproduit sur PAPP/SINSTS.
+#define PS_LK_KEEP         0.992        // 1 - B
+#define PS_LK_WARM_S       300.0        // avant : le filtre n'a pas encore rattrape la charge
 #define PS_PLATEAU_MIN     10           // plateau : moyenne sur 10 min consecutives
 #define PS_MAX_GAP_MS      120000u      // au-dela, la serie de mesures est rompue
 #define PS_PHASE_FRESH_MS  60000u       // triphase Standard : age max d'une phase pour le total
@@ -53,6 +61,7 @@ static const uint8_t PS_BAND[PS_BANDS] = { 50, 60, 70, 80, 90, 100 };
 typedef struct {
     int32_t  instVA, va1m, va10m;       // -1 si inconnu
     uint16_t min[PS_BANDS];             // minutes passees dans chaque tranche
+    int32_t  vaLk;                      // maximum du filtre du Linky (comme SMAXSN), -1 si inconnu
 } chan_day_t;
 
 typedef struct {
@@ -70,6 +79,7 @@ typedef struct {
     int32_t  instVA, va1m, va10m;
     uint32_t min[PS_BANDS];
     uint16_t days[PS_BANDS];
+    int32_t  vaLk;
 } chan_month_t;
 
 typedef struct {
@@ -90,6 +100,12 @@ typedef struct {
     long      lastAvg;
     int32_t   plat[PS_PLATEAU_MIN];
     int       platHead, platCount;
+    // Filtre du Linky : Y en VA^2, valeur tenue depuis le dernier echantillon
+    bool      lkOn;
+    double    lkY, lkWarmS;
+    long      lkX;
+    uint32_t  lkMs, lkLastSampleMs;
+    long      lkPending;                // plus haute sortie depuis la derniere boucle, -1 sinon
 } chan_rt_t;
 
 static day_stat_t   *s_days;
@@ -215,7 +231,7 @@ static bool today_key(char *out, struct tm *t)
 
 static void reset_chan_day(chan_day_t *c)
 {
-    c->instVA = c->va1m = c->va10m = -1;
+    c->instVA = c->va1m = c->va10m = c->vaLk = -1;
     memset(c->min, 0, sizeof(c->min));
 }
 
@@ -230,12 +246,12 @@ static void reset_day(day_stat_t *d)
 static void reset_month(month_stat_t *m)
 {
     memset(m, 0, sizeof(*m));
-    for (int c = 0; c < PS_CH; c++) m->ch[c].instVA = m->ch[c].va1m = m->ch[c].va10m = -1;
+    for (int c = 0; c < PS_CH; c++) m->ch[c].instVA = m->ch[c].va1m = m->ch[c].va10m = m->ch[c].vaLk = -1;
 }
 
 static bool chan_has_data(const chan_day_t *c)
 {
-    if (c->instVA >= 0 || c->va1m >= 0 || c->va10m >= 0) return true;
+    if (c->instVA >= 0 || c->va1m >= 0 || c->va10m >= 0 || c->vaLk >= 0) return true;
     for (int k = 0; k < PS_BANDS; k++) if (c->min[k]) return true;
     return false;
 }
@@ -310,15 +326,56 @@ static void process_minute(day_stat_t *d, month_stat_t *m, int c, long avg)
 // Mesures
 // ----------------------------------------------------------------------------
 
+/** Fait avancer le filtre du Linky jusqu'a now, avec la valeur tenue. */
+static void lk_advance(chan_rt_t *r, uint32_t now)
+{
+    if (!r->lkOn) return;
+    if (now - r->lkLastSampleMs > PS_MAX_GAP_MS) { r->lkOn = false; return; }   // serie rompue
+    double dt = (now - r->lkMs) / 1000.0;
+    if (dt <= 0) return;
+    double x2 = (double)r->lkX * r->lkX;
+    r->lkY = x2 + (r->lkY - x2) * pow(PS_LK_KEEP, dt);
+    r->lkMs = now;
+    r->lkWarmS += dt;
+    if (r->lkWarmS >= PS_LK_WARM_S) {
+        long v = lround(sqrt(r->lkY));
+        if (v > r->lkPending) r->lkPending = v;
+    }
+}
+
+/** Nouvel echantillon pour le filtre (la valeur precedente a ete tenue jusqu'ici). */
+static void lk_sample(chan_rt_t *r, long va, uint32_t now)
+{
+    if (r->lkOn) lk_advance(r, now);
+    if (!r->lkOn) {
+        // Depart a l'equilibre sur la premiere valeur, sorties ignorees
+        // pendant PS_LK_WARM_S
+        r->lkOn = true;
+        r->lkY = (double)va * va;
+        r->lkWarmS = 0;
+        r->lkMs = now;
+    }
+    r->lkX = va;
+    r->lkLastSampleMs = now;
+}
+
 static void push_sample(int c, long va)
 {
     chan_rt_t *r = &s_rt[c];
     if (!r->samp) return;
     if (va < 0) va = 0;                                  // injection : pas une consommation
     long sub = chan_sub(c);
-    if (sub > 0 && va > sub * 3 / 2) return;             // valeur aberrante
-    if (va > r->instPending) r->instPending = va;
     uint32_t now = now_ms();
+    // Filtre du Linky d'abord : une surcharge (1,5 x l'abonnement et plus) est
+    // justement ce qu'il doit voir, c'est elle qui fait couper le compteur.
+    // Seule une valeur physiquement impossible est ecartee (au-dela de
+    // 4 x l'abonnement et de 25 kVA).
+    long phys = sub > 0 ? sub * 4 : 0;
+    if (phys < 25000) phys = 25000;
+    if (va > phys) return;
+    lk_sample(r, va, now);
+    if (sub > 0 && va > sub * 3 / 2) return;             // pics et plateaux : valeur jugee aberrante
+    if (va > r->instPending) r->instPending = va;
     if (r->count > 0) {
         sample_t *last = &r->samp[(r->head + PS_SAMPLES - 1) % PS_SAMPLES];
         if (now - last->ms > PS_MAX_GAP_MS) {
@@ -500,6 +557,7 @@ static void load_file(void)
                 d->ch[c].va10m  = aint(v, 2, -1);
                 const cJSON *b = cJSON_GetArrayItem(v, 3);
                 for (int k = 0; k < PS_BANDS; k++) d->ch[c].min[k] = (uint16_t)aint(b, k, 0);
+                d->ch[c].vaLk   = aint(v, 4, -1);
             }
         } else {                                         // format v2 : une seule voie
             d->meterVA[0]   = jint(o, "m", -1);
@@ -535,6 +593,7 @@ static void load_file(void)
                     m->ch[c].min[k]  = (uint32_t)aint(bm, k, 0);
                     m->ch[c].days[k] = (uint16_t)aint(bd, k, 0);
                 }
+                m->ch[c].vaLk   = aint(v, 5, -1);
             }
         } else {
             m->ch[0].instVA = jint(o, "i", -1);
@@ -587,6 +646,7 @@ static void save_file(void)
             cJSON *b = cJSON_CreateArray();
             for (int k = 0; k < PS_BANDS; k++) cJSON_AddItemToArray(b, cJSON_CreateNumber(d->ch[c].min[k]));
             cJSON_AddItemToArray(v, b);
+            cJSON_AddItemToArray(v, cJSON_CreateNumber(d->ch[c].vaLk));
         }
         cJSON_AddItemToArray(a, o);
     }
@@ -603,7 +663,7 @@ static void save_file(void)
         for (int c = 0; c < PS_CH; c++) {
             cJSON *v = cJSON_CreateArray();
             cJSON_AddItemToArray(ca, v);
-            if (m->ch[c].instVA < 0 && m->ch[c].va1m < 0 && m->ch[c].va10m < 0) continue;
+            if (m->ch[c].instVA < 0 && m->ch[c].va1m < 0 && m->ch[c].va10m < 0 && m->ch[c].vaLk < 0) continue;
             cJSON_AddItemToArray(v, cJSON_CreateNumber(m->ch[c].instVA));
             cJSON_AddItemToArray(v, cJSON_CreateNumber(m->ch[c].va1m));
             cJSON_AddItemToArray(v, cJSON_CreateNumber(m->ch[c].va10m));
@@ -614,6 +674,7 @@ static void save_file(void)
             }
             cJSON_AddItemToArray(v, bm);
             cJSON_AddItemToArray(v, bd);
+            cJSON_AddItemToArray(v, cJSON_CreateNumber(m->ch[c].vaLk));
         }
         cJSON_AddItemToArray(ma, o);
     }
@@ -748,6 +809,12 @@ void power_stats_loop(void)
             if (m) keep_max(&m->ch[c].instVA, r->instPending);
         }
         r->instPending = -1;
+        lk_advance(r, now);
+        if (r->lkPending > 0) {
+            keep_max(&d->ch[c].vaLk, r->lkPending);
+            if (m) keep_max(&m->ch[c].vaLk, r->lkPending);
+        }
+        r->lkPending = -1;
         long avg = window_average(r, now);
         r->lastAvg = avg;
         long cs = chan_sub(c);
@@ -817,6 +884,31 @@ int power_stats_minute_load_pct(void)
     return r;
 }
 
+bool power_stats_cut_state(int *filt, int *nowp)
+{
+    if (!s_days) return false;
+    bool tri = is_tri(linky_mode(zlinky()));
+    lock();
+    uint32_t now = now_ms();
+    int bf = -1, bn = -1;
+    for (int c = tri ? 1 : 0; c <= (tri ? 3 : 0); c++) {
+        chan_rt_t *r = &s_rt[c];
+        lk_advance(r, now);
+        long sub = chan_sub(c);
+        if (!r->lkOn || r->lkWarmS < 60 || sub <= 0) continue;
+        double cut = sub * 1.3;
+        int f = (int)lround(sqrt(r->lkY) * 100.0 / cut);
+        int n = (int)lround(r->lkX * 100.0 / cut);
+        if (f > bf) bf = f;
+        if (n > bn) bn = n;
+    }
+    unlock();
+    if (bf < 0) return false;
+    if (filt) *filt = bf;
+    if (nowp) *nowp = bn;
+    return true;
+}
+
 static void set_or_null(cJSON *o, const char *k, long v)
 {
     if (v >= 0) cJSON_AddNumberToObject(o, k, v);
@@ -850,6 +942,7 @@ static void chan_day_json(cJSON *o, const chan_day_t *c)
     set_or_null(o, "instVA", c->instVA);
     set_or_null(o, "va1m", c->va1m);
     set_or_null(o, "va10m", c->va10m);
+    set_or_null(o, "vaLinky", c->vaLk);
     add_bands16(o, "minutes", c->min);
 }
 
@@ -952,6 +1045,99 @@ static const char *rate_label(int events, int observed)
 
 static int32_t chan_field(const chan_day_t *c, int f) { return f == 0 ? c->instVA : (f == 1 ? c->va1m : c->va10m); }
 
+/**
+ * Plus fort appel du jour au sens du Linky (filtre de coupure) : SMAXSN du
+ * compteur en Standard (total en monophase, SMAXSNx-1 par phase en triphase),
+ * sinon le meme filtre calcule par la box. -1 si inconnu (jours mesures avant
+ * ce calcul, en Historique).
+ */
+static int32_t day_linky(const day_stat_t *d, int c)
+{
+    if (!d->tri && c == 0 && d->meterVA[0] > 0) return d->meterVA[0];
+    if (d->tri && c >= 1 && d->meterVA[c - 1] > 0) return d->meterVA[c - 1];
+    return d->ch[c].vaLk;
+}
+
+/** Idem pour un mois : ses jours encore conserves, sinon le filtre du mois. */
+static int32_t month_linky(const month_stat_t *m, int c)
+{
+    int32_t best = -1;
+    bool have_days = false;
+    for (int i = 0; i < s_count; i++) {
+        if (strncmp(s_days[i].date, m->month, 7) != 0) continue;
+        have_days = true;
+        int32_t v = day_linky(&s_days[i], c);
+        if (v > best) best = v;
+    }
+    return have_days ? best : m->ch[c].vaLk;
+}
+
+/**
+ * Frequence des tranches (voir power_stats_summary_json). legacy : un jour
+ * sans valeur au sens du Linky compte avec sa moyenne sur 1 min.
+ */
+static void freq_json(cJSON *root, const char *name, bool legacy)
+{
+    cJSON *freq = cJSON_AddObjectToObject(root, name);
+    for (int k = 0; k < PS_BANDS; k++) {
+        int d7 = 0, d30 = 0, d90 = 0, obs = 0;
+        const char *last = NULL;
+        for (int i = s_count - 1, age = 0; i >= 0; i--, age++) {
+            const day_stat_t *d = &s_days[i];
+            long dsub = d->subVA > 0 ? d->subVA : s_subVA;
+            if (dsub <= 0) continue;
+            bool known = false, hit = false;
+            for (int c = d->tri ? 1 : 0; c <= (d->tri ? 3 : 0); c++) {
+                int32_t v = day_linky(d, c);
+                if (v < 0 && legacy) v = d->ch[c].va1m;
+                if (v < 0) continue;
+                known = true;
+                long lim = d->tri ? dsub / 3 : dsub;
+                if ((long long)v * 100 >= (long long)lim * PS_BAND[k]) hit = true;
+            }
+            if (!known) continue;
+            if (d->obsMin >= PS_OBSERVED_MIN) obs++;
+            if (!hit) continue;
+            if (!last) last = d->date;
+            if (age < 7) d7++;
+            if (age < 30) d30++;
+            d90++;
+        }
+        char key[4];
+        snprintf(key, sizeof(key), "%u", PS_BAND[k]);
+        cJSON *o = cJSON_AddObjectToObject(freq, key);
+        cJSON_AddNumberToObject(o, "days7", d7);
+        cJSON_AddNumberToObject(o, "days30", d30);
+        cJSON_AddNumberToObject(o, "days90", d90);
+        cJSON_AddNumberToObject(o, "observedDays", obs);
+        if (last) cJSON_AddStringToObject(o, "last", last);
+        else cJSON_AddNullToObject(o, "last");
+        cJSON_AddStringToObject(o, "rate", rate_label(d90, obs));
+    }
+}
+
+/** worst.vaLinky : {va, date, source "meter" | "box"} */
+static void worst_linky_json(cJSON *parent, int c)
+{
+    int best = -1;
+    int32_t bv = -1;
+    for (int i = 0; i < s_count; i++) {
+        int32_t v = day_linky(&s_days[i], c);
+        if (v > bv) { bv = v; best = i; }
+    }
+    cJSON *o = cJSON_AddObjectToObject(parent, "vaLinky");
+    if (best >= 0 && bv > 0) {
+        const day_stat_t *d = &s_days[best];
+        bool meter = (!d->tri && c == 0 && d->meterVA[0] > 0) || (d->tri && c >= 1 && d->meterVA[c - 1] > 0);
+        cJSON_AddNumberToObject(o, "va", bv);
+        cJSON_AddStringToObject(o, "date", d->date);
+        cJSON_AddStringToObject(o, "source", meter ? "meter" : "box");
+    } else {
+        cJSON_AddNullToObject(o, "va");
+        cJSON_AddNullToObject(o, "date");
+    }
+}
+
 /** mark : jours sans marqueur de calcul signales ("legacy", historique triphase). */
 static void worst_json(cJSON *parent, int c, bool mark = false)
 {
@@ -988,48 +1174,34 @@ char *power_stats_summary_json(void)
     cJSON *bands = cJSON_AddArrayToObject(root, "bands");
     for (int k = 0; k < PS_BANDS; k++) cJSON_AddItemToArray(bands, cJSON_CreateNumber(PS_BAND[k]));
 
+    // Coupure : 1,3 x l'abonnement tenu en continu (filtre du Linky)
+    cJSON_AddNumberToObject(root, "cutVA", lround(s_subVA * 1.3));
     cJSON *worst = cJSON_AddObjectToObject(root, "worst");
     worst_json(worst, 0);
+    worst_linky_json(worst, 0);
     if (tri) {
         cJSON *ph = cJSON_AddArrayToObject(worst, "phases");
         for (int p = 1; p <= 3; p++) {
             cJSON *x = cJSON_CreateObject();
             cJSON_AddNumberToObject(x, "phase", p);
             worst_json(x, p, hist_tri);
+            worst_linky_json(x, p);
             cJSON_AddItemToArray(ph, x);
         }
     }
 
-    // Frequence par tranche ; triphase : un jour compte des qu'UNE phase atteint la tranche
+    // Frequence par tranche, d'apres le plus fort appel du jour au sens du
+    // Linky (filtre de coupure, pas les pics de quelques secondes ni la
+    // moyenne sur 1 min) ; triphase : un jour compte des qu'UNE phase atteint
+    // la tranche.
+    //  - frequency : jours avec cette valeur seulement ;
+    //  - frequencyAll : jours mesures avant ce calcul (Historique) compris,
+    //    avec leur moyenne sur 1 min (surestimee), le temps de la transition.
     cJSON_AddStringToObject(root, "frequencyBasis", tri ? "phases" : "total");
+    cJSON_AddStringToObject(root, "frequencyValue", "vaLinky");
     if (hist_tri) cJSON_AddNumberToObject(root, "phaseCalc", PS_PHASE_CALC);
-    cJSON *freq = cJSON_AddObjectToObject(root, "frequency");
-    for (int k = 0; k < PS_BANDS; k++) {
-        int d7 = 0, d30 = 0, d90 = 0, obs = 0;
-        const char *last = NULL;
-        for (int i = s_count - 1, age = 0; i >= 0; i--, age++) {
-            const day_stat_t *d = &s_days[i];
-            if (d->obsMin >= PS_OBSERVED_MIN) obs++;
-            bool hit = false;
-            if (d->tri) { for (int p = 1; p <= 3; p++) if (d->ch[p].min[k]) hit = true; }
-            else hit = d->ch[0].min[k] != 0;
-            if (!hit) continue;
-            if (!last) last = d->date;
-            if (age < 7) d7++;
-            if (age < 30) d30++;
-            d90++;
-        }
-        char key[4];
-        snprintf(key, sizeof(key), "%u", PS_BAND[k]);
-        cJSON *o = cJSON_AddObjectToObject(freq, key);
-        cJSON_AddNumberToObject(o, "days7", d7);
-        cJSON_AddNumberToObject(o, "days30", d30);
-        cJSON_AddNumberToObject(o, "days90", d90);
-        cJSON_AddNumberToObject(o, "observedDays", obs);
-        if (last) cJSON_AddStringToObject(o, "last", last);
-        else cJSON_AddNullToObject(o, "last");
-        cJSON_AddStringToObject(o, "rate", rate_label(d90, obs));
-    }
+    freq_json(root, "frequency", false);
+    freq_json(root, "frequencyAll", true);
 
     cJSON *months = cJSON_AddArrayToObject(root, "months");
     for (int i = 0; i < s_mcount; i++) {
@@ -1039,6 +1211,7 @@ char *power_stats_summary_json(void)
         cJSON_AddNumberToObject(o, "observedDays", m->obsDays);
         if (m->subVA > 0) cJSON_AddNumberToObject(o, "subscribedVA", m->subVA);
         chan_month_json(o, &m->ch[0]);
+        set_or_null(o, "vaLinky", month_linky(m, 0));
         if (m->tri) {
             if (hist_tri && m->pc < PS_PHASE_CALC) cJSON_AddBoolToObject(o, "phasesLegacy", true);
             cJSON *ph = cJSON_AddArrayToObject(o, "phases");
@@ -1046,6 +1219,7 @@ char *power_stats_summary_json(void)
                 cJSON *x = cJSON_CreateObject();
                 cJSON_AddNumberToObject(x, "phase", p);
                 chan_month_json(x, &m->ch[p]);
+                set_or_null(x, "vaLinky", month_linky(m, p));
                 cJSON_AddItemToArray(ph, x);
             }
         }

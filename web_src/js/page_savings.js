@@ -29,7 +29,7 @@
   var COLOR_LABEL = { blue: 'bleu', white: 'blanc', red: 'rouge' };
   var COLOR_BADGE = { blue: '#2980b9', white: '#95a5a6', red: '#c0392b' };
   var MONTHS_S = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-  var C_BAR = '#85929e', C_GOOD = '#27ae60', C_WARN = '#d68910', C_BAD = '#c0392b', C_BLUE = '#2980b9';
+  var C_BAR = '#85929e', C_GOOD = '#27ae60', C_WARN = '#d68910', C_BAD = '#c0392b', C_BLUE = '#2980b9', C_OLD = '#c8ced3';
 
   // ---------------------------------------------------------------- graphes
   var charts = [];
@@ -191,7 +191,11 @@
     if (!s) return '';
     var c = s.tight ? C_WARN : (s.suggestedKva ? C_GOOD : C_BLUE);
     var meta = [];
+    // Plus fort appel au sens du compteur (son filtre de coupure) ; le pic
+    // instantane n'est qu'une information : quelques secondes ne font pas couper
     if (s.peakVA) meta.push('plus fort appel ' + fmt(s.peakVA / 1000, 1) + ' kVA');
+    else if (s.oldPeakVA) meta.push('plus fort appel ' + fmt(s.oldPeakVA / 1000, 1) + ' kVA (ancien calcul)');
+    if (s.instantVA) meta.push('pic instantané ' + fmt(s.instantVA / 1000, 1) + ' kVA');
     if (s.phasePeakVA) meta.push('phase la plus chargée ' + fmt(s.phasePeakVA / 1000, 1) + ' / ' + fmt(s.phaseLimitVA / 1000, 1) + ' kVA');
     if (s.days30Over80 != null) meta.push(s.days30Over80 + ' j sur 30 au-dessus de 80 %');
     meta.push(s.days + ' j observés');
@@ -204,24 +208,27 @@
 
   function drawSub(s) {
     if (!s || !s.months || !s.months.length || !s.limitVA) return;
-    var lim = num(s.limitVA) / 1000, labels = [], data = [], colors = [];
+    var lim = num(s.limitVA) / 1000, labels = [], data = [], colors = [], anyOld = false;
     s.months.forEach(function(x) {
       var p = String(x[0]).split('-');
       labels.push((MONTHS_S[Number(p[1]) - 1] || x[0]) + ' ' + String(p[0]).slice(2));
       var v = num(x[1]) / 1000;
       data.push(v);
+      // x[2] : mois mesure avant le calcul au sens du Linky (moyenne 1 min, surestimee)
+      if (x[2]) { anyOld = true; colors.push(C_OLD); return; }
       colors.push(v >= lim * 0.9 ? C_BAD : (v >= lim * 0.8 ? C_WARN : C_BLUE));
     });
     var n = labels.length, what = s.basis === 'phase' ? 'Limite par phase' : 'Abonnement';
     makeChart('sv-sub', {
       data: { labels: labels, datasets: [
-        { type: 'bar', label: 'Plus fort appel', data: data, backgroundColor: colors, order: 1 },
+        { type: 'bar', label: anyOld ? 'Plus fort appel (gris : ancien calcul)' : 'Plus fort appel', data: data, backgroundColor: colors, order: 1 },
+        refLine('Coupure', lim * 1.3, n, C_BAD, [2, 3]),
         refLine(what, lim, n, C_BAD),
         refLine('80 %', lim * 0.8, n, C_WARN, [4, 4])
       ] },
       options: { plugins: { legend: { display: true, labels: { boxWidth: 10, font: { size: 10 } } },
                  tooltip: { callbacks: { label: function(c) { return c.dataset.label + ' : ' + fmt(c.parsed.y, 1) + ' kVA'; } } } },
-                 scales: { y: { suggestedMax: lim * 1.05, title: { display: true, text: 'kVA', font: { size: 10 } } } } }
+                 scales: { y: { suggestedMax: lim * 1.35, title: { display: true, text: 'kVA', font: { size: 10 } } } } }
     });
   }
 
