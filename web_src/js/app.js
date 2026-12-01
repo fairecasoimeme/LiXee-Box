@@ -13,7 +13,6 @@
   // une fois la fonction portee, il suffit de retablir sa route.
   var routes = {
     'energy':        pageEnergy,
-    'devices':       pageDevices,
     'dashboard':     pageDashboard,
     'wifi':          pageNetwork,   // ancienne page WiFi : section de la page LAN
     'network':       pageNetwork,
@@ -2142,64 +2141,6 @@
       $b.empty().append($('<div class="alert alert-danger mb-0"></div>').text(apiErrorText(xhr)));
     });
   }
-
-  // ============================================================================
-  // PAGE: Appareils (Devices)
-  // ============================================================================
-  function pageDevices() {
-    setContent(
-      '<div class="container py-4">' +
-        '<h4>Appareils</h4>' +
-        '<div id="devices-list"><div class="text-center p-3"><div class="spinner-border" role="status"></div></div></div>' +
-      '</div>'
-    );
-    $.getJSON('/api/zigbee/devices', function(devices) {
-      if (!devices || devices.length === 0) {
-        $('#devices-list').html('<div class="alert alert-info">Aucun appareil Zigbee appair&eacute;.</div>');
-        return;
-      }
-      var html = '<div class="row g-3">';
-      for (var i = 0; i < devices.length; i++) {
-        var d = devices[i];
-        var icon = 'img/icon_' + d.deviceId + '.png';
-        var modelIcon = d.model ? 'img/icon_' + d.model + '.png' : '';
-        html += '<div class="col-md-6 col-lg-4">' +
-          '<div class="card p-3">' +
-            '<div class="d-flex align-items-center">' +
-              '<img src="' + (modelIcon || icon) + '" width="48" height="48" class="me-3" onerror="this.src=\'img/icon_97.png\'">' +
-              '<div>' +
-                '<strong>' + (d.alias || d.model || 'Device') + '</strong><br>' +
-                '<small class="text-muted">IEEE: ' + d.ieee + '</small><br>' +
-                '<small class="text-muted">Addr: 0x' + d.shortAddr.toString(16).toUpperCase() + '</small>' +
-                (d.matterEndpoint > 0 ? '<br><small class="badge bg-primary">Matter EP ' + d.matterEndpoint + '</small>' : '') +
-              '</div>' +
-            '</div>' +
-            '<div class="mt-2 d-flex justify-content-between align-items-center">' +
-              '<span class="badge ' + (d.active ? 'bg-success' : 'bg-secondary') + '">' + (d.active ? 'Actif' : 'Inactif') + '</span>' +
-              '<small>LQI: ' + d.lqi + '</small>' +
-              '<button class="btn btn-sm btn-outline-danger" onclick="removeDevice(\'' + d.ieee + '\')">Supprimer</button>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-      }
-      html += '</div>';
-      $('#devices-list').html(html);
-    }).fail(function() {
-      $('#devices-list').html('<div class="alert alert-danger">Erreur de chargement des appareils.</div>');
-    });
-  }
-
-  window.removeDevice = function(ieee) {
-    if (!confirm('Supprimer cet appareil ?')) return;
-    $.ajax({
-      url: '/api/zigbee/remove',
-      method: 'POST',
-      contentType: 'application/json',
-      data: JSON.stringify({ieee: ieee}),
-      success: function() { showAlert('Appareil supprim&eacute;'); pageDevices(); },
-      error: function() { showAlert('Erreur', 'danger'); }
-    });
-  };
 
   // ============================================================================
   // Section WiFi de la page LAN : etat, provisioning BLE, identifiants

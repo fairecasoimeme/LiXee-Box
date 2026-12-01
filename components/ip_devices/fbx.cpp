@@ -304,7 +304,12 @@ static int https_req(method_t m, const char *path, const char *body, bool sessio
         esp_http_client_config_t cfg = {};
         cfg.url = url;
         cfg.cert_pem = FBX_CA_PEM;
-        cfg.skip_cert_common_name_check = true;   // IP ou mafreebox.freebox.fr : chaine Freebox verifiee
+        // Nom attendu, que la box s'adresse a la Freebox par son IP ou par
+        // mafreebox.freebox.fr : il est envoye (SNI) et verifie. Sans SNI
+        // (ancien skip_cert_common_name_check), certaines Freebox presentent
+        // leur certificat Let's Encrypt au lieu de la chaine Freebox (#129).
+        // Le certificat local contient mafreebox.freebox.fr dans ses noms.
+        cfg.common_name = "mafreebox.freebox.fr";
         cfg.timeout_ms = 8000;
         cfg.event_handler = http_evt;
         cfg.user_data = &s_body;
@@ -432,6 +437,31 @@ static void copy_field(cJSON *dst, const cJSON *src, const char *key)
     if (v) cJSON_AddItemToObject(dst, key, cJSON_Duplicate(v, true));
 }
 
+/**
+ * Temperature du processeur (system.temp_cpum). Les Freebox recentes (Ultra)
+ * n'ont plus temp_cpum a la racine de system/ : les temperatures sont dans
+ * un tableau sensors [{id, name, value}], dont les id varient selon le
+ * modele (#132). Ordre : temp_cpum, puis sensors (id temp_cpum, puis le
+ * premier temp_cpu*, puis le premier temp_*).
+ */
+static void copy_cpu_temp(cJSON *dst, const cJSON *sys)
+{
+    const cJSON *v = cJSON_GetObjectItem(sys, "temp_cpum");
+    if (cJSON_IsNumber(v)) { cJSON_AddNumberToObject(dst, "temp_cpum", v->valuedouble); return; }
+    const cJSON *best = NULL;
+    int best_rank = 99;
+    const cJSON *s;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(sys, "sensors")) {
+        const cJSON *id = cJSON_GetObjectItem(s, "id"), *val = cJSON_GetObjectItem(s, "value");
+        if (!cJSON_IsString(id) || !cJSON_IsNumber(val)) continue;
+        int rank = !strcmp(id->valuestring, "temp_cpum") ? 0
+                 : !strncmp(id->valuestring, "temp_cpu", 8) ? 1
+                 : !strncmp(id->valuestring, "temp_", 5) ? 2 : 99;
+        if (rank < best_rank) { best_rank = rank; best = val; }
+    }
+    if (best) cJSON_AddNumberToObject(dst, "temp_cpum", best->valuedouble);
+}
+
 static int present_count(void)
 {
     int n = 0;
@@ -483,7 +513,7 @@ esp_err_t fbx_fetch(const char *host, const char *what, const char *ref, char *b
         if (s) {
             cJSON *so = cJSON_AddObjectToObject(out, "system");
             copy_field(so, s, "uptime_val");
-            copy_field(so, s, "temp_cpum");
+            copy_cpu_temp(so, s);
             copy_field(so, s, "firmware_version");
             cJSON_Delete(s);
         }

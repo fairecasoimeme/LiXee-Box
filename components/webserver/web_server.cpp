@@ -1254,9 +1254,11 @@ static esp_err_t static_file_handler(httpd_req_t *req)
 
     if (!f) {
         if (legacy_redirect(req, uri)) return ESP_OK;
-        ESP_LOGW(TAG, "File not found: %s (uri=%s)", filepath, req->uri);
+        // Icone absente : normal (la page essaie l'icone du modele, puis
+        // celle du DeviceId, puis l'icone par defaut), pas d'avertissement (#122)
+        if (strncmp(uri, "/img/icon_", 10)) ESP_LOGW(TAG, "File not found: %s (uri=%s)", filepath, req->uri);
         httpd_resp_send_404(req);
-        return ESP_FAIL;
+        return ESP_OK;   // reponse envoyee : ESP_FAIL fermerait la connexion
     }
 
     // Content-Type (base sur le chemin original, pas le .gz)
