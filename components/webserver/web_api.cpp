@@ -938,6 +938,18 @@ static esp_err_t api_config_wifi_get_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "ip", ip);
         cJSON_AddNumberToObject(root, "rssi", rssi);
     }
+    // Masque et passerelle en cours : preremplissent l'IP fixe (issue #133)
+    {
+        esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        esp_netif_ip_info_t ipi = {};
+        if (sta && esp_netif_get_ip_info(sta, &ipi) == ESP_OK && ipi.ip.addr) {
+            char s[16];
+            esp_ip4addr_ntoa(&ipi.netmask, s, sizeof(s));
+            cJSON_AddStringToObject(root, "mask", s);
+            esp_ip4addr_ntoa(&ipi.gw, s, sizeof(s));
+            cJSON_AddStringToObject(root, "gw", s);
+        }
+    }
 
     // Adressage : DHCP ou IP fixe (configWifi.json)
     {

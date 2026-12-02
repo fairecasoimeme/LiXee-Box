@@ -2241,6 +2241,7 @@
       $('#wifi-mask').val(data.staticMask || '');
       $('#wifi-gw').val(data.staticGw || '');
       $('#wifi-static').toggle(data.enableDHCP === false);
+      $('#wifi-dhcp').data('cur', { ip: data.ip, mask: data.mask, gw: data.gw });
       if (data.savedSsid) { $('#wifi-ssid').val(data.savedSsid); }
       else if (data.ssid) { $('#wifi-ssid').val(data.ssid); }
 
@@ -2302,6 +2303,7 @@
 
     $(document).off('change', '#wifi-dhcp').on('change', '#wifi-dhcp', function() {
       $('#wifi-static').toggle(!this.checked);
+      if (!this.checked) fillStaticIp('wifi', $(this).data('cur'));
     });
 
     // Toggle visibility mot de passe
@@ -4699,6 +4701,16 @@
   // ============================================================================
   // PAGE: Network status
   // ============================================================================
+  // Passage DHCP -> IP fixe : les champs vides prennent l'adressage en cours
+  // (issue #133) ; une saisie existante n'est jamais remplacee
+  function fillStaticIp(pfx, cur) {
+    if (!cur) return;
+    ['ip', 'mask', 'gw', 'dns'].forEach(function(k) {
+      var v = cur[k], $i = $('#' + pfx + '-' + k);
+      if ($i.length && !$.trim($i.val()) && v && v !== '0.0.0.0') $i.val(v);
+    });
+  }
+
   // Carte Ethernet (W5500) de la page Reseau : etat, mode de connexion et
   // adressage. Les reglages sont pris en compte au redemarrage.
   function loadEthernetCard() {
@@ -4761,7 +4773,10 @@
 
       function toggleStatic() { $('#eth-static').toggle(!$('#eth-dhcp').is(':checked')); }
       toggleStatic();
-      $('#eth-dhcp').on('change', toggleStatic);
+      $('#eth-dhcp').on('change', function() {
+        toggleStatic();
+        if (!this.checked && e.hasIp) fillStaticIp('eth', e);
+      });
 
       // Interface inutilisee grisee selon le mode choisi (comme configWiFi de la Box)
       function applyMode() {
