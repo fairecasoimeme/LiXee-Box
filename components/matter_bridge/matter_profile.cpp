@@ -192,6 +192,9 @@ static cls_t classify_standard(const devdata_template_state_t *s, bool has_onoff
         else if (a == 0x0304 && !zlinky) c.target = ML_EL_TOTAL_ACTIVE;
         break;
     }
+    case 0x00A0:        // Electrical Grid Conditions : CurrentConditions, en gCO2/kWh
+        if (a == 0x0001) c.target = ML_GRID_CARBON;
+        break;
     case 0x0B01:        // Meter Identification (ZLinky)
     case 0xFF66:        // TIC du ZLinky : pas d'equivalent Matter
         break;
@@ -357,6 +360,7 @@ static uint32_t cap_of(uint8_t target)
     case ML_EL_ENERGY:         return MCAP_ENERGY;
     case ML_SWITCH_PRESS:
     case ML_SWITCH_MULTI:      return MCAP_SWITCH;
+    case ML_GRID_CARBON:       return MCAP_GRID_CONDITIONS;
     default:                   return 0;
     }
 }
@@ -399,6 +403,7 @@ static bool target_is_single(uint8_t t)
     case ML_BAT_VOLTAGE:
     case ML_COVER_LIFT:
     case ML_FAN_MODE:
+    case ML_GRID_CARBON:
         return true;
     default:
         return false;
@@ -638,6 +643,7 @@ const char *matter_link_target_name(uint8_t t)
     case ML_EL_ENERGY:         return "Energie";
     case ML_SWITCH_PRESS:      return "Bouton";
     case ML_SWITCH_MULTI:      return "Bouton multi";
+    case ML_GRID_CARBON:       return "Intensite carbone";
     default:                   return "?";
     }
 }

@@ -242,6 +242,22 @@ static esp_err_t api_matter_status_handler(httpd_req_t *req)
         cJSON_AddNumberToObject(root, "nvsAvailable", ns.available_entries);
         cJSON_AddNumberToObject(root, "nvsTotal", ns.total_entries);
     }
+    // Intensite carbone publiee (Electrical Grid Conditions, issue #134)
+    {
+        matter_grid_info_t gi;
+        cJSON *ga = NULL;
+        for (int i = 0; matter_bridge_grid_info(i, &gi); i++) {
+            if (!ga) ga = cJSON_AddArrayToObject(root, "gridConditions");
+            cJSON *g = cJSON_CreateObject();
+            cJSON_AddNumberToObject(g, "endpoint", gi.endpoint);
+            if (gi.gco2 >= 0) cJSON_AddNumberToObject(g, "gco2", gi.gco2);
+            else cJSON_AddNullToObject(g, "gco2");
+            cJSON_AddBoolToObject(g, "pending", gi.pending);
+            cJSON_AddNumberToObject(g, "published", gi.published);
+            cJSON_AddNumberToObject(g, "lastError", gi.last_error);
+            cJSON_AddItemToArray(ga, g);
+        }
+    }
 
     // Codes d'appairage : a saisir dans Home Assistant (ou tout controleur)
     const char *qr = NULL, *manual = NULL;

@@ -825,6 +825,9 @@ static void apply_link(bridge_device_mapping_t *m, const matter_link_t *l, doubl
         if (n >= 0 && n <= 8) matter_bridge_switch_event(ep, (uint8_t)n);
         break;
     }
+    case ML_GRID_CARBON:     // gCO2/kWh (issue #134)
+        if (v >= 0) matter_bridge_report_grid_carbon(ep, (int32_t)clamp64(llround(v), 0, 32767));
+        break;
     default:
         break;
     }
@@ -861,6 +864,7 @@ void matter_device_manager_refresh_tariff_price(void)
 void matter_device_manager_tariff_price_tick(void)
 {
     if (s_price_pending) matter_device_manager_refresh_tariff_price();
+    matter_bridge_grid_carbon_tick();
 }
 
 /**

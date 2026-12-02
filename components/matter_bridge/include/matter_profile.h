@@ -65,6 +65,7 @@ typedef enum {
     ML_SWITCH_PRESS,        // bouton : un appui par rapport
     ML_SWITCH_MULTI,        // bouton : valeur = nombre d'appuis (0 = appui long)
     ML_EL_TOTAL_ACTIVE,     // puissance active totale (0B04/0x0304), prioritaire sur les phases
+    ML_GRID_CARBON,         // intensite carbone du reseau, gCO2/kWh (00A0/0x0001, issue #134)
 } matter_link_target_t;
 
 // Capacites de l'endpoint (types d'appareil / clusters Matter a creer)
@@ -88,6 +89,10 @@ typedef enum {
 // configuration tarifaire de la page Energie (energy_service_get_live()).
 // Issue #67.
 #define MCAP_LINKY_PRICE  (1u << 15)
+// Cluster standard Electrical Grid Conditions (0x00A0, device type Electrical
+// Energy Tariff 0x0513) : intensite carbone du reseau, d'apres un modele dont
+// un etat porte 00A0/0x0001 en gCO2/kWh (paquet RTE eCO2mix). Issue #134.
+#define MCAP_GRID_CONDITIONS (1u << 16)
 
 #define MATTER_PROFILE_MAX_LINKS  32
 

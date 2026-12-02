@@ -118,6 +118,30 @@ esp_err_t matter_bridge_report_tariff_price(int endpoint_id, double price_eur_pe
                                             const char *tariff_name);
 
 /**
+ * Publie l'intensite carbone du reseau (cluster standard Electrical Grid
+ * Conditions, 0x00A0) sur un endpoint qui a la capacite MCAP_GRID_CONDITIONS.
+ * Periode : le quart d'heure en cours ; niveau bas / moyen / haut deduit de la
+ * valeur. Sans heure synchronisee, la valeur est gardee et publiee par
+ * matter_bridge_grid_carbon_tick().
+ * @return ESP_ERR_NOT_FOUND si l'endpoint n'a pas le cluster,
+ *         ESP_ERR_INVALID_STATE si Matter n'est pas demarre ou l'heure inconnue
+ */
+esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh);
+
+/** Republie les intensites carbone en attente d'heure synchronisee. */
+void matter_bridge_grid_carbon_tick(void);
+
+/** Etat d'un endpoint Electrical Grid Conditions (diagnostic /api/matter/status). */
+typedef struct {
+    int      endpoint;
+    int32_t  gco2;          // derniere valeur recue, -1 aucune
+    bool     pending;       // en attente de l'heure
+    uint32_t published;     // nombre de publications reussies
+    int32_t  last_error;    // derniere erreur CHIP (0 aucune)
+} matter_grid_info_t;
+bool matter_bridge_grid_info(int index, matter_grid_info_t *out);
+
+/**
  * Supprime un endpoint dynamique
  */
 esp_err_t matter_bridge_remove_endpoint(int endpoint_id);

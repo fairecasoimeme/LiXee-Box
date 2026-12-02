@@ -41,6 +41,7 @@
 #include <app/clusters/meter-identification-server/meter-identification-server.h>
 #include <app/clusters/commodity-metering-server/commodity-metering-server.h>
 #include <app/clusters/commodity-price-server/commodity-price-server.h>
+#include <app/clusters/electrical-grid-conditions-server/electrical-grid-conditions-server.h>
 #include <lib/support/BitMask.h>
 #include <lib/support/TimeUtils.h>
 #include <app/reporting/reporting.h>
@@ -140,6 +141,24 @@ static LinkyPriceDelegate *s_price_delegates[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static CommodityPrice::Instance *s_price_instances[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_price_ep_ids[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_price_count = 0;
+
+// Instances ElectricalGridConditions (intensite carbone, issue #134), creees
+// par grid_endpoint_init() comme celles du prix. Derniere valeur gardee pour
+// la republier une fois l'heure connue (periodStart obligatoire).
+class GridConditionsDelegate : public ElectricalGridConditions::Delegate {};
+#define GRID_MAX_EPS 4
+typedef struct {
+    int ep;
+    ElectricalGridConditions::Instance *inst;
+    GridConditionsDelegate *delegate;
+    int32_t gco2;          // derniere valeur publiee ou en attente, -1 aucune
+    uint32_t slot;         // quart d'heure publie (epoch / 900)
+    bool pending;
+    uint32_t published;    // publications reussies (diagnostic)
+    int32_t last_error;    // derniere erreur CHIP (diagnostic)
+} grid_ep_t;
+static grid_ep_t s_grid[GRID_MAX_EPS];
+static int s_grid_count = 0;
 
 // Energie cumulee : un acces partage pour tous les endpoints compteur, et
 // l'etat des index Zigbee par endpoint.
@@ -700,6 +719,19 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         cluster::commodity_price::config_t price_cfg;
         cluster::commodity_price::create(ep, &price_cfg, CLUSTER_FLAG_SERVER);
     }
+    if (caps & MCAP_GRID_CONDITIONS) {
+        // Electrical Grid Conditions (0x00A0), optionnel sur Electrical Energy
+        // Tariff (0x0513) : meme regle de delegate que CommodityPrice ;
+        // l'evenement CurrentConditionsChanged, emis a chaque mise a jour par
+        // l'Instance, n'est pas cree par esp_matter.
+        if (!(caps & MCAP_LINKY_PRICE)) {
+            endpoint::electrical_energy_tariff::config_t tariff_cfg;
+            endpoint::electrical_energy_tariff::add(ep, &tariff_cfg);
+        }
+        cluster::electrical_grid_conditions::config_t grid_cfg;
+        cluster_t *gc = cluster::electrical_grid_conditions::create(ep, &grid_cfg, CLUSTER_FLAG_SERVER);
+        if (gc) cluster::electrical_grid_conditions::event::create_current_conditions_changed(gc);
+    }
     if (caps & MCAP_COVER) {
         endpoint::window_covering::config_t cfg(0);
         cfg.window_covering.feature_flags =
@@ -840,6 +872,28 @@ static void price_endpoint_init(uint16_t ep_id)
         s_price_ep_ids[s_price_count] = ep_id;
         s_price_count++;
     }
+}
+
+// Meme regle que price_endpoint_init : verrou tenu, endpoint deja actif.
+static void grid_endpoint_init(uint16_t ep_id)
+{
+    for (int i = 0; i < s_grid_count; i++) {
+        if (s_grid[i].ep == ep_id) return;        // deja initialise (resume)
+    }
+    if (s_grid_count >= GRID_MAX_EPS) return;
+    if (!cluster::get(ep_id, ElectricalGridConditions::Id)) return;
+
+    GridConditionsDelegate *delegate = new GridConditionsDelegate();
+    chip::BitMask<ElectricalGridConditions::Feature> no_features(0u);
+    auto *inst = new ElectricalGridConditions::Instance((chip::EndpointId)ep_id, *delegate, no_features);
+    if (inst->Init() != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "ElectricalGridConditions: echec d'initialisation (ep=%d)", ep_id);
+        delete inst;
+        delete delegate;
+        return;
+    }
+    inst->SetLocalGenerationAvailable(chip::app::DataModel::NullNullable);
+    s_grid[s_grid_count++] = { (int)ep_id, inst, delegate, -1, 0, false, 0, 0 };
 }
 
 // ============================================================================
@@ -1224,6 +1278,108 @@ esp_err_t matter_bridge_report_tariff_price(int endpoint_id, double price_eur_pe
 out:
     stack_unlock(held);
     return ret;
+}
+
+// ----------------------------------------------------------------------------
+// Intensite carbone (ElectricalGridConditions, issue #134)
+// ----------------------------------------------------------------------------
+
+// Seuils bas / moyen / haut en gCO2/kWh pour le reseau francais : sur
+// sept.-dec. 2026 (eCO2mix), mediane 29, 90 % des quarts d'heure sous 55.
+#define GRID_LEVEL_LOW_BELOW   25
+#define GRID_LEVEL_HIGH_FROM   50
+
+static ElectricalGridConditions::ThreeLevelEnum grid_level(int32_t g)
+{
+    if (g < GRID_LEVEL_LOW_BELOW) return ElectricalGridConditions::ThreeLevelEnum::kLow;
+    if (g < GRID_LEVEL_HIGH_FROM) return ElectricalGridConditions::ThreeLevelEnum::kMedium;
+    return ElectricalGridConditions::ThreeLevelEnum::kHigh;
+}
+
+// Verrou de la pile tenu. Periode : le quart d'heure en cours (pas de
+// publication RTE plus fine). Sans production locale connue, l'intensite
+// "locale" est celle du reseau (champs obligatoires).
+static esp_err_t grid_publish_locked(grid_ep_t *g)
+{
+    time_t now = time(NULL);
+    uint32_t start = 0, end = 0;
+    if (now < 1577836800 /* 2020-01-01 */) { g->pending = true; return ESP_ERR_INVALID_STATE; }
+    const uint32_t slot = (uint32_t)now / 900;
+    if (!chip::UnixEpochToChipEpochTime(slot * 900, start) ||
+        !chip::UnixEpochToChipEpochTime(slot * 900 + 900, end)) {
+        g->pending = true;
+        return ESP_ERR_INVALID_STATE;
+    }
+    const int16_t v = (int16_t)(g->gco2 > 32767 ? 32767 : g->gco2);
+    ElectricalGridConditions::Structs::ElectricalGridConditionsStruct::Type c;
+    c.periodStart = start;
+    c.periodEnd.SetNonNull(end);
+    c.gridCarbonIntensity = v;
+    c.gridCarbonLevel = grid_level(v);
+    c.localCarbonIntensity = v;
+    c.localCarbonLevel = c.gridCarbonLevel;
+    chip::app::DataModel::Nullable<ElectricalGridConditions::Structs::ElectricalGridConditionsStruct::Type> val;
+    val.SetNonNull(c);
+    CHIP_ERROR err = g->inst->SetCurrentConditions(val);
+    g->pending = false;
+    g->slot = slot;
+    if (err != CHIP_NO_ERROR) {
+        g->last_error = (int32_t)err.AsInteger();
+        ESP_LOGW(TAG, "ElectricalGridConditions ep=%d : %" CHIP_ERROR_FORMAT, g->ep, err.Format());
+        return ESP_FAIL;
+    }
+    g->last_error = 0;
+    g->published++;
+    return ESP_OK;
+}
+
+bool matter_bridge_grid_info(int index, matter_grid_info_t *out)
+{
+    if (index < 0 || index >= s_grid_count || !out) return false;
+    const grid_ep_t *g = &s_grid[index];
+    out->endpoint = g->ep;
+    out->gco2 = g->gco2;
+    out->pending = g->pending;
+    out->published = g->published;
+    out->last_error = g->last_error;
+    return true;
+}
+
+esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh)
+{
+    if (!s_matter_started) return ESP_ERR_INVALID_STATE;
+    if (gco2_per_kwh < 0) return ESP_ERR_INVALID_ARG;
+    bool held;
+    if (!stack_lock(&held)) return ESP_FAIL;
+    esp_err_t ret = ESP_ERR_NOT_FOUND;
+    for (int i = 0; i < s_grid_count; i++) {
+        grid_ep_t *g = &s_grid[i];
+        if (g->ep != endpoint_id) continue;
+        // Valeur inchangee dans le meme quart d'heure : pas de nouvel evenement
+        if (!g->pending && g->gco2 == gco2_per_kwh && g->slot == (uint32_t)time(NULL) / 900) {
+            ret = ESP_OK;
+            break;
+        }
+        g->gco2 = gco2_per_kwh;
+        ret = grid_publish_locked(g);
+        break;
+    }
+    stack_unlock(held);
+    return ret;
+}
+
+void matter_bridge_grid_carbon_tick(void)
+{
+    if (!s_matter_started) return;
+    bool any = false;
+    for (int i = 0; i < s_grid_count; i++) any |= s_grid[i].pending;
+    if (!any) return;
+    bool held;
+    if (!stack_lock(&held)) return;
+    for (int i = 0; i < s_grid_count; i++) {
+        if (s_grid[i].pending && s_grid[i].gco2 >= 0) grid_publish_locked(&s_grid[i]);
+    }
+    stack_unlock(held);
 }
 
 // ============================================================================
@@ -1650,6 +1806,9 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         if (profile && (profile->caps & MCAP_LINKY_PRICE)) {
             price_endpoint_init(new_ep_id);
         }
+        if (profile && (profile->caps & MCAP_GRID_CONDITIONS)) {
+            grid_endpoint_init(new_ep_id);
+        }
     }
 
     ret_ep = endpoint::get_id(ep);
@@ -1671,6 +1830,15 @@ esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
     esp_err_t ret = ESP_ERR_NOT_FOUND;
     endpoint_t *ep = endpoint::get(s_matter_node, endpoint_id);
     if (ep) {
+        // Intensite carbone : l'Instance se desinscrit avant que l'endpoint
+        // disparaisse (paquet desinstalle), sa place sert au suivant
+        for (int i = 0; i < s_grid_count; i++) {
+            if (s_grid[i].ep != endpoint_id) continue;
+            delete s_grid[i].inst;
+            delete s_grid[i].delegate;
+            s_grid[i] = s_grid[--s_grid_count];
+            break;
+        }
         ret = endpoint::destroy(s_matter_node, ep);
         if (ret == ESP_OK) {
             ESP_LOGI(TAG, "Removed Matter endpoint %d", endpoint_id);

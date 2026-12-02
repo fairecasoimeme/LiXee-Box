@@ -161,6 +161,7 @@ typedef struct {
     char      pkg[24];          // paquet qui fournit le modele ("" : tp/ ou tpu/)
     char      tfile[64];        // fichier de template de la fiche ("" : ip.json de tp/ ou tpu/)
     uint16_t  interval;         // intervalle de releve propose (s), 0 : defaut
+    bool      quota;            // service a quota : jamais releve plus souvent que son intervalle
     bool      user;             // modele personnel (tpu/)
     int       nst;
     mstatus_t st[ST_MAX];
@@ -296,6 +297,8 @@ static void add_models(const char *path, const char *pkg)
             jstr(au, "basic", md->tok_basic, sizeof(md->tok_basic));
         }
         md->interval = (uint16_t)jnum(h, "interval", 0);
+        // Quota du service : API a cle (jeton OAuth, EcoWatt) ou "quota": true
+        md->quota = md->tok_path[0] || cJSON_IsTrue(cJSON_GetObjectItem(h, "quota"));
         md->user = !pkg && !strcmp(path, TPL_USER);
         if (pkg) {
             strlcpy(md->pkg, pkg, sizeof(md->pkg));
@@ -848,7 +851,8 @@ typedef struct { uint64_t ieee; char ip[40]; uint16_t port; char model[32]; char
 
 // ----------------------------------------------------------------------------
 // Services a quota (EcoWatt : 1 requete / 15 min, sinon HTTP 429). Un service
-// Internet releve toutes les QUOTA_MIN_S ou plus n'est jamais interroge plus
+// Internet a quota (API a cle OAuth, ou "quota": true dans son bloc http)
+// releve toutes les QUOTA_MIN_S ou plus n'est jamais interroge plus
 // souvent que son intervalle : ni au demarrage (heure de la derniere requete
 // gardee en RTC, conservee par un redemarrage logiciel : mise a jour,
 // restauration...), ni par « Relever maintenant » ou un changement de reglage.
@@ -1033,7 +1037,7 @@ static void poll_device(uint64_t ieee)
     dev_ref_t r;
     if (!take_ref(ieee, &r)) return;
     const model_t *m = find_model(r.model);
-    if (m && m->base[0] && r.interval >= QUOTA_MIN_S) {
+    if (m && m->base[0] && m->quota && r.interval >= QUOTA_MIN_S) {
         int wait = quota_wait_s(ieee, r.interval, r.last_req_us);
         lock();
         ipdev_entry_t *d = find_dev(ieee);
