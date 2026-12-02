@@ -1503,7 +1503,7 @@ static const mcp_tool_t TOOLS[] = {
     { "list_devices", "Liste des appareils",
       "Tous les appareils (Zigbee, IP, LoRa) avec leur identifiant, nom, modèle, joignabilité et leurs "
       "valeurs courantes (état marche/arrêt, puissance, température...). Point de départ pour toute "
-      "question sur un appareil.",
+      "question sur un appareil. Pas les modules ni les paquets de la box (voir list_modules).",
       NO_ARGS, false, tool_list_devices },
     { "get_device", "Détail d'un appareil",
       "Détail d'un appareil : valeurs courantes, fabricant, qualité radio, actions disponibles.",
@@ -1766,7 +1766,8 @@ static const mcp_tool_t TOOLS[] = {
       "\"required\":[\"ip\"],\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_ip_add },
     { "list_modules", "Modules et paquets",
-      "Modules de la box (actifs ou non) et paquets : installés et disponibles au catalogue LiXee (signé). "
+      "Réponse à « quels modules sont installés ? » : modules de la box (actifs ou non) et paquets "
+      "(Météo, Freebox, EcoWatt...), installés et disponibles au catalogue LiXee (signé). "
       "Un paquet ajoute des appareils et des mesures (météo, qualité de l'air et pollens, intensité carbone, "
       "EcoWatt, Freebox...) utilisables dans les règles, l'historique, MQTT et Matter. À consulter quand "
       "une règle demandée a besoin d'une donnée qu'aucun appareil ne fournit, pour proposer le paquet.",

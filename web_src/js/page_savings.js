@@ -148,52 +148,68 @@
     '</div></div></div>';
   }
 
-  function billInputs(c) {
+  function billInput(c, k) {
     var t = bill.typed[c.attr] || {};
-    return '<td><input class="form-control form-control-sm text-end bill-ix" data-a="' + c.attr + '" data-k="o" inputmode="decimal" value="' + esc(t.o || '') + '" placeholder="ancien"></td>' +
-           '<td><input class="form-control form-control-sm text-end bill-ix" data-a="' + c.attr + '" data-k="n" inputmode="decimal" value="' + esc(t.n || '') + '" placeholder="nouvel"></td>';
+    return '<input class="form-control form-control-sm text-end bill-ix" style="min-width:100px" data-a="' + c.attr + '" data-k="' + k +
+           '" inputmode="decimal" value="' + esc(t[k] || '') + '" placeholder="' + (k === 'o' ? 'ancien index' : 'nouvel index') + '">';
   }
 
+  // Version 2 : 1. index du compteur (facture / box), 2. consommation, 3. cout
   function billRender() {
     var d = bill.data;
     if (!d) return;
     if (d.error) { $('#bill-days').text(''); $('#bill-out').html('<div class="alert alert-warning py-2 small mb-0">' + esc(d.error) + '</div>'); return; }
     $('#bill-days').text(d.days + ' jour' + (d.days > 1 ? 's' : ''));
-    var cov = d.coverage || {};
-    var tags = [];
-    tags.push('<span class="badge text-wrap text-start bg-success-subtle text-success-emphasis">Relevés complets : ' + d.days + ' jour' + (d.days > 1 ? 's' : '') + ' archivés</span>');
+    var tags = ['<span class="badge text-wrap text-start bg-success-subtle text-success-emphasis">Relevés complets : ' + d.days + ' jour' + (d.days > 1 ? 's archivés' : ' archivé') + '</span>'];
     if (d.ongoing) tags.push('<span class="badge text-wrap text-start bg-info-subtle text-info-emphasis">Finit aujourd\'hui : index de fin actuel</span>');
+    var cads = d.cadrans || [], multi = cads.length > 1;
 
-    var rows = '', tb = 0;
-    (d.cadrans || []).forEach(function(c) {
-      tb += num(c.kwh);
-      rows += '<tr><td>' + esc(c.label) + '</td>' + billInputs(c) +
-        '<td class="text-end">' + fmt(c.start, 1) + '</td><td class="text-end">' + fmt(c.end, 1) + '</td>' +
-        '<td class="text-end fw-semibold">' + fmt(c.kwh, 1) + ' kWh</td>' +
-        '<td class="text-end" id="bill-f-' + c.attr + '">–</td><td class="text-end" id="bill-g-' + c.attr + '"></td></tr>';
+    // 1. Index : debut et fin de chaque cadran
+    var ix = '';
+    cads.forEach(function(c) {
+      var lab = multi ? esc(c.label) + ' · ' : '';
+      ix += '<tr><td>' + lab + 'début · ' + ddmm(d.from) + '</td><td>' + billInput(c, 'o') + '</td>' +
+              '<td class="text-end">' + fmt(c.start, 1) + '</td><td class="text-end" id="bill-io-' + c.attr + '"></td><td id="bill-so-' + c.attr + '"></td></tr>' +
+            '<tr><td>' + lab + 'fin · ' + ddmm(d.to) + '</td><td>' + billInput(c, 'n') + '</td>' +
+              '<td class="text-end">' + fmt(c.end, 1) + '</td><td class="text-end" id="bill-in-' + c.attr + '"></td><td id="bill-sn-' + c.attr + '"></td></tr>';
     });
-    rows += '<tr class="table-light"><td class="fw-semibold">Total</td><td></td><td></td><td></td><td></td>' +
-      '<td class="text-end fw-semibold">' + fmt(tb, 1) + ' kWh</td><td class="text-end fw-semibold" id="bill-f-tot">–</td>' +
-      '<td class="text-end fw-semibold" id="bill-g-tot"></td></tr>';
 
+    // 2. Consommation : box, facture (nouvel - ancien index saisis), ecart
+    var co = '', tb = 0;
+    cads.forEach(function(c) {
+      tb += num(c.kwh);
+      co += '<tr><td>' + esc(c.label) + '</td><td class="text-end" id="bill-f-' + c.attr + '">–</td>' +
+            '<td class="text-end fw-semibold">' + fmt(c.kwh, 1) + ' kWh</td><td class="text-end" id="bill-g-' + c.attr + '"></td></tr>';
+    });
+    if (multi) {
+      co += '<tr class="table-light"><td class="fw-semibold">Total</td><td class="text-end fw-semibold" id="bill-f-tot">–</td>' +
+            '<td class="text-end fw-semibold">' + fmt(tb, 1) + ' kWh</td><td class="text-end fw-semibold" id="bill-g-tot"></td></tr>';
+    }
+
+    // 3. Cout avec la grille de la box
     var c = d.cost || {}, cr = '';
-    (d.cadrans || []).forEach(function(x) {
+    cads.forEach(function(x) {
       if (num(x.price) > 0) cr += '<tr><td>' + esc(x.label) + ' · ' + fmt(x.kwh, 1) + ' kWh × ' + fmt(x.price, 4) + ' €</td><td class="text-end">' + eur(x.eur) + '</td></tr>';
     });
     if (num(c.accise) > 0) cr += '<tr><td>Accise</td><td class="text-end">' + eur(c.accise) + '</td></tr>';
-    cr += '<tr><td>Abonnement · ' + d.days + ' jours</td><td class="text-end">' + eur(c.abo) + '</td></tr>';
-    if (num(c.cta) > 0) cr += '<tr><td>CTA · ' + d.days + ' jours</td><td class="text-end">' + eur(c.cta) + '</td></tr>';
+    var nj = d.days + ' jour' + (d.days > 1 ? 's' : '');
+    cr += '<tr><td>Abonnement · ' + nj + '</td><td class="text-end">' + eur(c.abo) + '</td></tr>';
+    if (num(c.cta) > 0) cr += '<tr><td>CTA · ' + nj + '</td><td class="text-end">' + eur(c.cta) + '</td></tr>';
     cr += '<tr class="table-light"><td class="fw-semibold">Total estimé</td><td class="text-end fw-semibold">' + eur(c.total) + '</td></tr>';
 
+    var H = function(s) { return '<div class="fw-semibold small mt-3 mb-1">' + s + '</div>'; };
     $('#bill-out').html(
       '<div class="d-flex flex-wrap gap-2 mb-2">' + tags.join('') + '</div>' +
+      H('1. Index du compteur (kWh)') +
       '<div class="table-responsive"><table class="table table-sm align-middle small mb-1"><thead><tr>' +
-        '<th>Cadran</th><th class="text-end" style="min-width:110px">Facture : ancien index</th><th class="text-end" style="min-width:110px">nouvel index</th>' +
-        '<th class="text-end">Index box début</th><th class="text-end">Index box fin</th><th class="text-end">Box</th><th class="text-end">Facture</th><th class="text-end">Écart</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<div class="small text-muted mb-3">Index en kWh. Index de début : minuit du ' + ddmm(d.from, true) + ' ; index de fin : minuit après le ' + ddmm(d.to, true) + '. ' +
-        'Les index de la facture sont facultatifs (colonnes « ancien » et « nouvel » index, ou « relevé » et « précédent »).</div>' +
-      '<div class="fw-semibold small mb-1">Coût estimé avec les prix de Config Énergie</div>' +
+        '<th>Relevé</th><th class="text-end">Facture</th><th class="text-end">Box</th><th class="text-end">Écart</th><th></th>' +
+      '</tr></thead><tbody>' + ix + '</tbody></table></div>' +
+      '<div class="small text-muted">Index « ancien » et « nouvel » (ou « relevé début » et « relevé fin ») de la facture. ' +
+        'Box : index à minuit au début du ' + ddmm(d.from, true) + ' et à la fin du ' + ddmm(d.to, true) + '.</div>' +
+      H('2. Consommation') +
+      '<table class="table table-sm small mb-1" style="max-width:560px"><thead><tr><th>Cadran</th><th class="text-end">Facture</th><th class="text-end">Box</th><th class="text-end">Écart</th></tr></thead>' +
+        '<tbody>' + co + '</tbody></table>' +
+      H('3. Coût estimé avec les prix de Config Énergie') +
       (c.pricesMissing ? '<div class="small text-warning-emphasis mb-1">Prix du kWh non saisis dans <a href="#configEnergy">Config Énergie</a>.</div>' : '') +
       '<table class="table table-sm small mb-1" style="max-width:560px"><tbody>' + cr + '</tbody></table>' +
       '<div class="small text-muted">Avec des prix TTC, l\'accise et la CTA sont déjà dans le kWh et l\'abonnement. Une facture à index estimés (mention « E » ou « estimé ») ' +
@@ -201,14 +217,26 @@
     billCompare();
   }
 
-  // Colonnes Facture et Ecart, d'apres les index saisis (sans redessiner les champs)
+  function idxStatus(g) {
+    if (g == null) return '';
+    return Math.abs(g) < 1 ? '<span class="badge bg-success-subtle text-success-emphasis">conforme</span>'
+                           : '<span class="badge bg-danger-subtle text-danger-emphasis">écart</span>';
+  }
+
+  // Colonnes calculees d'apres les index saisis (sans redessiner les champs)
   function billCompare() {
     var d = bill.data;
     if (!d || d.error) return;
     var tb = 0, tf = 0, anyF = false;
     (d.cadrans || []).forEach(function(c) {
-      var t = bill.typed[c.attr] || {}, o = parseIdx(t.o), n = parseIdx(t.n), fk = null;
-      if (o != null && n != null && isFinite(o) && isFinite(n)) { fk = n - o; anyF = true; tf += fk; }
+      var t = bill.typed[c.attr] || {}, o = parseIdx(t.o), n = parseIdx(t.n);
+      var go = o != null && isFinite(o) ? num(c.start) - o : null, gn = n != null && isFinite(n) ? num(c.end) - n : null;
+      $('#bill-io-' + c.attr).html(go == null ? '' : gapCell(go));
+      $('#bill-so-' + c.attr).html(idxStatus(go));
+      $('#bill-in-' + c.attr).html(gn == null ? '' : gapCell(gn));
+      $('#bill-sn-' + c.attr).html(idxStatus(gn));
+      var fk = go != null && gn != null ? n - o : null;
+      if (fk != null) { anyF = true; tf += fk; }
       tb += num(c.kwh);
       $('#bill-f-' + c.attr).html(fk == null ? '–' : fmt(fk, 0) + ' kWh');
       $('#bill-g-' + c.attr).html(fk == null ? '' : gapCell(num(c.kwh) - fk));
