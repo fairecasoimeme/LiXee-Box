@@ -1029,12 +1029,17 @@ char *packages_list_json(void)
         }
         cJSON_Delete(p);
     }
-    // Mise a jour proposee
+    // Mise a jour proposee. Un paquet installe depuis un fichier peut etre
+    // remplace par la version verifiee de meme numero (memes appareils)
     cJSON *o;
     cJSON_ArrayForEach(o, arr) {
         const char *av = jstr(o, "available"), *ver = jstr(o, "version");
-        if (cJSON_IsTrue(cJSON_GetObjectItem(o, "installed")) && av && ver && vcmp(av, ver) > 0)
+        if (!cJSON_IsTrue(cJSON_GetObjectItem(o, "installed")) || !av || !ver) continue;
+        bool unverified = !cJSON_IsTrue(cJSON_GetObjectItem(o, "verified"));
+        if (vcmp(av, ver) > 0 || (unverified && vcmp(av, ver) == 0)) {
             cJSON_AddStringToObject(o, "update", av);
+            if (unverified) cJSON_AddBoolToObject(o, "toVerified", true);
+        }
     }
     char *txt = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

@@ -238,6 +238,7 @@
   }
 
   function pkBadge(p) {
+    if (p.installed && p.toVerified) return badge('bg-danger', 'Non vérifié') + ' ' + badge('bg-light text-success border', 'Version vérifiée disponible');
     if (p.installed && p.update) return badge('bg-warning text-dark', 'Mise à jour ' + esc(p.update));
     if (p.installed) return badge('bg-success', 'Installé') + (p.verified ? '' : ' ' + badge('bg-danger', 'Non vérifié'));
     if (p.availableFrom === 'livre') return badge('bg-light text-muted border', 'Livré avec la box');
@@ -267,7 +268,7 @@
       var ver = p.installed ? p.version : p.available;
       var info = esc(p.description || '');
       if (p.installed && p.devices) info += ' · <span class="text-body">' + p.devices + ' appareil' + (p.devices > 1 ? 's' : '') + '</span>';
-      var btn = p.installed ? (p.update ? 'Mettre à jour' : 'Régler') : 'Installer';
+      var btn = p.installed ? (p.toVerified ? 'Remplacer' : p.update ? 'Mettre à jour' : 'Régler') : 'Installer';
       h += '<li class="list-group-item d-flex flex-wrap align-items-center gap-3">' + pkIcon(p) +
         '<div style="flex:1 1 220px;min-width:0"><div class="fw-semibold">' + esc(p.name || p.id) +
           ' <span class="small text-muted fw-normal">· ' + esc(p.author || '') + (ver ? ' · ' + esc(ver) : '') + '</span></div>' +
@@ -356,16 +357,19 @@
   function pkOpen(p, fileDoc) {
     var installed = !!p.installed, upd = installed && p.update;
     pkCur = { p: p, file: fileDoc || null, waiting: false };
-    pkCur.okText = fileDoc ? 'Installer' : upd ? 'Mettre à jour' : installed ? 'Enregistrer' : 'Installer';
-    var title = (fileDoc ? 'Installer ' : upd ? 'Mettre à jour ' : installed ? '' : 'Installer ') + (p.name || p.id);
+    var swap = upd && p.toVerified;                    // fichier remplace par la version du catalogue
+    pkCur.okText = fileDoc ? 'Installer' : swap ? 'Remplacer' : upd ? 'Mettre à jour' : installed ? 'Enregistrer' : 'Installer';
+    var title = (fileDoc ? 'Installer ' : swap ? 'Remplacer ' : upd ? 'Mettre à jour ' : installed ? '' : 'Installer ') + (p.name || p.id);
     $('#pk-m-ic').html(PKG_ICONS[p.icon] || PKG_ICONS.box);
     $('#pk-m-title').text(title);
     var trust = fileDoc ? '<span class="text-danger">Non vérifié : fichier hors catalogue, installez-le seulement si vous en connaissez l\'auteur</span>'
       : installed && !p.verified ? '<span class="text-danger">Non vérifié (installé depuis un fichier)</span>'
       : '<span class="text-success">&#10003; ' + (p.availableFrom === 'livre' && !installed ? 'livré avec le firmware' : 'vérifié par LiXee') + '</span>';
     $('#pk-m-sub').html(esc(p.author || '') + ' · ' + esc((installed ? p.version : p.available) || (p.version || '')) +
-      (upd ? ' → ' + esc(p.update) : '') + ' · ' + trust);
+      (upd && !swap ? ' → ' + esc(p.update) : '') + ' · ' + trust);
     var b = '';
+    if (swap) b += '<div class="alert alert-success py-2 small mb-2">Ce paquet a été installé depuis un fichier. La version ' + esc(p.update) +
+      ' vérifiée par LiXee le remplace ; ses appareils et leur historique sont conservés.</div>';
     if (p.description) b += '<p class="small mb-2">' + esc(p.description) + '</p>';
     if (!installed || upd || fileDoc) {
       b += '<div class="small text-muted mb-1">Ce paquet pourra :</div><ul class="small mb-3 ps-3">' +
