@@ -3165,9 +3165,12 @@
                 '<div class="mb-3"><label class="form-label">Surface habitable (en m&sup2;)</label><input class="form-control" id="cfg-shon" type="text"></div>' +
                 '<h5>Tarifs <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#tarifLinky">+/-</button></h5>' +
                 '<div class="collapse" id="tarifLinky">' +
-                  '<div class="alert alert-light border small py-2">Saisissez les prix <b>TTC</b> de votre facture (ou de la grille de votre fournisseur) : la box n\'ajoute pas de TVA. ' +
-                    'Avec des prix TTC, laissez l\'accise et la CTA &agrave; 0 : elles sont d&eacute;j&agrave; comprises, l\'accise dans le prix du kWh, la CTA dans l\'abonnement. ' +
-                    'Elles ne servent qu\'avec des prix hors taxes.</div>' +
+                  '<div class="alert alert-light border small py-2">Saisissez les prix <b>TTC</b> (grille de votre fournisseur : accise et CTA d&eacute;j&agrave; comprises, laissez-les &agrave; 0) ' +
+                    'ou <b>HT</b>, comme les lignes de votre facture : prix du kWh, abonnement, accise et CTA hors TVA. La box ajoute alors la TVA.</div>' +
+                  '<div class="mb-3"><label>Prix saisis</label><select class="form-select" id="cfg-tarifHT" style="max-width:360px">' +
+                    '<option value="0">TTC (TVA comprise)</option><option value="1">HT (hors TVA, comme la facture)</option></select></div>' +
+                  '<div class="mb-3" id="cfg-tvaBox"><label>TVA (%)</label><input class="form-control decimal-input" id="cfg-tarifTVA" type="text" style="max-width:120px">' +
+                    '<div class="form-text">20 % sur l\'abonnement, la consommation, l\'accise et la CTA (taux en vigueur depuis le 1er ao&ucirc;t 2025).</div></div>' +
                   '<div class="mb-3"><label>Jour de relev&eacute; de la facture</label><input class="form-control" id="cfg-billDay" type="number" min="1" max="28" step="1" style="max-width:120px">' +
                     '<div class="form-text">Jour du mois o&ugrave; commence votre facture (date de relev&eacute; du Linky, 1 &agrave; 28). Le mois en cours, le budget et ' +
                     'la v&eacute;rification des factures (page &Eacute;conomies) suivent ce cycle. 1 : du 1er au dernier jour du mois.</div></div>' +
@@ -3329,6 +3332,7 @@
       $('#cfg-aboMissing').toggle(kwh && !(parseFloat(dec('#cfg-tarifAbo')) > 0));
     }
     $(document).off('input.abomiss').on('input.abomiss', '#tarifLinky input', aboMissing);
+    $(document).off('change.tarifht').on('change.tarifht', '#cfg-tarifHT', function() { $('#cfg-tvaBox').toggle(this.value === '1'); });
 
     // Appareils Zigbee ET emetteurs LoRa (ZLinky LoRa), comme la LiXee-Box qui
     // liste tous ses appareils ; une radio absente ne bloque pas l'autre
@@ -3387,6 +3391,9 @@
         $('#cfg-shon').val(cfg.shon || '');
         TARIF_KEYS.forEach(function(k) { $('#cfg-' + k).val(cfg[k] || ''); });
         $('#cfg-billDay').val(cfg.billDay || 1);
+        $('#cfg-tarifHT').val(cfg.tarifHT ? '1' : '0');
+        $('#cfg-tarifTVA').val(cfg.tarifTVA != null ? String(cfg.tarifTVA).replace('.', ',') : '20');
+        $('#cfg-tvaBox').toggle(!!cfg.tarifHT);
         aboMissing();
         $('#cfg-production').val(cfg.Production || '');
         $('#cfg-tarifProd').val(cfg.tarifIdxProd || '');
@@ -3426,6 +3433,9 @@
       TARIF_KEYS.forEach(function(k) { g[k] = dec('#cfg-' + k); });
       var bd = parseInt($('#cfg-billDay').val(), 10);
       g.billDay = bd >= 1 && bd <= 28 ? bd : 1;
+      g.tarifHT = $('#cfg-tarifHT').val() === '1' ? 1 : 0;
+      var tva = parseFloat(dec('#cfg-tarifTVA'));
+      g.tarifTVA = tva >= 0 && tva <= 50 ? tva : 20;
       // Les alertes se reglent dans Config -> Notifications
       postJSON('/api/config/general', g).then(saved('Configuration Linky enregistr&eacute;e'), failed);
     });

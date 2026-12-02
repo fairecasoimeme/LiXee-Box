@@ -52,6 +52,8 @@ bool es_month_cost(int64_t *wh, double *variable_eur, double *fixed_eur);
 bool es_bill_cycle(const struct tm *now, struct tm *start, int *elapsed, int *len);
 /** Abonnement et CTA (EUR par mois), accise (EUR par kWh) de la config. */
 void es_tariff_costs(double *abo_month, double *cspe, double *cta_month);
+/** Facteur TTC / saisi : 1 + TVA si les prix sont saisis HT (*ht vrai), sinon 1. */
+double es_vat_factor(bool *ht);
 
 /** Prix saisi d'un index (256...), 0 si absent. */
 double es_price(uint16_t attr);

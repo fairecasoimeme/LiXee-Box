@@ -168,12 +168,28 @@ static roles_t get_roles(void)
     return r;
 }
 
+/**
+ * Facteur de TVA des prix saisis : 1 avec des prix TTC, 1 + TVA avec des prix
+ * HT (lignes de la facture). Kwh, abonnement, accise et CTA de la config sont
+ * toujours lus en TTC par ttc() ; gaz, eau et revente ne sont pas concernes.
+ */
+double es_vat_factor(bool *ht)
+{
+    const cfg_general_t *g = cfg_get_general();
+    if (ht) *ht = g->tarif_ht != 0;
+    return g->tarif_ht ? 1.0 + (g->tarif_tva >= 0 ? g->tarif_tva : 20.0f) / 100.0 : 1.0;
+}
+
+static double ttc(const char *s) { return parse_num(s) * es_vat_factor(NULL); }
+
+double energy_vat_factor(void) { return es_vat_factor(NULL); }
+
 /** Prix au kWh d'un index : tarifIdx2 -> 256 ... tarifIdx10 -> 272 (274 sans prix). */
 static double price_for_attr(uint16_t attr)
 {
     const cfg_general_t *g = cfg_get_general();
-    if (attr == 0) return parse_num(g->tarif_idx[1]);     // index total seul : prix BASE (tarifIdx2)
-    if (attr >= 256 && attr <= 272 && !(attr & 1)) return parse_num(g->tarif_idx[(attr - 256) / 2 + 1]);
+    if (attr == 0) return ttc(g->tarif_idx[1]);     // index total seul : prix BASE (tarifIdx2)
+    if (attr >= 256 && attr <= 272 && !(attr & 1)) return ttc(g->tarif_idx[(attr - 256) / 2 + 1]);
     return 0;
 }
 
@@ -960,9 +976,9 @@ static void cycle_aggregate(const roles_t *r, const struct tm *now, slot_agg_t *
 void es_tariff_costs(double *abo_month, double *cspe, double *cta_month)
 {
     const cfg_general_t *g = cfg_get_general();
-    if (abo_month) *abo_month = parse_num(g->tarif_abo);
-    if (cspe) *cspe = parse_num(g->tarif_cspe);
-    if (cta_month) *cta_month = parse_num(g->tarif_cta);
+    if (abo_month) *abo_month = ttc(g->tarif_abo);
+    if (cspe) *cspe = ttc(g->tarif_cspe);
+    if (cta_month) *cta_month = ttc(g->tarif_cta);
 }
 
 typedef struct {
@@ -972,7 +988,7 @@ typedef struct {
 static cost_t cost_of(const slot_agg_t *a, double f)
 {
     const cfg_general_t *g = cfg_get_general();
-    double cspe = parse_num(g->tarif_cspe), cta = parse_num(g->tarif_cta), abo = parse_num(g->tarif_abo);
+    double cspe = ttc(g->tarif_cspe), cta = ttc(g->tarif_cta), abo = ttc(g->tarif_abo);
     cost_t c = { 0, 0, 0, 0 };
     for (int i = 0; i < a->n_idx; i++) {
         double kwh = a->idx_raw[i] / 1000.0;
@@ -988,7 +1004,7 @@ static cost_t cost_of(const slot_agg_t *a, double f)
 /** Projection fin de mois : (energie + accise) / jours x 30, plus abonnement et CTA une fois. */
 static double month_projection(const cost_t *c, int mday)
 {
-    double cta = parse_num(cfg_get_general()->tarif_cta);
+    double cta = ttc(cfg_get_general()->tarif_cta);
     double variable = c->energy + (c->taxes - cta);
     return (mday > 0 ? variable / mday * 30.0 : variable) + c->abo + cta;
 }
@@ -1652,9 +1668,9 @@ char *energy_chart_json(const char *period, uint64_t ieee)
     cJSON_AddNumberToObject(root, "coeff", c->coeff);
     cJSON_AddStringToObject(root, "displayUnit", c->display_unit);
     cJSON *costs = cJSON_AddObjectToObject(root, "costs");
-    cJSON_AddNumberToObject(costs, "abo", parse_num(gc->tarif_abo));
-    cJSON_AddNumberToObject(costs, "cspe", parse_num(gc->tarif_cspe));
-    cJSON_AddNumberToObject(costs, "cta", parse_num(gc->tarif_cta));
+    cJSON_AddNumberToObject(costs, "abo", ttc(gc->tarif_abo));
+    cJSON_AddNumberToObject(costs, "cspe", ttc(gc->tarif_cspe));
+    cJSON_AddNumberToObject(costs, "cta", ttc(gc->tarif_cta));
     cJSON_AddNumberToObject(costs, "prodPrice", parse_num(gc->tarif_idx_prod));
     cJSON_AddNumberToObject(costs, "periodFactor", f);
 
@@ -2118,7 +2134,7 @@ char *energy_history_page_json(const char *gran_s, uint32_t from, uint32_t to, u
     // Budget mensuel (EUR, Config Notifications) : la page en deduit la part d'un creneau
     if (!meter) sb_printf(&b, ",\"budgetEur\":%.2f", budget_month_eur());
     sb_printf(&b, ",\"costs\":{\"abo\":%.5f,\"cspe\":%.5f,\"cta\":%.5f,\"prodPrice\":%.5f},\"periodFactor\":%.6f}",
-              parse_num(gc->tarif_abo), parse_num(gc->tarif_cspe), parse_num(gc->tarif_cta),
+              ttc(gc->tarif_abo), ttc(gc->tarif_cspe), ttc(gc->tarif_cta),
               parse_num(gc->tarif_idx_prod), FACTOR[gran]);
 
     for (int k = 0; ser && k < ns; k++) { free(ser[k].data); free(ser[k].prices); }
@@ -2192,7 +2208,7 @@ char *energy_chart_csv(const char *period, uint64_t ieee)
     struct tm now;
     local_now(&now);
     double f = gran_factor(g, &now);
-    double cspe = parse_num(gc->tarif_cspe), cta = parse_num(gc->tarif_cta), abo = parse_num(gc->tarif_abo);
+    double cspe = ttc(gc->tarif_cspe), cta = ttc(gc->tarif_cta), abo = ttc(gc->tarif_abo);
     bool has_prod = false;
 
     if (c->meter) {
@@ -2558,8 +2574,8 @@ char *energy_power_json(void)
     sb_printf(&b, "%.5f", price_for_attr(energy_tariff_current_index()));
     {
         const cfg_general_t *gc = cfg_get_general();
-        sb_printf(&b, ",\"cspe\":%.5f,\"aboDay\":%.5f", parse_num(gc->tarif_cspe),
-                  (parse_num(gc->tarif_abo) + parse_num(gc->tarif_cta)) / 30.0);
+        sb_printf(&b, ",\"cspe\":%.5f,\"aboDay\":%.5f", ttc(gc->tarif_cspe),
+                  (ttc(gc->tarif_abo) + ttc(gc->tarif_cta)) / 30.0);
     }
     sb_printf(&b, ",\"stats\":");
     if (st.any) {
@@ -3089,7 +3105,7 @@ bool es_month_cost(int64_t *wh, double *variable_eur, double *fixed_eur)
     slot_agg_t a;
     cycle_aggregate(&r, &now, &a);                 // cycle de facturation
     cost_t c = cost_of(&a, 1.0);
-    double cta = parse_num(cfg_get_general()->tarif_cta);
+    double cta = ttc(cfg_get_general()->tarif_cta);
     if (wh) *wh = a.idx_total;
     if (variable_eur) *variable_eur = c.energy + (c.taxes - cta);
     if (fixed_eur) *fixed_eur = c.abo + cta;

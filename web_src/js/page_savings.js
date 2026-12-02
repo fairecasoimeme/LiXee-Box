@@ -111,7 +111,7 @@
   // Hors de #savings-cards (rafraichi chaque minute) : la saisie reste.
   // Calcul par la box (GET /api/energy/bill, energy_bill.cpp) ; la page ne
   // fait que la comparaison avec les index saisis de la facture.
-  var bill = { data: null, typed: {} };
+  var bill = { data: null, typed: {}, cost: {} };
 
   function isoDay(dt) {
     return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
@@ -186,16 +186,21 @@
             '<td class="text-end fw-semibold">' + fmt(tb, 1) + ' kWh</td><td class="text-end fw-semibold" id="bill-g-tot"></td></tr>';
     }
 
-    // 3. Cout avec la grille de la box
-    var c = d.cost || {}, cr = '';
-    cads.forEach(function(x) {
-      if (num(x.price) > 0) cr += '<tr><td>' + esc(x.label) + ' · ' + fmt(x.kwh, 1) + ' kWh × ' + fmt(x.price, 4) + ' €</td><td class="text-end">' + eur(x.eur) + '</td></tr>';
+    // 3. Montants : lignes de la facture, HT ou TTC selon Config Energie
+    var c = d.cost || {}, ht = !!c.ht, nj = d.days + ' jour' + (d.days > 1 ? 's' : ''), cr = '';
+    var lines = billLines(d);
+    lines.forEach(function(l) {
+      cr += '<tr><td>' + l.label + '</td><td><input class="form-control form-control-sm text-end bill-cx" style="min-width:90px" data-l="' + l.k +
+            '" inputmode="decimal" value="' + esc(bill.cost[l.k] || '') + '"></td><td class="text-end">' + eur(l.box) + '</td>' +
+            '<td class="text-end" id="bill-cg-' + l.k + '"></td></tr>';
     });
-    if (num(c.accise) > 0) cr += '<tr><td>Accise</td><td class="text-end">' + eur(c.accise) + '</td></tr>';
-    var nj = d.days + ' jour' + (d.days > 1 ? 's' : '');
-    cr += '<tr><td>Abonnement · ' + nj + '</td><td class="text-end">' + eur(c.abo) + '</td></tr>';
-    if (num(c.cta) > 0) cr += '<tr><td>CTA · ' + nj + '</td><td class="text-end">' + eur(c.cta) + '</td></tr>';
-    cr += '<tr class="table-light"><td class="fw-semibold">Total estimé</td><td class="text-end fw-semibold">' + eur(c.total) + '</td></tr>';
+    if (ht) {
+      cr += '<tr class="table-light"><td class="fw-semibold">Total HT</td><td class="text-end fw-semibold" id="bill-cf-ht">–</td>' +
+            '<td class="text-end fw-semibold">' + eur(c.totalHT) + '</td><td class="text-end fw-semibold" id="bill-cg-ht"></td></tr>' +
+            '<tr><td>TVA ' + fmt(c.vatRate, 1) + ' %</td><td></td><td class="text-end">' + eur(c.vat) + '</td><td></td></tr>';
+    }
+    cr += '<tr class="table-light"><td class="fw-semibold">Total TTC</td><td><input class="form-control form-control-sm text-end bill-cx" style="min-width:90px" data-l="ttc" inputmode="decimal" value="' +
+          esc(bill.cost.ttc || '') + '"></td><td class="text-end fw-semibold">' + eur(c.total) + '</td><td class="text-end fw-semibold" id="bill-cg-ttc"></td></tr>';
 
     var H = function(s) { return '<div class="fw-semibold small mt-3 mb-1">' + s + '</div>'; };
     $('#bill-out').html(
@@ -209,12 +214,36 @@
       H('2. Consommation') +
       '<table class="table table-sm small mb-1" style="max-width:560px"><thead><tr><th>Cadran</th><th class="text-end">Facture</th><th class="text-end">Box</th><th class="text-end">Écart</th></tr></thead>' +
         '<tbody>' + co + '</tbody></table>' +
-      H('3. Coût estimé avec les prix de Config Énergie') +
+      H('3. Montants ' + (ht ? 'hors TVA, comme les lignes de la facture' : 'TTC') + ' (prix de Config Énergie)') +
       (c.pricesMissing ? '<div class="small text-warning-emphasis mb-1">Prix du kWh non saisis dans <a href="#configEnergy">Config Énergie</a>.</div>' : '') +
-      '<table class="table table-sm small mb-1" style="max-width:560px"><tbody>' + cr + '</tbody></table>' +
-      '<div class="small text-muted">Avec des prix TTC, l\'accise et la CTA sont déjà dans le kWh et l\'abonnement. Une facture à index estimés (mention « E » ou « estimé ») ' +
-        'peut s\'écarter : elle sera régularisée au prochain relevé réel.</div>');
+      '<div class="table-responsive"><table class="table table-sm align-middle small mb-1" style="max-width:680px"><thead><tr><th>Ligne</th>' +
+        '<th class="text-end">Facture' + (ht ? ' HT' : '') + '</th><th class="text-end">Box' + (ht ? ' HT' : '') + '</th><th class="text-end">Écart</th></tr></thead>' +
+        '<tbody>' + cr + '</tbody></table></div>' +
+      '<div class="small text-muted">Montants de la facture facultatifs. L\'abonnement y est souvent facturé d\'avance, pour le mois qui suit le relevé : ' +
+        'la box le compte au prorata de la période (' + nj + '). ' +
+        (ht ? '' : 'Avec des prix TTC, l\'accise et la CTA sont déjà dans le kWh et l\'abonnement. ') +
+        'Une facture à index estimés (mention « E » ou « estimé ») peut s\'écarter : elle sera régularisée au prochain relevé réel.</div>');
     billCompare();
+  }
+
+  // Lignes de montant de la box : HT si les prix sont saisis HT, sinon TTC
+  function billLines(d) {
+    var c = d.cost || {}, ht = !!c.ht, nj = d.days + ' jour' + (d.days > 1 ? 's' : ''), out = [];
+    (d.cadrans || []).forEach(function(x) {
+      var pr = ht ? num(x.priceHT) : num(x.price);
+      if (pr > 0) out.push({ k: 'e' + x.attr, label: 'Consommation ' + esc(x.label) + ' · ' + fmt(x.kwh, 1) + ' kWh × ' + fmt(pr, 4) + ' €', box: num(x.kwh) * pr });
+    });
+    var acc = ht ? num(c.acciseHT) : num(c.accise);
+    if (acc > 0) out.push({ k: 'acc', label: 'Accise' + (ht ? ' · ' + fmt(d.kwh, 1) + ' kWh × ' + fmt(c.cspeHT, 5) + ' €' : ''), box: acc });
+    out.push({ k: 'abo', label: 'Abonnement · ' + nj, box: ht ? num(c.aboHT) : num(c.abo) });
+    var cta = ht ? num(c.ctaHT) : num(c.cta);
+    if (cta > 0) out.push({ k: 'cta', label: 'CTA · ' + nj, box: cta });
+    return out;
+  }
+
+  function eurGap(g) {
+    var c = Math.abs(g) < 0.5 ? C_GOOD : (Math.abs(g) < 5 ? C_WARN : C_BAD);
+    return '<span style="color:' + c + '">' + (g > 0 ? '+' : '') + fmt(g, 2) + ' €</span>';
   }
 
   function idxStatus(g) {
@@ -243,6 +272,18 @@
     });
     var pct = anyF && tf ? (tb - tf) / tf * 100 : null;
     $('#bill-f-tot').html(anyF ? fmt(tf, 0) + ' kWh' : '–');
+    // Montants : ecart box - facture par ligne, total HT des lignes saisies
+    var sumF = 0, sumB = 0, anyC = false;
+    billLines(d).forEach(function(l) {
+      var v = parseIdx(bill.cost[l.k]);
+      var ok = v != null && isFinite(v);
+      $('#bill-cg-' + l.k).html(ok ? eurGap(l.box - v) : '');
+      if (ok) { anyC = true; sumF += v; sumB += l.box; }
+    });
+    $('#bill-cf-ht').html(anyC ? eur(sumF) : '–');
+    $('#bill-cg-ht').html(anyC ? eurGap(sumB - sumF) : '');
+    var vt = parseIdx(bill.cost.ttc);
+    $('#bill-cg-ttc').html(vt != null && isFinite(vt) ? eurGap(num((d.cost || {}).total) - vt) : '');
     $('#bill-g-tot').html(pct == null ? '' : '<span style="color:' + (Math.abs(pct) < 1 ? C_GOOD : (Math.abs(pct) < 3 ? C_WARN : C_BAD)) + '">' +
       (pct > 0 ? '+' : '') + fmt(pct, 2) + ' %</span>');
   }
@@ -261,8 +302,12 @@
   }
 
   function billInit() {
-    bill = { data: null, typed: {} };
+    bill = { data: null, typed: {}, cost: {} };
     $(document).off('click.bill').on('click.bill', '#bill-go', billLoad);
+    $(document).off('input.billc').on('input.billc', '.bill-cx', function() {
+      bill.cost[$(this).attr('data-l')] = $(this).val();
+      billCompare();
+    });
     $(document).off('input.bill').on('input.bill', '.bill-ix', function() {
       var a = $(this).attr('data-a'), k = $(this).attr('data-k');
       (bill.typed[a] = bill.typed[a] || {})[k] = $(this).val();

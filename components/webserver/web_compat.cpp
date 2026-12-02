@@ -548,18 +548,19 @@ static esp_err_t energy_config_handler(httpd_req_t *req)
     cJSON_AddStringToObject(r, "gaz", g->gaz);
     cJSON_AddStringToObject(r, "water", g->water);
     cJSON_AddNumberToObject(r, "linkyMode", g->linky_mode);
+    const double vf = energy_vat_factor();          // prix saisis HT : exportes TTC
     cJSON *pr = cJSON_AddObjectToObject(r, "prices");
     for (int i = 1; i < 10; i++) {                 // tarifIdx2..10 -> 256..272
-        double p = num(g->tarif_idx[i]);
+        double p = num(g->tarif_idx[i]) * vf;
         if (p <= 0) continue;
         char k[8];
         snprintf(k, sizeof(k), "%d", 256 + 2 * (i - 1));
         cJSON_AddNumberToObject(pr, k, p);
     }
     cJSON *sub = cJSON_AddObjectToObject(r, "subscription");
-    cJSON_AddNumberToObject(sub, "abo", num(g->tarif_abo));
-    cJSON_AddNumberToObject(sub, "cspe", num(g->tarif_cspe));
-    cJSON_AddNumberToObject(sub, "cta", num(g->tarif_cta));
+    cJSON_AddNumberToObject(sub, "abo", num(g->tarif_abo) * vf);
+    cJSON_AddNumberToObject(sub, "cspe", num(g->tarif_cspe) * vf);
+    cJSON_AddNumberToObject(sub, "cta", num(g->tarif_cta) * vf);
     cJSON *ga = cJSON_AddObjectToObject(r, "gas");
     cJSON_AddNumberToObject(ga, "price", num(g->tarif_gaz));
     cJSON_AddNumberToObject(ga, "coeff", g->coeff_gaz);

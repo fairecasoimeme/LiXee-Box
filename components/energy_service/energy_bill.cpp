@@ -306,6 +306,7 @@ char *energy_bill_json(uint32_t from_ymd, uint32_t to_ymd)
         cJSON_AddBoolToObject(o, "endFrozen", frozen[1]);
         cJSON_AddNumberToObject(o, "kwh", r1(kwh));
         cJSON_AddNumberToObject(o, "price", price);
+        cJSON_AddNumberToObject(o, "priceHT", price / es_vat_factor(NULL));
         cJSON_AddNumberToObject(o, "eur", r2(kwh * price));
         cJSON_AddItemToArray(ca, o);
         tot_kwh += kwh;
@@ -346,6 +347,21 @@ char *energy_bill_json(uint32_t from_ymd, uint32_t to_ymd)
     cJSON_AddNumberToObject(cost, "cta", r2(cta_m * frac));
     cJSON_AddNumberToObject(cost, "total", r2(energy_eur + tot_kwh * cspe + (abo_m + cta_m) * frac));
     cJSON_AddBoolToObject(cost, "pricesMissing", energy_eur <= 0 && tot_kwh > 0);
+    // Prix saisis HT : lignes de la facture hors TVA, puis TVA et TTC
+    bool ht = false;
+    const double vf = es_vat_factor(&ht);
+    cJSON_AddBoolToObject(cost, "ht", ht);
+    if (ht && vf > 0) {
+        cJSON_AddNumberToObject(cost, "vatRate", r2((vf - 1.0) * 100.0));
+        cJSON_AddNumberToObject(cost, "energyHT", r2(energy_eur / vf));
+        cJSON_AddNumberToObject(cost, "acciseHT", r2(tot_kwh * cspe / vf));
+        cJSON_AddNumberToObject(cost, "aboHT", r2(abo_m * frac / vf));
+        cJSON_AddNumberToObject(cost, "ctaHT", r2(cta_m * frac / vf));
+        const double tot = energy_eur + tot_kwh * cspe + (abo_m + cta_m) * frac;
+        cJSON_AddNumberToObject(cost, "totalHT", r2(tot / vf));
+        cJSON_AddNumberToObject(cost, "vat", r2(tot - tot / vf));
+        cJSON_AddNumberToObject(cost, "cspeHT", cspe / vf);
+    }
 
     free(e); free(fi); free(has_e); free(has_i);
     char *s = cJSON_PrintUnformatted(root);

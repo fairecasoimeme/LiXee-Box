@@ -140,6 +140,9 @@ char *energy_bill_json(uint32_t from_ymd, uint32_t to_ymd);
 /** {"availableFrom":"aaaa-mm-jj"|null} : premier jour verifiable (debut de l'archive). */
 char *energy_bill_info_json(void);
 
+/** Facteur TTC des prix saisis : 1 + TVA s'ils sont saisis HT (Config Energie), sinon 1. */
+double energy_vat_factor(void);
+
 /**
  * Format historique de /loadEnergyChart (LiXee-Box) : tableau de lignes
  * {"y":"14H","256":120,...,"sub_0":45,"_psub":0.1834,"1":-200}. Index en Wh

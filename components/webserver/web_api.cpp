@@ -1283,6 +1283,8 @@ static esp_err_t api_config_general_get_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "tarifIdxProd", g->tarif_idx_prod);
     cJSON_AddStringToObject(root, "tarifAboProd", g->tarif_abo_prod);
     cJSON_AddNumberToObject(root, "billDay", g->bill_day >= 1 ? g->bill_day : 1);
+    cJSON_AddNumberToObject(root, "tarifHT", g->tarif_ht ? 1 : 0);
+    cJSON_AddNumberToObject(root, "tarifTVA", round(g->tarif_tva * 100) / 100);
 
     // Gaz / Eau / Presence : persistes, pas encore exploites par le firmware
     // Coefficients stockes en float : arrondis (11,2 et non 11.199999809...)
@@ -1391,6 +1393,8 @@ static esp_err_t api_config_general_post_handler(httpd_req_t *req)
     json_take_str(doc, "tarifIdxProd", g->tarif_idx_prod, sizeof(g->tarif_idx_prod));
     json_take_str(doc, "tarifAboProd", g->tarif_abo_prod, sizeof(g->tarif_abo_prod));
     if (json_take_num(doc, "billDay", &num) && num >= 1 && num <= 28) g->bill_day = (int)num;
+    if (json_take_num(doc, "tarifHT", &num)) g->tarif_ht = num != 0 ? 1 : 0;
+    if (json_take_num(doc, "tarifTVA", &num) && num >= 0 && num <= 50) g->tarif_tva = (float)num;
 
     if (json_take_num(doc, "coeffGaz",   &num)) g->coeff_gaz   = (float)num;
     if (json_take_num(doc, "kwhGaz",     &num)) g->kwh_gaz     = num > 0 ? (float)num : 0.0f;

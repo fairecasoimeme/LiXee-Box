@@ -162,6 +162,8 @@ typedef struct {
     char tarif_cta[10];
     char tarif_abo_prod[10];
     char tarif_idx_prod[10];
+    int  tarif_ht;              // "tarifHT" : 1 prix saisis hors TVA (lignes de la facture), 0 TTC
+    float tarif_tva;            // "tarifTVA" : taux de TVA en % (prix HT), 20 par defaut
     int  bill_day;              // "billDay" : jour du mois ou commence la facture (1 a 28, 1 = mois civil)
 
     // SMTP (email). Tailles portees a 64 (50 sur la LiXee-Box) : adresses et
