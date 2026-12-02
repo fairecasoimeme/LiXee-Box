@@ -367,6 +367,8 @@ esp_err_t cfg_load_general(void)
     json_get_str(doc, "tarifCTA",     g_general.tarif_cta,      sizeof(g_general.tarif_cta),      "0");
     json_get_str(doc, "tarifAboProd", g_general.tarif_abo_prod, sizeof(g_general.tarif_abo_prod), "0");
     json_get_str(doc, "tarifIdxProd", g_general.tarif_idx_prod, sizeof(g_general.tarif_idx_prod), "0");
+    g_general.bill_day = json_get_int(doc, "billDay", 1);
+    if (g_general.bill_day < 1 || g_general.bill_day > 28) g_general.bill_day = 1;
 
     // SMTP
     json_get_str(doc, "servSMTP", g_general.serv_smtp, sizeof(g_general.serv_smtp), "");
@@ -626,6 +628,7 @@ static esp_err_t save_general_unlocked(void)
     put_str(doc, "tarifCTA",     g_general.tarif_cta);
     put_str(doc, "tarifAboProd", g_general.tarif_abo_prod);
     put_str(doc, "tarifIdxProd", g_general.tarif_idx_prod);
+    put_num(doc, "billDay",      g_general.bill_day);
 
     // SMTP
     put_str(doc, "servSMTP", g_general.serv_smtp);

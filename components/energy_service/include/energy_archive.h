@@ -13,6 +13,9 @@
 // est l'heure (0-23), le jour du mois (1-31), le mois (1-12) ou l'annee.
 // Valeurs brutes de chaque compteur : la page recalcule index, sous-compteurs
 // et production comme le graphe d'usage.
+// dy_ porte aussi "i" : {"<IEEE>":{"<jour>":{"<attribut>":index Wh}}}, l'index
+// de chaque compteur a minuit (dernier releve avant minuit), fige une fois
+// ecrit : verification des factures, dont les periodes ne suivent pas le mois.
 //
 // D'autres modules (temperature, presence) ajoutent leurs donnees aux memes
 // fichiers par un fournisseur (energy_archive_register).
@@ -61,6 +64,9 @@ cJSON *energy_archive_load(char kind, uint32_t key);
  * {"hour":[[du,au],...],"day":[[du,au],...]} (plages aaaammjj inclusives).
  */
 char *energy_archive_days_json(void);
+
+/** Premier jour (aaaammjj) present dans un fichier dy_ (tous compteurs), 0 sans archive. */
+uint32_t energy_archive_first_day(void);
 
 /** Numero de jour (jours depuis le 01/01/1970) d'une date aaaammjj, et inverse. */
 int32_t energy_archive_daynum(uint32_t ymd);

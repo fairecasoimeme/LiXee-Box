@@ -43,6 +43,16 @@ bool es_day_slot(int ago, es_slot_t *out);
  */
 bool es_month_cost(int64_t *wh, double *variable_eur, double *fixed_eur);
 
+#include <time.h>
+/**
+ * Cycle de facturation en cours (jour de releve billDay) : premier jour,
+ * jours ecoules (aujourd'hui compris) et longueur du cycle. Jour 1 : le mois
+ * civil. Vrai si le cycle n'est pas le mois civil.
+ */
+bool es_bill_cycle(const struct tm *now, struct tm *start, int *elapsed, int *len);
+/** Abonnement et CTA (EUR par mois), accise (EUR par kWh) de la config. */
+void es_tariff_costs(double *abo_month, double *cspe, double *cta_month);
+
 /** Prix saisi d'un index (256...), 0 si absent. */
 double es_price(uint16_t attr);
 

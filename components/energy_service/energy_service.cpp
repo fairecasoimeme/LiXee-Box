@@ -876,6 +876,95 @@ static void period_aggregate(const roles_t *r, energy_gran_t g, const struct tm 
     }
 }
 
+// ----------------------------------------------------------------------------
+// Cycle de facturation : du jour de releve (billDay, page Config Energie) au
+// meme jour du mois suivant ; jour 1 : mois civil. Les factures ne vont pas
+// du 1er au 1er : mois en cours, budget et cout du mois suivent ce cycle.
+// ----------------------------------------------------------------------------
+
+static int bill_day(void)
+{
+    int d = cfg_get_general()->bill_day;
+    return (d >= 1 && d <= 28) ? d : 1;
+}
+
+/** Jour a midi (jours de 23 ou 25 h) */
+static time_t noon_of(struct tm t)
+{
+    t.tm_hour = 12;
+    t.tm_min = t.tm_sec = 0;
+    t.tm_isdst = -1;
+    return mktime(&t);
+}
+
+bool es_bill_cycle(const struct tm *now, struct tm *start, int *elapsed, int *len)
+{
+    const int bd = bill_day();
+    struct tm s = *now;
+    if (now->tm_mday < bd) s.tm_mon -= 1;
+    s.tm_mday = bd;
+    time_t ts = noon_of(s);
+    localtime_r(&ts, &s);
+    struct tm e = s;
+    e.tm_mon += 1;
+    const time_t te = noon_of(e);
+    if (start) *start = s;
+    if (elapsed) *elapsed = (int)lround(difftime(noon_of(*now), ts) / 86400.0) + 1;   // aujourd'hui compris
+    if (len) *len = (int)lround(difftime(te, ts) / 86400.0);
+    return bd > 1;
+}
+
+static void agg_add(slot_agg_t *tot, const slot_agg_t *a, bool first)
+{
+    if (first) {
+        tot->n_idx = a->n_idx;
+        memcpy(tot->idx_attr, a->idx_attr, sizeof(tot->idx_attr));
+        tot->n_sub = a->n_sub;
+        memcpy(tot->sub_cfg, a->sub_cfg, sizeof(tot->sub_cfg));
+    }
+    for (int k = 0; k < a->n_idx && k < tot->n_idx; k++) {
+        tot->idx_raw[k] += a->idx_raw[k];
+        tot->idx_adj[k] += a->idx_adj[k];
+    }
+    tot->idx_total += a->idx_total;
+    for (int k = 0; k < a->n_sub && k < tot->n_sub; k++) {
+        tot->sub_wh[k] += a->sub_wh[k];
+        tot->sub_total += a->sub_wh[k];
+    }
+    tot->prod_wh += a->prod_wh;
+    tot->gaz_wh += a->gaz_wh;
+}
+
+/** Cycle en cours : creneau du mois (jour 1), sinon somme des jours (31 au plus, l'anneau des jours). */
+static void cycle_aggregate(const roles_t *r, const struct tm *now, slot_agg_t *out)
+{
+    struct tm st;
+    int elapsed = 0;
+    if (!es_bill_cycle(now, &st, &elapsed, NULL)) {
+        aggregate(r, current_slot(ENERGY_GRAN_MONTH, now), out);
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    for (int k = 0; k < elapsed && k < ENERGY_DAYS; k++) {
+        struct tm d = st;
+        d.tm_mday += k;
+        time_t td = noon_of(d);
+        localtime_r(&td, &d);
+        slot_ref_t s = { ENERGY_GRAN_DAY, d.tm_mday - 1 };
+        slot_agg_t a;
+        aggregate(r, s, &a);
+        agg_add(out, &a, k == 0);
+    }
+}
+
+void es_tariff_costs(double *abo_month, double *cspe, double *cta_month)
+{
+    const cfg_general_t *g = cfg_get_general();
+    if (abo_month) *abo_month = parse_num(g->tarif_abo);
+    if (cspe) *cspe = parse_num(g->tarif_cspe);
+    if (cta_month) *cta_month = parse_num(g->tarif_cta);
+}
+
 typedef struct {
     double energy, taxes, abo, total;
 } cost_t;
@@ -2884,7 +2973,8 @@ bool energy_service_period_cost(energy_cost_period_t period, int64_t *wh, double
     default:                    s = current_slot(ENERGY_GRAN_DAY, &now); f = 1.0 / 30.0; break;
     }
     slot_agg_t a;
-    aggregate(&r, s, &a);
+    if (period == ENERGY_COST_MONTH) cycle_aggregate(&r, &now, &a);   // cycle de facturation
+    else aggregate(&r, s, &a);
     cost_t c = cost_of(&a, f);
     if (wh) *wh = a.idx_total;
     if (eur) *eur = c.total;
@@ -2997,7 +3087,7 @@ bool es_month_cost(int64_t *wh, double *variable_eur, double *fixed_eur)
     struct tm now;
     local_now(&now);
     slot_agg_t a;
-    aggregate(&r, current_slot(ENERGY_GRAN_MONTH, &now), &a);
+    cycle_aggregate(&r, &now, &a);                 // cycle de facturation
     cost_t c = cost_of(&a, 1.0);
     double cta = parse_num(cfg_get_general()->tarif_cta);
     if (wh) *wh = a.idx_total;

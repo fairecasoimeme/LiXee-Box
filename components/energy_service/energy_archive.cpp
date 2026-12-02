@@ -345,6 +345,25 @@ static void mirror(void)
             cJSON *dd = obj_child(obj_child(doc_get('d', day_date[i] / 100), "e"), id);
             if (dd) put_slot(dd, i + 1, h, &h->days, i);
         }
+        // Index de minuit du jour (verification des factures) : la reference du
+        // jour en cours, soit le dernier index releve avant minuit (repris
+        // apres une coupure : la consommation de la panne va au jour du retour)
+        if (h->days.ref_slot == now.tm_mday - 1 && h->days.ref_mask) {
+            cJSON *ix = obj_child(obj_child(doc_get('d', today / 100), "i"), id);
+            if (ix) {
+                char k[4];
+                snprintf(k, sizeof(k), "%d", now.tm_mday);
+                if (!cJSON_GetObjectItem(ix, k)) {          // fige le premier : ref ne bouge plus
+                    cJSON *o = cJSON_AddObjectToObject(ix, k);
+                    for (int a = 0; o && a < h->attr_count; a++) {
+                        if (!(h->days.ref_mask & (1u << a))) continue;
+                        char ak[8];
+                        snprintf(ak, sizeof(ak), "%u", h->attr_ids[a]);
+                        cJSON_AddNumberToObject(o, ak, h->days.ref.values[a]);
+                    }
+                }
+            }
+        }
         // Mois
         for (int m = 0; m < 12; m++) {
             if (m == mon_excl) continue;
@@ -454,6 +473,7 @@ static void clear_energy(void)
         cJSON *root = energy_archive_load(kind, key);
         if (!root) continue;
         cJSON_DeleteItemFromObject(root, "e");
+        cJSON_DeleteItemFromObject(root, "i");          // index de minuit
         char path[48];
         path_of(kind, key, path, sizeof(path));
         if (!root->child) {
@@ -567,6 +587,18 @@ static void add_ranges(cJSON *arr, const uint8_t *bits)
             start = -1;
         }
     }
+}
+
+uint32_t energy_archive_first_day(void)
+{
+    if (!s_lock) return 0;
+    int32_t first = -1;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int32_t i = 0; i < BITS_SPAN && first < 0; i++) {
+        if (s_dy_bits[i >> 3] & (1u << (i & 7))) first = i;
+    }
+    xSemaphoreGive(s_lock);
+    return first < 0 ? 0 : energy_archive_ymd(BITS_BASE + first);
 }
 
 char *energy_archive_days_json(void)

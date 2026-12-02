@@ -598,6 +598,16 @@ static esp_err_t history_plugs_handler(httpd_req_t *req)
                                                            (uint32_t)strtoul(t, NULL, 10)));
 }
 
+// GET /api/energy/bill?from=aaaammjj&to=aaaammjj : verifier une facture
+static esp_err_t bill_handler(httpd_req_t *req)
+{
+    char f[12], t[12];
+    query_param(req, "from", f, sizeof(f), "0");
+    query_param(req, "to", t, sizeof(t), "0");
+    if (!strcmp(f, "0")) return send_json_owned(req, energy_bill_info_json());   // sans dates : date possible
+    return send_json_owned(req, energy_bill_json((uint32_t)strtoul(f, NULL, 10), (uint32_t)strtoul(t, NULL, 10)));
+}
+
 // GET /api/energy/history/days : jours archives (calendrier)
 static esp_err_t history_days_handler(httpd_req_t *req)
 {
@@ -652,6 +662,7 @@ void web_energy_register(httpd_handle_t server)
         { "/api/energy/history/clear",      HTTP_POST, history_clear_handler },
         { "/api/energy/history",            HTTP_GET,  history_page_handler },
         { "/api/energy/history/days",       HTTP_GET,  history_days_handler },
+        { "/api/energy/bill",               HTTP_GET,  bill_handler },
         { "/api/energy/history/plugs",      HTTP_GET,  history_plugs_handler },
         { "/api/energy/presence",           HTTP_GET,  presence_handler },
         { "/api/energy/temperature",        HTTP_GET,  temperature_handler },

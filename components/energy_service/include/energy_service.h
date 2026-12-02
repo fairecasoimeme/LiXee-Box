@@ -131,6 +131,16 @@ char *energy_chart_csv(const char *period, uint64_t ieee);
 char *energy_history_page_json(const char *gran, uint32_t from, uint32_t to, uint64_t ieee);
 
 /**
+ * Verifier une facture (page Economies) : par index de l'abonnement du
+ * ZLinky configure, index a minuit au debut du premier jour et a la fin du
+ * dernier (aaaammjj), figes par l'archive ou reconstitues, kWh et cout avec
+ * la grille de la box. {"error":...} si impossible. A liberer par free().
+ */
+char *energy_bill_json(uint32_t from_ymd, uint32_t to_ymd);
+/** {"availableFrom":"aaaa-mm-jj"|null} : premier jour verifiable (debut de l'archive). */
+char *energy_bill_info_json(void);
+
+/**
  * Format historique de /loadEnergyChart (LiXee-Box) : tableau de lignes
  * {"y":"14H","256":120,...,"sub_0":45,"_psub":0.1834,"1":-200}. Index en Wh
  * (part des sous-compteurs retiree), production en negatif, "0" pour un

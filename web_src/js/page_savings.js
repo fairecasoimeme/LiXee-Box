@@ -107,11 +107,161 @@
       '<p class="mb-1">' + esc(r.text) + '</p><div class="small text-muted">' + src + '</div>');
   }
 
+  // ------------------------------------------------- verifier ma facture
+  // Hors de #savings-cards (rafraichi chaque minute) : la saisie reste.
+  // Calcul par la box (GET /api/energy/bill, energy_bill.cpp) ; la page ne
+  // fait que la comparaison avec les index saisis de la facture.
+  var bill = { data: null, typed: {} };
+
+  function isoDay(dt) {
+    return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+  }
+  function ddmm(iso, year) {
+    var p = String(iso || '').split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] + (year ? '/' + p[0] : '') : '';
+  }
+  function parseIdx(v) {
+    var s = String(v || '').replace(/\s/g, '').replace(',', '.');
+    return s === '' ? null : (isFinite(Number(s)) ? Number(s) : NaN);
+  }
+  // Periode par defaut : le dernier cycle complet (jour de releve de Config Energie)
+  function billDefaults(day) {
+    var now = new Date(), d = day >= 1 && day <= 28 ? day : 1;
+    var start = new Date(now.getFullYear(), now.getMonth() - (now.getDate() < d ? 1 : 0), d);
+    var to = new Date(start.getTime()); to.setDate(to.getDate() - 1);
+    var from = new Date(start.getFullYear(), start.getMonth() - 1, d);
+    return { from: isoDay(from), to: isoDay(to) };
+  }
+
+  function billCard() {
+    return '<div class="col-12"><div class="card shadow-sm"><div class="card-body">' +
+      '<h6 class="card-title text-uppercase text-muted small mb-3">Vérifier ma facture</h6>' +
+      '<div class="d-flex flex-wrap align-items-end gap-2 mb-2">' +
+        '<div><label class="small text-muted d-block">Du (premier jour)</label><input type="date" class="form-control form-control-sm" id="bill-from"></div>' +
+        '<div><label class="small text-muted d-block">Au (dernier jour)</label><input type="date" class="form-control form-control-sm" id="bill-to"></div>' +
+        '<button type="button" class="btn btn-sm btn-dark" id="bill-go">Comparer</button>' +
+        '<span class="small text-muted" id="bill-days"></span>' +
+      '</div>' +
+      '<div class="small text-muted mb-2">Dates de relevé imprimées sur la facture. La box prend l\'index de minuit au début du premier jour et à la fin du dernier.</div>' +
+      '<div class="small mb-2" id="bill-avail"></div>' +
+      '<div id="bill-out"></div>' +
+    '</div></div></div>';
+  }
+
+  function billInputs(c) {
+    var t = bill.typed[c.attr] || {};
+    return '<td><input class="form-control form-control-sm text-end bill-ix" data-a="' + c.attr + '" data-k="o" inputmode="decimal" value="' + esc(t.o || '') + '" placeholder="ancien"></td>' +
+           '<td><input class="form-control form-control-sm text-end bill-ix" data-a="' + c.attr + '" data-k="n" inputmode="decimal" value="' + esc(t.n || '') + '" placeholder="nouvel"></td>';
+  }
+
+  function billRender() {
+    var d = bill.data;
+    if (!d) return;
+    if (d.error) { $('#bill-days').text(''); $('#bill-out').html('<div class="alert alert-warning py-2 small mb-0">' + esc(d.error) + '</div>'); return; }
+    $('#bill-days').text(d.days + ' jour' + (d.days > 1 ? 's' : ''));
+    var cov = d.coverage || {};
+    var tags = [];
+    tags.push('<span class="badge text-wrap text-start bg-success-subtle text-success-emphasis">Relevés complets : ' + d.days + ' jour' + (d.days > 1 ? 's' : '') + ' archivés</span>');
+    if (d.ongoing) tags.push('<span class="badge text-wrap text-start bg-info-subtle text-info-emphasis">Finit aujourd\'hui : index de fin actuel</span>');
+
+    var rows = '', tb = 0;
+    (d.cadrans || []).forEach(function(c) {
+      tb += num(c.kwh);
+      rows += '<tr><td>' + esc(c.label) + '</td>' + billInputs(c) +
+        '<td class="text-end">' + fmt(c.start, 1) + '</td><td class="text-end">' + fmt(c.end, 1) + '</td>' +
+        '<td class="text-end fw-semibold">' + fmt(c.kwh, 1) + ' kWh</td>' +
+        '<td class="text-end" id="bill-f-' + c.attr + '">–</td><td class="text-end" id="bill-g-' + c.attr + '"></td></tr>';
+    });
+    rows += '<tr class="table-light"><td class="fw-semibold">Total</td><td></td><td></td><td></td><td></td>' +
+      '<td class="text-end fw-semibold">' + fmt(tb, 1) + ' kWh</td><td class="text-end fw-semibold" id="bill-f-tot">–</td>' +
+      '<td class="text-end fw-semibold" id="bill-g-tot"></td></tr>';
+
+    var c = d.cost || {}, cr = '';
+    (d.cadrans || []).forEach(function(x) {
+      if (num(x.price) > 0) cr += '<tr><td>' + esc(x.label) + ' · ' + fmt(x.kwh, 1) + ' kWh × ' + fmt(x.price, 4) + ' €</td><td class="text-end">' + eur(x.eur) + '</td></tr>';
+    });
+    if (num(c.accise) > 0) cr += '<tr><td>Accise</td><td class="text-end">' + eur(c.accise) + '</td></tr>';
+    cr += '<tr><td>Abonnement · ' + d.days + ' jours</td><td class="text-end">' + eur(c.abo) + '</td></tr>';
+    if (num(c.cta) > 0) cr += '<tr><td>CTA · ' + d.days + ' jours</td><td class="text-end">' + eur(c.cta) + '</td></tr>';
+    cr += '<tr class="table-light"><td class="fw-semibold">Total estimé</td><td class="text-end fw-semibold">' + eur(c.total) + '</td></tr>';
+
+    $('#bill-out').html(
+      '<div class="d-flex flex-wrap gap-2 mb-2">' + tags.join('') + '</div>' +
+      '<div class="table-responsive"><table class="table table-sm align-middle small mb-1"><thead><tr>' +
+        '<th>Cadran</th><th class="text-end" style="min-width:110px">Facture : ancien index</th><th class="text-end" style="min-width:110px">nouvel index</th>' +
+        '<th class="text-end">Index box début</th><th class="text-end">Index box fin</th><th class="text-end">Box</th><th class="text-end">Facture</th><th class="text-end">Écart</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="small text-muted mb-3">Index en kWh. Index de début : minuit du ' + ddmm(d.from, true) + ' ; index de fin : minuit après le ' + ddmm(d.to, true) + '. ' +
+        'Les index de la facture sont facultatifs (colonnes « ancien » et « nouvel » index, ou « relevé » et « précédent »).</div>' +
+      '<div class="fw-semibold small mb-1">Coût estimé avec les prix de Config Énergie</div>' +
+      (c.pricesMissing ? '<div class="small text-warning-emphasis mb-1">Prix du kWh non saisis dans <a href="#configEnergy">Config Énergie</a>.</div>' : '') +
+      '<table class="table table-sm small mb-1" style="max-width:560px"><tbody>' + cr + '</tbody></table>' +
+      '<div class="small text-muted">Avec des prix TTC, l\'accise et la CTA sont déjà dans le kWh et l\'abonnement. Une facture à index estimés (mention « E » ou « estimé ») ' +
+        'peut s\'écarter : elle sera régularisée au prochain relevé réel.</div>');
+    billCompare();
+  }
+
+  // Colonnes Facture et Ecart, d'apres les index saisis (sans redessiner les champs)
+  function billCompare() {
+    var d = bill.data;
+    if (!d || d.error) return;
+    var tb = 0, tf = 0, anyF = false;
+    (d.cadrans || []).forEach(function(c) {
+      var t = bill.typed[c.attr] || {}, o = parseIdx(t.o), n = parseIdx(t.n), fk = null;
+      if (o != null && n != null && isFinite(o) && isFinite(n)) { fk = n - o; anyF = true; tf += fk; }
+      tb += num(c.kwh);
+      $('#bill-f-' + c.attr).html(fk == null ? '–' : fmt(fk, 0) + ' kWh');
+      $('#bill-g-' + c.attr).html(fk == null ? '' : gapCell(num(c.kwh) - fk));
+    });
+    var pct = anyF && tf ? (tb - tf) / tf * 100 : null;
+    $('#bill-f-tot').html(anyF ? fmt(tf, 0) + ' kWh' : '–');
+    $('#bill-g-tot').html(pct == null ? '' : '<span style="color:' + (Math.abs(pct) < 1 ? C_GOOD : (Math.abs(pct) < 3 ? C_WARN : C_BAD)) + '">' +
+      (pct > 0 ? '+' : '') + fmt(pct, 2) + ' %</span>');
+  }
+
+  function gapCell(g) {
+    var c = Math.abs(g) < 1 ? C_GOOD : (Math.abs(g) < 10 ? C_WARN : C_BAD);
+    return '<span style="color:' + c + '">' + (g > 0 ? '+' : '') + fmt(g, 1) + ' kWh</span>';
+  }
+
+  function billLoad() {
+    var f = String($('#bill-from').val() || '').replace(/-/g, ''), t = String($('#bill-to').val() || '').replace(/-/g, '');
+    if (!f || !t) { $('#bill-out').html('<div class="small text-danger">Choisissez les deux dates.</div>'); return; }
+    $('#bill-out').html('<div class="small text-muted">Calcul…</div>');
+    $.getJSON('/api/energy/bill', { from: f, to: t }).then(function(d) { bill.data = d; billRender(); },
+      function() { bill.data = { error: 'Calcul impossible (box injoignable ?)' }; billRender(); });
+  }
+
+  function billInit() {
+    bill = { data: null, typed: {} };
+    $(document).off('click.bill').on('click.bill', '#bill-go', billLoad);
+    $(document).off('input.bill').on('input.bill', '.bill-ix', function() {
+      var a = $(this).attr('data-a'), k = $(this).attr('data-k');
+      (bill.typed[a] = bill.typed[a] || {})[k] = $(this).val();
+      billCompare();
+    });
+    $.getJSON('/api/energy/bill').then(function(i) {
+      var a = i && i.availableFrom;
+      $('#bill-avail').html(a
+        ? '<span class="text-muted">Vérification possible pour les factures qui commencent le <b>' + ddmm(a, true) + '</b> ou après (début des relevés jour par jour de la box).</span>'
+        : '<span class="text-warning-emphasis">La box n\'a pas encore de relevé jour par jour : vérification possible dans quelques jours.</span>');
+      if (a) $('#bill-from, #bill-to').attr('min', a);
+      $('#bill-from, #bill-to').attr('max', isoDay(new Date()));
+    }, function() {});
+    $.getJSON('/api/config/general').then(function(cfg) { return cfg.billDay; }, function() { return 1; }).then(function(day) {
+      var p = billDefaults(num(day));
+      $('#bill-from').val(p.from);
+      $('#bill-to').val(p.to);
+      billLoad();
+    });
+  }
+
   function monthCard(m) {
     if (!m) return '';
     var unit = m.unit === 'EUR' ? ' €' : ' kWh';
     var d = m.unit === 'EUR' ? 2 : 1;
-    var body = '<div class="d-flex justify-content-between"><div><div class="small text-muted">Depuis le 1er</div>' +
+    var since = m.billCycle && m.start ? 'Depuis le ' + ddmm(m.start) : 'Depuis le 1er';
+    var body = '<div class="d-flex justify-content-between"><div><div class="small text-muted">' + since + '</div>' +
                  '<div class="fs-5 fw-semibold">' + fmt(m.soFar, d) + unit + '</div></div>' +
                '<div class="text-end"><div class="small text-muted">Au rythme actuel</div>' +
                  '<div class="fs-5 fw-semibold">' + fmt(m.projected, d) + unit + '</div></div></div>';
@@ -131,15 +281,17 @@
       body += '<div class="small text-warning-emphasis mt-2">L\'abonnement n\'est pas saisi dans <a href="#configEnergy">Config Énergie</a> : les coûts sont sous-estimés.</div>';
     }
     if (m.daily && m.daily.length) body += canvas('sv-month');
-    return card('Mois en cours', body);
+    return card(m.billCycle ? 'Cycle de facturation en cours' : 'Mois en cours', body);
   }
 
   function drawMonth(m) {
     if (!m || !m.daily || !m.daily.length) return;
     var labels = [], data = [], colors = [], n = num(m.days) || m.daily.length;
     var lim = num(m.budgetDay);
+    var p0 = String(m.start || '').split('-'), d0 = p0.length === 3 ? new Date(+p0[0], +p0[1] - 1, +p0[2]) : null;
     for (var i = 0; i < n; i++) {
-      labels.push(String(i + 1));
+      var dl = d0 ? new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i).getDate() : i + 1;
+      labels.push(String(dl));
       var v = i < m.daily.length ? num(m.daily[i]) : null;
       data.push(v);
       colors.push(lim > 0 && v > lim ? C_BAD : (i === m.daily.length - 1 ? '#aab7b8' : C_BLUE));
@@ -345,8 +497,10 @@
           '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +
         '<div class="row g-3" id="savings-cards"><div class="col-12 text-muted">Chargement...</div></div>' +
+        '<div class="row g-3 mt-1" id="bill-box">' + billCard() + '</div>' +
       '</div>');
     load();
+    billInit();
     A.pageInterval(load, 60000);
   }
 

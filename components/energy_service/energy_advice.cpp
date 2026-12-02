@@ -763,8 +763,11 @@ static void month_json(cJSON *root)
     int64_t wh;
     double var, fixed;
     if (!es_month_cost(&wh, &var, &fixed) || wh <= 0) return;
-    int len = days_in_month(&now);
-    double elapsed = (now.tm_mday - 1) + (now.tm_hour + now.tm_min / 60.0) / 24.0;
+    struct tm cs;
+    int cyc_days = 0, len = 0;
+    bool shifted = es_bill_cycle(&now, &cs, &cyc_days, &len);
+    if (len <= 0) len = days_in_month(&now);
+    double elapsed = (cyc_days - 1) + (now.tm_hour + now.tm_min / 60.0) / 24.0;
     bool euros = var > 0;
     double so_far, projected;
     if (euros) {
@@ -780,6 +783,13 @@ static void month_json(cJSON *root)
     cJSON_AddNumberToObject(o, "projected", round2(projected));
     cJSON_AddStringToObject(o, "unit", euros ? "EUR" : "kWh");
     cJSON_AddNumberToObject(o, "days", len);
+    // Premier jour du cycle (jour de releve de la facture, sinon le 1er)
+    {
+        char sd[32];
+        snprintf(sd, sizeof(sd), "%04d-%02d-%02d", cs.tm_year + 1900, cs.tm_mon + 1, cs.tm_mday);
+        cJSON_AddStringToObject(o, "start", sd);
+        cJSON_AddBoolToObject(o, "billCycle", shifted);
+    }
     // Prix du kWh saisis sans abonnement (0 par defaut) : couts sous-estimes
     {
         char b[24];
@@ -803,10 +813,10 @@ static void month_json(cJSON *root)
     // Graphe : chaque jour du mois jusqu'a aujourd'hui (en cours compris),
     // en EUR (energie, taxes, part d'abonnement) ou en kWh
     cJSON *daily = cJSON_AddArrayToObject(o, "daily");
-    for (int d = 1; d <= now.tm_mday; d++) {
+    for (int d = 1; d <= cyc_days && d <= ENERGY_DAYS; d++) {
         es_slot_t s;
         double v = 0;
-        if (es_day_slot(now.tm_mday - d, &s) && s.wh > 0) v = euros ? s.eur : s.wh / 1000.0;
+        if (es_day_slot(cyc_days - d, &s) && s.wh > 0) v = euros ? s.eur : s.wh / 1000.0;
         cJSON_AddItemToArray(daily, cJSON_CreateNumber(round2(v)));
     }
 }

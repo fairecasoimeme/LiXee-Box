@@ -3168,6 +3168,9 @@
                   '<div class="alert alert-light border small py-2">Saisissez les prix <b>TTC</b> de votre facture (ou de la grille de votre fournisseur) : la box n\'ajoute pas de TVA. ' +
                     'Avec des prix TTC, laissez l\'accise et la CTA &agrave; 0 : elles sont d&eacute;j&agrave; comprises, l\'accise dans le prix du kWh, la CTA dans l\'abonnement. ' +
                     'Elles ne servent qu\'avec des prix hors taxes.</div>' +
+                  '<div class="mb-3"><label>Jour de relev&eacute; de la facture</label><input class="form-control" id="cfg-billDay" type="number" min="1" max="28" step="1" style="max-width:120px">' +
+                    '<div class="form-text">Jour du mois o&ugrave; commence votre facture (date de relev&eacute; du Linky, 1 &agrave; 28). Le mois en cours, le budget et ' +
+                    'la v&eacute;rification des factures (page &Eacute;conomies) suivent ce cycle. 1 : du 1er au dernier jour du mois.</div></div>' +
                   '<div class="mb-3"><label>Tarif abonnement (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAbo" type="text">' +
                     '<div class="form-text">Prix TTC de l\'abonnement, CTA comprise.</div>' +
                     '<div class="form-text text-warning-emphasis" id="cfg-aboMissing" style="display:none">L\'abonnement n\'est pas saisi : les co&ucirc;ts sont sous-estim&eacute;s.</div></div>' +
@@ -3383,6 +3386,7 @@
         $('#cfg-zlinky').val(cfg.ZLinky || '');
         $('#cfg-shon').val(cfg.shon || '');
         TARIF_KEYS.forEach(function(k) { $('#cfg-' + k).val(cfg[k] || ''); });
+        $('#cfg-billDay').val(cfg.billDay || 1);
         aboMissing();
         $('#cfg-production').val(cfg.Production || '');
         $('#cfg-tarifProd').val(cfg.tarifIdxProd || '');
@@ -3420,6 +3424,8 @@
       e.preventDefault();
       var g = { ZLinky: $('#cfg-zlinky').val() || '', shon: parseInt($('#cfg-shon').val(), 10) || 0 };
       TARIF_KEYS.forEach(function(k) { g[k] = dec('#cfg-' + k); });
+      var bd = parseInt($('#cfg-billDay').val(), 10);
+      g.billDay = bd >= 1 && bd <= 28 ? bd : 1;
       // Les alertes se reglent dans Config -> Notifications
       postJSON('/api/config/general', g).then(saved('Configuration Linky enregistr&eacute;e'), failed);
     });
