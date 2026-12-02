@@ -192,6 +192,15 @@ static cls_t classify_standard(const devdata_template_state_t *s, bool has_onoff
         else if (a == 0x0304 && !zlinky) c.target = ML_EL_TOTAL_ACTIVE;
         break;
     }
+    // Concentrations en ug/m3 (clusters Matter, PM2.5 aussi en ZCL) et
+    // qualite de l'air (enum Matter)
+    case 0x042A: if (a == 0x0000) c.target = ML_PM25; break;
+    case 0x042D: if (a == 0x0000) c.target = ML_PM10; break;
+    case 0x0413: if (a == 0x0000) c.target = ML_NO2; break;
+    case 0x0415: if (a == 0x0000) c.target = ML_O3; break;
+    case 0x005B:        // unite "EAQI" : indice europeen, sinon enum Matter
+        if (a == 0x0000) c.target = ieq(s->unit, "EAQI") ? ML_AIR_EAQI : ML_AIR_QUALITY;
+        break;
     case 0x00A0:        // Electrical Grid Conditions : CurrentConditions, en gCO2/kWh
         if (a == 0x0001) c.target = ML_GRID_CARBON;
         break;
@@ -361,6 +370,12 @@ static uint32_t cap_of(uint8_t target)
     case ML_SWITCH_PRESS:
     case ML_SWITCH_MULTI:      return MCAP_SWITCH;
     case ML_GRID_CARBON:       return MCAP_GRID_CONDITIONS;
+    case ML_PM25:
+    case ML_PM10:
+    case ML_NO2:
+    case ML_O3:
+    case ML_AIR_QUALITY:
+    case ML_AIR_EAQI:          return MCAP_AIR_QUALITY;
     default:                   return 0;
     }
 }
@@ -404,6 +419,12 @@ static bool target_is_single(uint8_t t)
     case ML_COVER_LIFT:
     case ML_FAN_MODE:
     case ML_GRID_CARBON:
+    case ML_PM25:
+    case ML_PM10:
+    case ML_NO2:
+    case ML_O3:
+    case ML_AIR_QUALITY:
+    case ML_AIR_EAQI:
         return true;
     default:
         return false;
@@ -644,6 +665,12 @@ const char *matter_link_target_name(uint8_t t)
     case ML_SWITCH_PRESS:      return "Bouton";
     case ML_SWITCH_MULTI:      return "Bouton multi";
     case ML_GRID_CARBON:       return "Intensite carbone";
+    case ML_PM25:              return "PM2.5";
+    case ML_PM10:              return "PM10";
+    case ML_NO2:               return "NO2";
+    case ML_O3:                return "Ozone";
+    case ML_AIR_QUALITY:       return "Qualite de l'air";
+    case ML_AIR_EAQI:          return "Indice europeen";
     default:                   return "?";
     }
 }

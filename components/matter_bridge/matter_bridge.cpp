@@ -42,6 +42,7 @@
 #include <app/clusters/commodity-metering-server/commodity-metering-server.h>
 #include <app/clusters/commodity-price-server/commodity-price-server.h>
 #include <app/clusters/electrical-grid-conditions-server/electrical-grid-conditions-server.h>
+#include <app/clusters/air-quality-server/air-quality-server.h>
 #include <lib/support/BitMask.h>
 #include <lib/support/TimeUtils.h>
 #include <app/reporting/reporting.h>
@@ -159,6 +160,19 @@ typedef struct {
 } grid_ep_t;
 static grid_ep_t s_grid[GRID_MAX_EPS];
 static int s_grid_count = 0;
+
+// Instances AirQuality (capteurs de qualite de l'air), creees par
+// aq_endpoint_init() une fois l'endpoint actif : l'attribut AirQuality est
+// gere par l'Instance (interface d'acces), pas par esp_matter.
+#define AQ_MAX_EPS 8
+typedef struct {
+    int ep;
+    AirQuality::Instance *inst;
+    int8_t band[MATTER_AIR_COUNT];   // sous-indice EAQI par polluant (1..6), 0 inconnu
+    int8_t explicit_q;               // qualite recue telle quelle (005B), -1 aucune
+} aq_ep_t;
+static aq_ep_t s_aq[AQ_MAX_EPS];
+static int s_aq_count = 0;
 
 // Energie cumulee : un acces partage pour tous les endpoints compteur, et
 // l'etat des index Zigbee par endpoint.
@@ -732,6 +746,27 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         cluster_t *gc = cluster::electrical_grid_conditions::create(ep, &grid_cfg, CLUSTER_FLAG_SERVER);
         if (gc) cluster::electrical_grid_conditions::event::create_current_conditions_changed(gc);
     }
+    if (caps & MCAP_AIR_QUALITY) {
+        // Air Quality Sensor (0x002C) : cluster Air Quality obligatoire, un
+        // cluster de concentration (mesure numerique en ug/m3, dans l'air)
+        // par polluant lie
+        endpoint::air_quality_sensor::config_t aq_cfg;
+        endpoint::air_quality_sensor::add(ep, &aq_cfg);
+        static const struct { uint8_t target; cluster_t *(*create)(endpoint_t *, cluster::concentration_measurement::config_t *, uint8_t); } CM[] = {
+            { ML_PM25, cluster::pm25_concentration_measurement::create },
+            { ML_PM10, cluster::pm10_concentration_measurement::create },
+            { ML_NO2,  cluster::nitrogen_dioxide_concentration_measurement::create },
+            { ML_O3,   cluster::ozone_concentration_measurement::create },
+        };
+        for (size_t i = 0; i < sizeof(CM) / sizeof(CM[0]); i++) {
+            if (!matter_profile_has_target(p, CM[i].target)) continue;
+            cluster::concentration_measurement::config_t cm;
+            cm.measurement_medium = 0;                                // Air
+            cm.feature_flags = cluster::concentration_measurement::feature::numeric_measurement::get_id();
+            cm.features.numeric_measurement.measurement_unit = 4;     // UGM3
+            CM[i].create(ep, &cm, CLUSTER_FLAG_SERVER);
+        }
+    }
     if (caps & MCAP_COVER) {
         endpoint::window_covering::config_t cfg(0);
         cfg.window_covering.feature_flags =
@@ -894,6 +929,30 @@ static void grid_endpoint_init(uint16_t ep_id)
     }
     inst->SetLocalGenerationAvailable(chip::app::DataModel::NullNullable);
     s_grid[s_grid_count++] = { (int)ep_id, inst, delegate, -1, 0, false, 0, 0 };
+}
+
+// Meme regle que grid_endpoint_init. Tous les niveaux de l'enum (Fair,
+// Moderate, VeryPoor, ExtremelyPoor) : ceux de l'indice europeen.
+static void aq_endpoint_init(uint16_t ep_id)
+{
+    for (int i = 0; i < s_aq_count; i++) {
+        if (s_aq[i].ep == ep_id) return;
+    }
+    if (s_aq_count >= AQ_MAX_EPS) return;
+    if (!cluster::get(ep_id, AirQuality::Id)) return;
+    chip::BitMask<AirQuality::Feature> f(AirQuality::Feature::kFair, AirQuality::Feature::kModerate,
+                                         AirQuality::Feature::kVeryPoor, AirQuality::Feature::kExtremelyPoor);
+    auto *inst = new AirQuality::Instance((chip::EndpointId)ep_id, f);
+    if (inst->Init() != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "AirQuality: echec d'initialisation (ep=%d)", ep_id);
+        delete inst;
+        return;
+    }
+    aq_ep_t *a = &s_aq[s_aq_count++];
+    memset(a, 0, sizeof(*a));
+    a->ep = ep_id;
+    a->inst = inst;
+    a->explicit_q = -1;
 }
 
 // ============================================================================
@@ -1368,6 +1427,79 @@ esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh
     return ret;
 }
 
+// ----------------------------------------------------------------------------
+// Qualite de l'air (AirQuality)
+// ----------------------------------------------------------------------------
+
+// Bornes hautes des niveaux bon, correct, moyen, mauvais, tres mauvais de
+// l'indice europeen (EAQI, ug/m3) ; au-dela : extremement mauvais.
+static const float AQ_BANDS[MATTER_AIR_COUNT][5] = {
+    { 10, 20, 25, 50, 75 },          // PM2.5
+    { 20, 40, 50, 100, 150 },        // PM10
+    { 40, 90, 120, 230, 340 },       // NO2
+    { 50, 100, 130, 240, 380 },      // O3
+};
+
+static aq_ep_t *aq_find(int ep)
+{
+    for (int i = 0; i < s_aq_count; i++)
+        if (s_aq[i].ep == ep) return &s_aq[i];
+    return NULL;
+}
+
+// Verrou de la pile tenu
+static void aq_publish_locked(aq_ep_t *a)
+{
+    int q = a->explicit_q;
+    if (q < 0) {
+        q = 0;
+        for (int i = 0; i < MATTER_AIR_COUNT; i++) if (a->band[i] > q) q = a->band[i];
+    }
+    auto st = a->inst->UpdateAirQuality(static_cast<AirQuality::AirQualityEnum>(q));
+    if (st != chip::Protocols::InteractionModel::Status::Success)
+        ESP_LOGW(TAG, "AirQuality ep=%d : niveau %d refuse", a->ep, q);
+}
+
+esp_err_t matter_bridge_report_air_pollutant(int endpoint_id, matter_air_pollutant_t p, float ugm3)
+{
+    if (!s_matter_started) return ESP_ERR_INVALID_STATE;
+    if ((int)p < 0 || p >= MATTER_AIR_COUNT || !(ugm3 >= 0)) return ESP_ERR_INVALID_ARG;
+    int8_t band = 1;
+    while (band <= 5 && ugm3 >= AQ_BANDS[p][band - 1]) band++;
+    bool held;
+    if (!stack_lock(&held)) return ESP_FAIL;
+    esp_err_t ret = ESP_ERR_NOT_FOUND;
+    aq_ep_t *a = aq_find(endpoint_id);
+    if (a) {
+        if (a->band[p] != band) {
+            a->band[p] = band;
+            if (a->explicit_q < 0) aq_publish_locked(a);
+        }
+        ret = ESP_OK;
+    }
+    stack_unlock(held);
+    return ret;
+}
+
+esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality)
+{
+    if (!s_matter_started) return ESP_ERR_INVALID_STATE;
+    if (air_quality < 0 || air_quality > 6) return ESP_ERR_INVALID_ARG;
+    bool held;
+    if (!stack_lock(&held)) return ESP_FAIL;
+    esp_err_t ret = ESP_ERR_NOT_FOUND;
+    aq_ep_t *a = aq_find(endpoint_id);
+    if (a) {
+        if (a->explicit_q != air_quality) {
+            a->explicit_q = (int8_t)air_quality;
+            aq_publish_locked(a);
+        }
+        ret = ESP_OK;
+    }
+    stack_unlock(held);
+    return ret;
+}
+
 void matter_bridge_grid_carbon_tick(void)
 {
     if (!s_matter_started) return;
@@ -1809,6 +1941,9 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         if (profile && (profile->caps & MCAP_GRID_CONDITIONS)) {
             grid_endpoint_init(new_ep_id);
         }
+        if (profile && (profile->caps & MCAP_AIR_QUALITY)) {
+            aq_endpoint_init(new_ep_id);
+        }
     }
 
     ret_ep = endpoint::get_id(ep);
@@ -1837,6 +1972,12 @@ esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
             delete s_grid[i].inst;
             delete s_grid[i].delegate;
             s_grid[i] = s_grid[--s_grid_count];
+            break;
+        }
+        for (int i = 0; i < s_aq_count; i++) {
+            if (s_aq[i].ep != endpoint_id) continue;
+            delete s_aq[i].inst;
+            s_aq[i] = s_aq[--s_aq_count];
             break;
         }
         ret = endpoint::destroy(s_matter_node, ep);

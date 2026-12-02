@@ -66,6 +66,12 @@ typedef enum {
     ML_SWITCH_MULTI,        // bouton : valeur = nombre d'appuis (0 = appui long)
     ML_EL_TOTAL_ACTIVE,     // puissance active totale (0B04/0x0304), prioritaire sur les phases
     ML_GRID_CARBON,         // intensite carbone du reseau, gCO2/kWh (00A0/0x0001, issue #134)
+    ML_PM25,                // particules fines PM2.5, ug/m3 (042A/0x0000)
+    ML_PM10,                // particules PM10, ug/m3 (042D/0x0000)
+    ML_NO2,                 // dioxyde d'azote, ug/m3 (0413/0x0000)
+    ML_O3,                  // ozone, ug/m3 (0415/0x0000)
+    ML_AIR_QUALITY,         // qualite de l'air, enum Matter 0..6 (005B/0x0000)
+    ML_AIR_EAQI,            // indice europeen 0..100+ (005B/0x0000, unite "EAQI")
 } matter_link_target_t;
 
 // Capacites de l'endpoint (types d'appareil / clusters Matter a creer)
@@ -93,6 +99,11 @@ typedef enum {
 // Energy Tariff 0x0513) : intensite carbone du reseau, d'apres un modele dont
 // un etat porte 00A0/0x0001 en gCO2/kWh (paquet RTE eCO2mix). Issue #134.
 #define MCAP_GRID_CONDITIONS (1u << 16)
+// Capteur de qualite de l'air (Air Quality Sensor 0x002C) : cluster Air Quality
+// (0x005B) et un cluster de concentration (PM2.5, PM10, NO2, ozone, en ug/m3)
+// par polluant lie. Sans etat 005B, la qualite est deduite des polluants
+// (indice europeen EAQI : le pire des sous-indices). Paquet Qualite de l'air.
+#define MCAP_AIR_QUALITY  (1u << 17)
 
 #define MATTER_PROFILE_MAX_LINKS  32
 

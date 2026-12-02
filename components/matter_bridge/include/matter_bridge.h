@@ -141,6 +141,25 @@ typedef struct {
 } matter_grid_info_t;
 bool matter_bridge_grid_info(int index, matter_grid_info_t *out);
 
+/** Polluants d'un capteur de qualite de l'air (MCAP_AIR_QUALITY). */
+typedef enum {
+    MATTER_AIR_PM25 = 0,
+    MATTER_AIR_PM10,
+    MATTER_AIR_NO2,
+    MATTER_AIR_O3,
+    MATTER_AIR_COUNT
+} matter_air_pollutant_t;
+
+/**
+ * Concentration d'un polluant (ug/m3) : met a jour la qualite de l'air
+ * (cluster Air Quality 0x005B) de l'endpoint, le pire des sous-indices
+ * europeens (EAQI), sauf si une qualite explicite a ete recue.
+ */
+esp_err_t matter_bridge_report_air_pollutant(int endpoint_id, matter_air_pollutant_t p, float ugm3);
+
+/** Qualite de l'air explicite, enum Matter AirQualityEnum (0 inconnu .. 6). */
+esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality);
+
 /**
  * Supprime un endpoint dynamique
  */

@@ -825,6 +825,27 @@ static void apply_link(bridge_device_mapping_t *m, const matter_link_t *l, doubl
         if (n >= 0 && n <= 8) matter_bridge_switch_event(ep, (uint8_t)n);
         break;
     }
+    case ML_PM25:            // concentrations en ug/m3 (MeasurementUnit UGM3)
+    case ML_PM10:
+    case ML_NO2:
+    case ML_O3: {
+        if (v < 0 || v != v) break;
+        const uint16_t cl = l->target == ML_PM25 ? 0x042A : l->target == ML_PM10 ? 0x042D :
+                            l->target == ML_NO2 ? 0x0413 : 0x0415;
+        upd(ep, cl, 0x0000, esp_matter_nullable_float((float)v));
+        matter_bridge_report_air_pollutant(ep, l->target == ML_PM25 ? MATTER_AIR_PM25 :
+                                           l->target == ML_PM10 ? MATTER_AIR_PM10 :
+                                           l->target == ML_NO2 ? MATTER_AIR_NO2 : MATTER_AIR_O3, (float)v);
+        break;
+    }
+    case ML_AIR_QUALITY:     // enum Matter AirQualityEnum (0 inconnu .. 6 extremement mauvais)
+        matter_bridge_report_air_quality(ep, (int)clamp64(v, 0, 6));
+        break;
+    case ML_AIR_EAQI:        // indice europeen : bon < 20, correct < 40, moyen < 60,
+                             // mauvais < 80, tres mauvais < 100, extremement mauvais
+        if (v >= 0 && v == v)
+            matter_bridge_report_air_quality(ep, 1 + (v >= 20) + (v >= 40) + (v >= 60) + (v >= 80) + (v >= 100));
+        break;
     case ML_GRID_CARBON:     // gCO2/kWh (issue #134)
         if (v >= 0) matter_bridge_report_grid_carbon(ep, (int32_t)clamp64(llround(v), 0, 32767));
         break;
