@@ -42,7 +42,7 @@ extern "C" esp_err_t main_set_matter_enabled(bool enabled);
 
 static bool s_matter_boot;            // reglage Matter au demarrage
 
-static cJSON *modules_json(void)
+cJSON *web_modules_json(void)
 {
     cJSON *r = cJSON_CreateObject();
     cJSON_AddNumberToObject(r, "internalFree", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
@@ -120,7 +120,7 @@ static esp_err_t error_reply(httpd_req_t *req, const char *status, const char *m
 
 static esp_err_t modules_get(httpd_req_t *req)
 {
-    return send_obj(req, modules_json(), NULL);
+    return send_obj(req, web_modules_json(), NULL);
 }
 
 static esp_err_t modules_post(httpd_req_t *req)
@@ -199,7 +199,7 @@ static esp_err_t modules_post(httpd_req_t *req)
                            e == ESP_ERR_NOT_SUPPORTED ? "Module absent de ce firmware" : "Enregistrement impossible");
     }
     ESP_LOGI(TAG, "Module %s %s", mod, on ? "active" : "desactive");
-    cJSON *r = modules_json();
+    cJSON *r = web_modules_json();
     cJSON_AddStringToObject(r, "status", "ok");
     cJSON_AddStringToObject(r, "message", msg);
     return send_obj(req, r, NULL);

@@ -1423,6 +1423,7 @@ char *ip_devices_list_json(void)
         cJSON_AddBoolToObject(o, "temperature", ip_devices_has_cluster(in.ieee, 0x0402));
         cJSON_AddBoolToObject(o, "energy", ip_devices_has_cluster(in.ieee, 0x0702));
         cJSON_AddNumberToObject(o, "matterEndpoint", in.matter_ep);
+        if (m && m->pkg[0]) cJSON_AddStringToObject(o, "pkg", m->pkg);
         char icon[20];
         if (m && m->pkg[0] && s_icon_cb && s_icon_cb(m->pkg, icon, sizeof(icon)))
             cJSON_AddStringToObject(o, "icon", icon);         // icone du paquet

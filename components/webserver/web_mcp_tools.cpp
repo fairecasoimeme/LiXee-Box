@@ -34,6 +34,8 @@
 #include "notifications.h"
 #include "board.h"
 #include "tunnel.h"
+#include "packages.h"
+#include "web_modules.h"
 
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -659,6 +661,228 @@ static char *tool_system_status(const cJSON *args, char *err, size_t err_len)
     cJSON_AddBoolToObject(t, "connected", tn.connected);
     cJSON_AddNumberToObject(doc, "unreadNotifications", notifications_unread());
     return finish(doc);
+}
+
+// ----------------------------------------------------------------------------
+// Modules et paquets (Config > Modules)
+// ----------------------------------------------------------------------------
+
+static const struct { const char *key, *name, *what; } MODULES[] = {
+    { "matter", "Matter",          "pont Matter (Home Assistant, Apple, Google...) ; changement au redémarrage" },
+    { "ip",     "Appareils IP",    "Shelly, Tasmota, go-e... et services Internet des paquets" },
+    { "fbx",    "Freebox",         "pilote Freebox (paquet Freebox)" },
+    { "mcp",    "Assistants IA",   "ce serveur MCP" },
+    { "mqtt",   "MQTT",            "envoi vers un broker (Home Assistant, Jeedom...)" },
+    { "push",   "WebPush",         "alertes sur le téléphone" },
+    { "router", "Routeur solaire", "prises et relais allumés sur le surplus solaire" },
+    { "ocpp",   "Bornes OCPP",     "bornes de recharge OCPP 1.6J" },
+};
+
+/** Etat des paquets (packages_list_json) ; NULL : message d'erreur. */
+static cJSON *packages_doc(char *err, size_t err_len)
+{
+    char *s = packages_list_json();
+    cJSON *d = s ? cJSON_Parse(s) : NULL;
+    free(s);
+    if (!d) snprintf(err, err_len, "Paquets indisponibles (mémoire insuffisante ?)");
+    return d;
+}
+
+static const cJSON *package_entry(const cJSON *doc, const char *id)
+{
+    const cJSON *p;
+    cJSON_ArrayForEach(p, cJSON_GetObjectItem(doc, "packages")) {
+        const cJSON *i = cJSON_GetObjectItem(p, "id");
+        if (cJSON_IsString(i) && !strcmp(i->valuestring, id)) return p;
+    }
+    return NULL;
+}
+
+static bool package_needs_secret(const cJSON *p)
+{
+    const cJSON *s;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(p, "settings")) {
+        const cJSON *t = cJSON_GetObjectItem(s, "type");
+        if (cJSON_IsString(t) && !strcmp(t->valuestring, "secret")) return true;
+    }
+    return false;
+}
+
+/** Copie des champs utiles d'un paquet (jamais les valeurs des reglages). */
+static cJSON *package_summary(const cJSON *p)
+{
+    static const char *const KEYS[] = { "id", "name", "description", "category", "version", "available",
+                                        "update", "source", "permissions", "requires" };
+    cJSON *o = cJSON_CreateObject();
+    for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
+        const cJSON *v = cJSON_GetObjectItem(p, KEYS[i]);
+        if (v) cJSON_AddItemToObject(o, KEYS[i], cJSON_Duplicate(v, true));
+    }
+    bool inst = cJSON_IsTrue(cJSON_GetObjectItem(p, "installed"));
+    cJSON_AddBoolToObject(o, "installed", inst);
+    if (inst) {
+        cJSON_AddBoolToObject(o, "verified", cJSON_IsTrue(cJSON_GetObjectItem(p, "verified")));
+        const cJSON *n = cJSON_GetObjectItem(p, "devices");
+        cJSON_AddNumberToObject(o, "devices", cJSON_IsNumber(n) ? n->valuedouble : 0);
+    }
+    cJSON *sa = cJSON_AddArrayToObject(o, "settings");
+    const cJSON *s;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(p, "settings")) {
+        cJSON *x = cJSON_CreateObject();
+        static const char *const SK[] = { "key", "label", "type", "required" };
+        for (size_t i = 0; i < 4; i++) {
+            const cJSON *v = cJSON_GetObjectItem(s, SK[i]);
+            if (v) cJSON_AddItemToObject(x, SK[i], cJSON_Duplicate(v, false));
+        }
+        cJSON_AddItemToArray(sa, x);
+    }
+    if (package_needs_secret(p))
+        cJSON_AddStringToObject(o, "installBy", "utilisateur (Config > Modules) : demande une clé");
+    return o;
+}
+
+static char *tool_list_modules(const cJSON *args, char *err, size_t err_len)
+{
+    (void)args;
+    cJSON *doc = packages_doc(err, err_len);
+    if (!doc) return NULL;
+    cJSON *r = cJSON_CreateObject();
+    cJSON *st = web_modules_json();
+    cJSON *ma = cJSON_AddArrayToObject(r, "modules");
+    const cJSON *mods = cJSON_GetObjectItem(st, "modules");
+    for (size_t i = 0; i < sizeof(MODULES) / sizeof(MODULES[0]); i++) {
+        const cJSON *m = cJSON_GetObjectItem(mods, MODULES[i].key);
+        if (!m) continue;
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "key", MODULES[i].key);
+        cJSON_AddStringToObject(o, "name", MODULES[i].name);
+        cJSON_AddStringToObject(o, "what", MODULES[i].what);
+        cJSON_AddBoolToObject(o, "on", cJSON_IsTrue(cJSON_GetObjectItem(m, "on")));
+        const cJSON *c = cJSON_GetObjectItem(m, "connected");
+        if (c) cJSON_AddBoolToObject(o, "connected", cJSON_IsTrue(c));
+        cJSON_AddItemToArray(ma, o);
+    }
+    cJSON_Delete(st);
+    cJSON *pa = cJSON_AddArrayToObject(r, "packages");
+    const cJSON *p;
+    cJSON_ArrayForEach(p, cJSON_GetObjectItem(doc, "packages")) cJSON_AddItemToArray(pa, package_summary(p));
+    const cJSON *cat = cJSON_GetObjectItem(doc, "catalog");
+    const cJSON *ce = cJSON_GetObjectItem(cat, "error");
+    if (cJSON_IsString(ce) && ce->valuestring[0]) cJSON_AddStringToObject(r, "catalogError", ce->valuestring);
+    cJSON_Delete(doc);
+    return finish(r);
+}
+
+static char *tool_install_package(const cJSON *args, char *err, size_t err_len)
+{
+    const cJSON *jid = cJSON_GetObjectItem(args, "id");
+    if (!cJSON_IsString(jid) || !jid->valuestring[0]) { snprintf(err, err_len, "Argument 'id' attendu (list_modules)"); return NULL; }
+    char id[24];
+    strlcpy(id, jid->valuestring, sizeof(id));
+    cJSON *doc = packages_doc(err, err_len);
+    if (!doc) return NULL;
+    const cJSON *p = package_entry(doc, id);
+    const cJSON *av = p ? cJSON_GetObjectItem(p, "available") : NULL;
+    bool installed = p && cJSON_IsTrue(cJSON_GetObjectItem(p, "installed"));
+    // Paquets verifies seulement : catalogue signe ou livres avec le firmware
+    if (!cJSON_IsString(av)) {
+        snprintf(err, err_len, "Paquet '%s' absent du catalogue LiXee (list_modules)", id);
+        cJSON_Delete(doc);
+        return NULL;
+    }
+    if (installed && !cJSON_GetObjectItem(p, "update")) {
+        snprintf(err, err_len, "Paquet '%s' déjà installé dans sa dernière version", id);
+        cJSON_Delete(doc);
+        return NULL;
+    }
+    // Paquet a cle : jamais par l'assistant, ni installation ni mise a jour ;
+    // l'utilisateur s'en charge sur la page
+    if (package_needs_secret(p)) {
+        snprintf(err, err_len, "Ce paquet demande une clé : l'utilisateur l'installe ou le met à jour depuis Config > Modules");
+        cJSON_Delete(doc);
+        return NULL;
+    }
+    cJSON *settings = cJSON_CreateObject();
+    const cJSON *given = cJSON_GetObjectItem(args, "settings");
+    const cJSON *def;
+    cJSON_ArrayForEach(def, cJSON_GetObjectItem(p, "settings")) {
+        const cJSON *k = cJSON_GetObjectItem(def, "key"), *t = cJSON_GetObjectItem(def, "type");
+        if (!cJSON_IsString(k) || (cJSON_IsString(t) && !strcmp(t->valuestring, "secret"))) continue;
+        const cJSON *v = cJSON_GetObjectItem(given, k->valuestring);
+        if (cJSON_IsString(v) || cJSON_IsNumber(v)) cJSON_AddItemToObject(settings, k->valuestring, cJSON_Duplicate(v, false));
+    }
+    // Module requis : Appareils IP (jamais Matter, qui redemarre la box)
+    bool ip_started = false;
+    const cJSON *rm;
+    cJSON_ArrayForEach(rm, cJSON_GetObjectItem(cJSON_GetObjectItem(p, "requires"), "modules")) {
+        if (cJSON_IsString(rm) && !strcmp(rm->valuestring, "ip") && !ip_devices_enabled()) {
+            if (ip_devices_set_enabled(true) != ESP_OK) {
+                snprintf(err, err_len, "Module Appareils IP impossible à activer");
+                cJSON_Delete(settings);
+                cJSON_Delete(doc);
+                return NULL;
+            }
+            if (packages_is_installed("freebox")) ip_devices_fbx_set_enabled(true);
+            ip_started = true;
+        }
+    }
+    cJSON *perm = cJSON_Duplicate(cJSON_GetObjectItem(p, "permissions"), true);
+    char name[48];
+    const cJSON *jn = cJSON_GetObjectItem(p, "name");
+    strlcpy(name, cJSON_IsString(jn) ? jn->valuestring : id, sizeof(name));
+    cJSON_Delete(doc);
+
+    char msg[160] = "";
+    esp_err_t e = packages_install(id, settings, msg, sizeof(msg));
+    cJSON_Delete(settings);
+    bool ok = e == ESP_OK;
+    // Catalogue : telechargement en tache de fond, attendre sa fin (60 s au plus)
+    for (int i = 0; ok && i < 120; i++) {
+        cJSON *d = packages_doc(err, err_len);
+        if (!d) { ok = false; break; }
+        bool busy = cJSON_IsTrue(cJSON_GetObjectItem(d, "busy"));
+        if (!busy) {
+            ok = cJSON_IsTrue(cJSON_GetObjectItem(d, "ok"));
+            const cJSON *m = cJSON_GetObjectItem(d, "message");
+            if (cJSON_IsString(m) && m->valuestring[0]) strlcpy(msg, m->valuestring, sizeof(msg));
+            cJSON_Delete(d);
+            break;
+        }
+        cJSON_Delete(d);
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (i == 119) { snprintf(msg, sizeof(msg), "Installation toujours en cours : revoir list_modules"); }
+    }
+    if (!ok) {
+        snprintf(err, err_len, "%s", msg[0] ? msg : "Installation impossible");
+        cJSON_Delete(perm);
+        return NULL;
+    }
+
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "package", name);
+    cJSON_AddStringToObject(r, "message", msg);
+    if (ip_started) cJSON_AddStringToObject(r, "moduleStarted", "Appareils IP");
+    if (perm) cJSON_AddItemToObject(r, "permissions", perm);
+    // Appareils du paquet : identifiants pour list_devices, get_rule_catalog, save_rule
+    cJSON *da = cJSON_AddArrayToObject(r, "devices");
+    char *ls = ip_devices_list_json();
+    cJSON *ld = ls ? cJSON_Parse(ls) : NULL;
+    free(ls);
+    const cJSON *dv;
+    cJSON_ArrayForEach(dv, cJSON_GetObjectItem(ld, "devices")) {
+        const cJSON *pk = cJSON_GetObjectItem(dv, "pkg");
+        if (!cJSON_IsString(pk) || strcmp(pk->valuestring, id)) continue;
+        cJSON *o = cJSON_CreateObject();
+        static const char *const DK[] = { "id", "alias", "model" };
+        for (size_t i = 0; i < 3; i++) {
+            const cJSON *v = cJSON_GetObjectItem(dv, DK[i]);
+            if (v) cJSON_AddItemToObject(o, DK[i], cJSON_Duplicate(v, false));
+        }
+        cJSON_AddItemToArray(da, o);
+    }
+    cJSON_Delete(ld);
+    cJSON_AddStringToObject(r, "next", "Premières valeurs dans quelques secondes : get_device, puis get_rule_catalog pour créer la règle");
+    return finish(r);
 }
 
 static char *tool_notifications(const cJSON *args, char *err, size_t err_len)
@@ -1541,6 +1765,23 @@ static const mcp_tool_t TOOLS[] = {
       "\"user\":{\"type\":\"string\"},\"password\":{\"type\":\"string\"}},"
       "\"required\":[\"ip\"],\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_ip_add },
+    { "list_modules", "Modules et paquets",
+      "Modules de la box (actifs ou non) et paquets : installés et disponibles au catalogue LiXee (signé). "
+      "Un paquet ajoute des appareils et des mesures (météo, qualité de l'air et pollens, intensité carbone, "
+      "EcoWatt, Freebox...) utilisables dans les règles, l'historique, MQTT et Matter. À consulter quand "
+      "une règle demandée a besoin d'une donnée qu'aucun appareil ne fournit, pour proposer le paquet.",
+      NO_ARGS, MCP_RIGHT_READ, tool_list_modules },
+    { "install_package", "Installer un paquet",
+      "Installe ou met à jour un paquet du catalogue LiXee (voir list_modules) et renvoie les appareils créés. "
+      "Active le module Appareils IP s'il le faut. Refusé pour un paquet qui demande une clé (installation et mise à jour) : "
+      "l'utilisateur s'en charge depuis Config > Modules. Avant l'appel, dire à l'utilisateur ce que "
+      "le paquet apporte et quels sites Internet il contacte (permissions).",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"id\":{\"type\":\"string\",\"description\":\"Identifiant du paquet (list_modules)\"},"
+      "\"settings\":{\"type\":\"object\",\"description\":\"Réglages du paquet par clé "
+      "(ex. lat, lon en degrés décimaux) ; inutile pour une mise à jour\"}},"
+      "\"required\":[\"id\"],\"additionalProperties\":false}",
+      MCP_RIGHT_ADMIN, tool_install_package },
     { "get_notifications", "Notifications",
       "Dernières notifications et alertes de la box, plus récentes d'abord.",
       "{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":50,"
