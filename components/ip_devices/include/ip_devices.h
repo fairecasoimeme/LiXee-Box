@@ -196,6 +196,11 @@ esp_err_t ip_devices_fbx_set_enabled(bool on);
  */
 typedef bool (*ipdev_var_cb_t)(const char *pkg, const char *name, char *out, size_t len);
 void ip_devices_set_var_cb(ipdev_var_cb_t cb);
+/** Icone du paquet qui fournit un modele ("icon" de son manifeste). */
+typedef bool (*ipdev_icon_cb_t)(const char *pkg, char *out, size_t len);
+void ip_devices_set_icon_cb(ipdev_icon_cb_t cb);
+/** Icone du paquet d'un modele ; false pour un modele hors paquet. */
+bool ip_devices_model_icon(const char *model, char *out, size_t len);
 void ip_devices_reload_models(void);
 esp_err_t ip_devices_add_service(const char *model, const char *uid, const char *alias,
                                  uint64_t *ieee_out, char *err, size_t err_len);

@@ -95,7 +95,7 @@
   function cardIcon(d) {
     var zb = A.zbCard || {};
     // Sans image : retiree (pas de place vide devant le nom)
-    return zb.devIcon ? '<span class="ipd-ico">' + zb.devIcon({ model: d.model, deviceId: 0, ip: true })
+    return zb.devIcon ? '<span class="ipd-ico">' + zb.devIcon({ model: d.model, deviceId: 0, ip: true, icon: d.icon })
       .replace('window._zbImgErr(this)', 'window._ipdImgErr(this)') + '</span>' : '';
   }
   window._ipdImgErr = function(img) {

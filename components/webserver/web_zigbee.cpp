@@ -725,7 +725,12 @@ static esp_err_t get_cards(httpd_req_t *req)
         jw_kstr(&w, "model", ip ? ipi.model : le.model);
         jw_kint(&w, "deviceId", ip ? 0 : atoi(le.device_id));
         jw_kbool(&w, "lora", !ip);
-        if (ip) { jw_kbool(&w, "ip", true); jw_kstr(&w, "addr", ipi.ip); }
+        if (ip) {
+            jw_kbool(&w, "ip", true);
+            jw_kstr(&w, "addr", ipi.ip);
+            char icon[20];
+            if (ip_devices_model_icon(ipi.model, icon, sizeof(icon))) jw_kstr(&w, "icon", icon);
+        }
         jw_kbool(&w, "tmpl", dd->tmpl && dd->tmpl->loaded);
         // Appareil IP injoignable : meme pastille que le Zigbee (D4)
         jw_kint(&w, "radio", ip && !ipi.online && ipi.polls ? 0xD4 : 0);
@@ -987,6 +992,10 @@ static esp_err_t get_ip_device(httpd_req_t *req, uint64_t ieee)
     jw_kstr(&w, "manufacturer", vendor);
     jw_kstr(&w, "model", model[0] ? model : ipi.model);
     jw_kstr(&w, "template", ipi.model);
+    {
+        char icon[20];
+        if (ip_devices_model_icon(ipi.model, icon, sizeof(icon))) jw_kstr(&w, "icon", icon);
+    }
     jw_kstr(&w, "addr", ipi.ip);
     jw_kint(&w, "port", ipi.port);
     jw_kbool(&w, "online", ipi.online);

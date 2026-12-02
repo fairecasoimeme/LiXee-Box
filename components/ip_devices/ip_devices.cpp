@@ -38,6 +38,8 @@ esp_err_t ip_devices_fbx_op(int) { return ESP_ERR_NOT_SUPPORTED; }
 bool ip_devices_fbx_enabled(void) { return false; }
 esp_err_t ip_devices_fbx_set_enabled(bool) { return ESP_ERR_NOT_SUPPORTED; }
 void ip_devices_set_var_cb(ipdev_var_cb_t) {}
+void ip_devices_set_icon_cb(ipdev_icon_cb_t) {}
+bool ip_devices_model_icon(const char *, char *, size_t) { return false; }
 void ip_devices_reload_models(void) {}
 esp_err_t ip_devices_add_service(const char *, const char *, const char *, uint64_t *, char *err, size_t err_len)
 { if (err && err_len) strlcpy(err, "module IP absent", err_len); return ESP_ERR_NOT_SUPPORTED; }
@@ -547,6 +549,7 @@ static esp_err_t http_get(const char *ip, uint16_t port, const char *path, auth_
 }
 
 static ipdev_var_cb_t s_var_cb;
+static ipdev_icon_cb_t s_icon_cb;
 static ipdev_drv_fetch_t  s_ocpp_fetch;
 static ipdev_drv_action_t s_ocpp_action;
 
@@ -1420,6 +1423,9 @@ char *ip_devices_list_json(void)
         cJSON_AddBoolToObject(o, "temperature", ip_devices_has_cluster(in.ieee, 0x0402));
         cJSON_AddBoolToObject(o, "energy", ip_devices_has_cluster(in.ieee, 0x0702));
         cJSON_AddNumberToObject(o, "matterEndpoint", in.matter_ep);
+        char icon[20];
+        if (m && m->pkg[0] && s_icon_cb && s_icon_cb(m->pkg, icon, sizeof(icon)))
+            cJSON_AddStringToObject(o, "icon", icon);         // icone du paquet
         cJSON_AddItemToArray(arr, o);
     }
     char *s = cJSON_PrintUnformatted(root);
@@ -2144,6 +2150,14 @@ esp_err_t ip_devices_add_ref(const char *ip, const char *model, const char *ref,
 // ----------------------------------------------------------------------------
 
 void ip_devices_set_var_cb(ipdev_var_cb_t cb) { s_var_cb = cb; }
+void ip_devices_set_icon_cb(ipdev_icon_cb_t cb) { s_icon_cb = cb; }
+
+// Sans verrou des appareils tenu : le callback prend celui des paquets
+bool ip_devices_model_icon(const char *model, char *out, size_t len)
+{
+    const model_t *m = model ? find_model(model) : NULL;
+    return m && m->pkg[0] && s_icon_cb && s_icon_cb(m->pkg, out, len);
+}
 
 void ip_devices_set_ocpp_driver(ipdev_drv_fetch_t fetch, ipdev_drv_action_t action)
 {

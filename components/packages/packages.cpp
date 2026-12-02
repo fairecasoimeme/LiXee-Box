@@ -74,6 +74,7 @@ typedef struct {
     char   source[12];              // "catalogue", "livre", "fichier"
     bool   verified;
     char   driver[12];
+    char   icon[20];                // icone du manifeste, reprise par ses appareils
     int    nmodels;
     char   models[MODELS_MAX][32];
     cJSON *state;                   // contenu de <id>.state.json
@@ -272,6 +273,7 @@ static void fill_inst(inst_t *in, const cJSON *pkg, cJSON *state)
     strlcpy(in->version, (s = jstr(pkg, "version")) ? s : "0", sizeof(in->version));
     const cJSON *rq = cJSON_GetObjectItem(pkg, "requires");
     strlcpy(in->driver, (s = jstr(rq, "driver")) ? s : "", sizeof(in->driver));
+    strlcpy(in->icon, (s = jstr(pkg, "icon")) ? s : "", sizeof(in->icon));
     in->nmodels = 0;
     const cJSON *m;
     cJSON_ArrayForEach(m, cJSON_GetObjectItem(pkg, "models")) {
@@ -903,6 +905,17 @@ static int remove_orphans(void)
     return n;
 }
 
+/** Icone d'un paquet installe, pour les appareils de ses modeles. */
+static bool icon_cb(const char *pkg, char *out, size_t len)
+{
+    lock();
+    const inst_t *in = pkg ? find_inst(pkg) : NULL;
+    bool ok = in && in->icon[0];
+    if (ok) strlcpy(out, in->icon, len);
+    unlock();
+    return ok;
+}
+
 esp_err_t packages_init(void)
 {
     if (!s_mx) s_mx = xSemaphoreCreateRecursiveMutex();
@@ -916,6 +929,7 @@ esp_err_t packages_init(void)
     int orphans = remove_orphans();
     load_index_cache();
     ip_devices_set_var_cb(var_cb);
+    ip_devices_set_icon_cb(icon_cb);
     if (s_ninst || orphans) ip_devices_reload_models();     // reglages disponibles pour les URL
 
     // Freebox : pilote integre devenu paquet. Une box qui l'utilisait (acces
