@@ -465,9 +465,9 @@
     h += "<div id='occRow' class='mb-3'><div class='form-check form-switch' style='font-size:15px;'>" +
          "<input class='form-check-input' type='checkbox' role='switch' id='ckOcc' style='width:2.5em;height:1.3em;cursor:pointer;'" + (t.unoccupiedEnabled ? ' checked' : '') + '>' +
          "<label class='form-check-label' for='ckOcc' style='padding-left:8px;'>Consigne r&eacute;duite en cas d'absence (au lieu d'une coupure)</label></div>";
-    h += "<label class='form-label mt-2'>" + IC_SNOW + "Consigne d'absence (&deg;C)</label>";
-    h += "<input class='form-control' type='number' step='0.5' id='thUnocc' value='" + Number(t.unoccupiedTemp).toFixed(1) + "'>";
-    h += "<div class='form-text'>Si activ&eacute; : en l'absence de pr&eacute;sence, la zone chauffe vers cette consigne r&eacute;duite au lieu d'&ecirc;tre coup&eacute;e. D&eacute;sactiv&eacute; par d&eacute;faut (comportement historique : coupure compl&egrave;te en l'absence de pr&eacute;sence). Reglable aussi via Matter (UnoccupiedHeatingSetpoint) ou l'API.</div></div>";
+    h += "<label class='form-label mt-2' id='thUnoccLabel'>" + (t.heating ? IC_THERMO : IC_SNOW) + "Consigne d'absence (&deg;C)</label>";
+    h += "<input class='form-control' type='number' step='0.5' id='thUnocc' value='" + Number(t.heating ? t.unoccupiedTemp : t.unoccupiedCoolTemp).toFixed(1) + "'>";
+    h += "<div class='form-text'>Si activ&eacute; : en l'absence de pr&eacute;sence, la zone chauffe (ou refroidit, selon le mode) vers cette consigne r&eacute;duite au lieu d'&ecirc;tre coup&eacute;e &mdash; le hors-gel reste prioritaire en chauffage. D&eacute;sactiv&eacute; par d&eacute;faut (comportement historique : coupure compl&egrave;te en l'absence de pr&eacute;sence). R&eacute;glable aussi via Matter (UnoccupiedHeatingSetpoint / UnoccupiedCoolingSetpoint) ou l'API.</div></div>";
     h += "<label class='form-label'>" + IC_DOOR + "Capteurs d'ouverture <span class='text-muted'>(optionnel, plusieurs possibles)</span></label>" +
          "<div style='border:1px solid #dee2e6;border-radius:8px;padding:10px;'>" +
          deviceChecks(opts.contacts, 'open', t.openSensors, null, "Aucun capteur d'ouverture d&eacute;tect&eacute;.") + '</div>';
@@ -514,16 +514,18 @@
          '</div></form></div>';
     A.setContent(h);
 
-    // Hors-gel et consigne d'absence : mode chauffage seulement (pas de
-    // UnoccupiedCoolingSetpoint) ; plages / tarif selon le fonctionnement
+    // Hors-gel : mode chauffage seulement. Consigne d'absence : les deux modes
+    // (unoccupied_temp en chauffage, unoccupied_cool_temp en froid, meme
+    // interrupteur, relecture PR #62) ; plages / tarif selon le fonctionnement
     function upMode() {
       var heating = $('#modeSel').val() === '1';
       $('#frostRow').toggle(heating);
-      upOcc(heating);
+      $('#thUnocc').val(Number(heating ? t.unoccupiedTemp : t.unoccupiedCoolTemp).toFixed(1));
+      $('#thUnoccLabel').html((heating ? IC_THERMO : IC_SNOW) + 'Consigne d\'absence (&deg;C)');
+      upOcc();
     }
-    function upOcc(heating) {
-      if (heating === undefined) heating = $('#modeSel').val() === '1';
-      $('#occRow').toggle(heating && !!$('#thPresence').val());
+    function upOcc() {
+      $('#occRow').toggle(!!$('#thPresence').val());
     }
     // Delai d'absence : visible des qu'un capteur de presence est choisi,
     // quel que soit le mode (chauffage ou rafraichissement).
@@ -597,14 +599,14 @@
     $('#thermoForm').on('submit', function(e) {
       e.preventDefault();
       var act = $('#actSel').val();
+      var heating = $('#modeSel').val() === '1';
       var body = {
         id: existing ? id : 'new',
         name: $('#thName').val(),
         enabled: $('#ckEn').is(':checked'),
-        heating: $('#modeSel').val() === '1',
+        heating: heating,
         setpoint: parseFloat($('#thSetpoint').val()),
         frostTemp: parseFloat($('#thFrost').val()),
-        unoccupiedTemp: parseFloat($('#thUnocc').val()),
         unoccupiedEnabled: $('#ckOcc').is(':checked'),
         operMode: parseInt($('#operSel').val(), 10),
         schedule: serializeSchedule(),
@@ -626,7 +628,10 @@
         sensorTimeoutSec: parseInt($('#thTimeout').val(), 10) * 60,
         presenceWindowSec: parseInt($('#thPresTimeout').val(), 10) * 60
       };
-      ['setpoint', 'frostTemp', 'unoccupiedTemp', 'tpiKp', 'tpiKi', 'tpiCycleSec', 'minOnSec', 'minOffSec', 'sensorTimeoutSec', 'presenceWindowSec'].forEach(function(k) {
+      // Un seul champ affiche/saisi pour la consigne d'absence : on n'envoie que
+      // celle du mode courant, l'autre garde sa valeur enregistree (relecture PR #62).
+      body[heating ? 'unoccupiedTemp' : 'unoccupiedCoolTemp'] = parseFloat($('#thUnocc').val());
+      ['setpoint', 'frostTemp', 'unoccupiedTemp', 'unoccupiedCoolTemp', 'tpiKp', 'tpiKi', 'tpiCycleSec', 'minOnSec', 'minOffSec', 'sensorTimeoutSec', 'presenceWindowSec'].forEach(function(k) {
         if (!isFinite(body[k])) delete body[k];
       });
       var $b = $(this).find('button[type=submit]').prop('disabled', true);

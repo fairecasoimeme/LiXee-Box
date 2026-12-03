@@ -75,8 +75,8 @@ typedef struct {
     uint8_t active_custom_handle;        // 0 : Confort/Hors-gel actif (voir frost_mode)
     float unoccupied_temp;               // consigne d'absence (UnoccupiedHeatingSetpoint Matter, feature OCC)
     bool  unoccupied_enabled;            // active la regulation sur unoccupied_temp (sinon coupure, defaut historique)
-    float unoccupied_cool_temp;          // UnoccupiedCoolingSetpoint Matter : persiste/publie, jamais utilise en
-                                          // regulation (le froid reste une coupure simple sur absence -- issue #78)
+    float unoccupied_cool_temp;          // consigne d'absence en froid (UnoccupiedCoolingSetpoint Matter,
+                                          // feature OCC -- utilisee par reg_setpoint(), issue #78)
     int   tpi_cycle_s;
     float kp, ki;
     int   min_on_s, min_off_s;
@@ -521,8 +521,8 @@ static void apply_output(zone_t *t, bool desired, int64_t now)
 /** Consigne de regulation : consigne (ou consigne d'absence), reduite pendant un delestage. */
 static float reg_setpoint(const zone_t *t)
 {
-    bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied && !t->frost_mode;
-    float base = unocc_relax ? t->unoccupied_temp : t->setpoint;
+    bool unocc_relax = t->unoccupied_enabled && !t->occupied && !t->frost_mode;
+    float base = unocc_relax ? (t->heating ? t->unoccupied_temp : t->unoccupied_cool_temp) : t->setpoint;
     if (!t->shed) return base;
     if (t->shed == 3) return t->heating ? t->frost_temp : 40.0f;          // froid : arret
     float d = t->shed == 2 ? 2.0f : 1.0f;
@@ -564,12 +564,13 @@ static void regulation_tick(void)
             bool frost = t->heating && tc < t->frost_temp;
             // Absence : coupure franche par defaut (comportement historique, conserve pour
             // les installations existantes). Option par zone (unoccupied_enabled, desactivee
-            // par defaut) : bascule sur une consigne reduite (unoccupied_temp /
-            // UnoccupiedHeatingSetpoint Matter) plutot qu'une coupure, uniquement en
-            // chauffage -- en froid, pas de UnoccupiedCoolingSetpoint, l'absence reste une
-            // coupure (refroidir davantage en l'absence du logement n'a pas de sens).
+            // par defaut) : bascule sur une consigne reduite (unoccupied_temp en chauffage,
+            // unoccupied_cool_temp en froid -- UnoccupiedHeatingSetpoint / UnoccupiedCoolingSetpoint
+            // Matter) plutot qu'une coupure, dans les deux modes -- meme interrupteur
+            // (relecture PR #62). Le hors-gel reste prioritaire : pas de relax tant que
+            // frost_mode est actif (concept chauffage uniquement, sans equivalent en froid).
             // reg_setpoint() applique cette meme regle (et la reduction de delestage par-dessus).
-            bool unocc_relax = t->heating && t->unoccupied_enabled && !t->occupied && !t->frost_mode;
+            bool unocc_relax = t->unoccupied_enabled && !t->occupied && !t->frost_mode;
             bool inhibit = (t->window_open || !t->sched_active || (!t->occupied && !unocc_relax)) && !frost;
             if (frost) {
                 desired = true;
@@ -1144,8 +1145,10 @@ int thermostat_save_zone(int id, const cJSON *j)
     j_num(j, "setpoint", &t->setpoint);
     j_num(j, "frostTemp", &t->frost_temp);
     j_num(j, "unoccupiedTemp", &t->unoccupied_temp);
+    t->unoccupied_temp = t->unoccupied_temp < 0.0f ? 0.0f : (t->unoccupied_temp > 40.0f ? 40.0f : t->unoccupied_temp);
     j_bool(j, "unoccupiedEnabled", &t->unoccupied_enabled);
     j_num(j, "unoccupiedCoolTemp", &t->unoccupied_cool_temp);
+    t->unoccupied_cool_temp = t->unoccupied_cool_temp < 0.0f ? 0.0f : (t->unoccupied_cool_temp > 40.0f ? 40.0f : t->unoccupied_cool_temp);
     int cycle = 0;
     j_int(j, "tpiCycleSec", &cycle);
     if (cycle >= 60) t->tpi_cycle_s = cycle;
@@ -1160,7 +1163,7 @@ int thermostat_save_zone(int id, const cJSON *j)
     if (timeout >= 60) t->sensor_timeout_s = timeout;
     int pwin = 0;
     j_int(j, "presenceWindowSec", &pwin);
-    if (pwin >= 60) t->presence_window_s = pwin;
+    if (pwin >= 60 && pwin <= 86400) t->presence_window_s = pwin;
     j_int(j, "operMode", &t->oper_mode);
     if (t->oper_mode < 0 || t->oper_mode > 2) t->oper_mode = 0;
     t->schedule[0] = '\0';
@@ -1196,9 +1199,9 @@ static bool set_unoccupied_locked(zone_t *t, float value)
     return save_locked();
 }
 
-// UnoccupiedCoolingSetpoint Matter : persiste la valeur ecrite par un
-// controleur, jamais consultee par la regulation (froid = coupure simple
-// sur absence, decision prise sur la PR #62 / issue #78).
+// UnoccupiedCoolingSetpoint Matter : consigne d'absence en froid, utilisee
+// par reg_setpoint() au meme titre que unoccupied_temp en chauffage
+// (relecture PR #62 / issue #78).
 static bool set_unoccupied_cool_locked(zone_t *t, float value)
 {
     if (!isfinite(value)) value = t->unoccupied_cool_temp;
@@ -1352,15 +1355,17 @@ static esp_err_t matter_preset_commit_cb(int ep)
 /**
  * Types d'appareil Matter de la zone : bit 0 chauffage, bit 1 froid, bit 2
  * LTNE (pas de capteur de temperature assigne, issue #109), bit 3 feature OCC
- * (capteur de presence assigne). Determine aussi quand l'endpoint Matter doit
- * etre recree (matter_sync_zone, m_feat).
+ * (capteur de presence assigne ET option "consigne reduite" activee --
+ * sinon l'attribut UnoccupiedHeatingSetpoint serait ecrivable sans le moindre
+ * effet sur la regulation, relecture PR #62). Determine aussi quand
+ * l'endpoint Matter doit etre recree (matter_sync_zone, m_feat).
  */
 static uint8_t zone_features(const zone_t *t)
 {
     bool rev = t->action_heat[0] && t->action_cool[0];
     uint8_t f = (uint8_t)((t->heating || rev ? 1 : 0) | (!t->heating || rev ? 2 : 0));
     if (!t->sensor[0]) f |= 4;
-    if (t->presence[0]) f |= 8;
+    if (t->presence[0] && t->unoccupied_enabled) f |= 8;
     return f;
 }
 
@@ -1435,11 +1440,10 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
         matter_bridge_set_number(ep, 0x0201, 0x0014, clamp32(usp, 700, 3000), false);
     }
     // UnoccupiedCoolingSetpoint : attribut cree par la feature Occupancy des
-    // qu'une zone a le froid + un capteur de presence, mais jamais consulte
-    // par la regulation (froid = coupure simple sur absence) -- publie ici
-    // seulement pour que l'attribut reflete la valeur persistee plutot que
-    // de rester fige sur le defaut du cluster (issue #78).
-    if ((feat & 4) && (feat & 2) && (force || t->m_cool_usp != cool_usp)) {
+    // qu'une zone a le froid + l'option "consigne reduite" active (feat & 8,
+    // pas feat & 4 qui est LTNE -- bug corrige en relecture PR #62) ; consulte
+    // par reg_setpoint() en l'absence de presence (issue #78).
+    if ((feat & 8) && (feat & 2) && (force || t->m_cool_usp != cool_usp)) {
         matter_bridge_set_number(ep, 0x0201, 0x0018, clamp32(cool_usp, 1600, 3200), false);
     }
     if (force || t->m_mode != mode) matter_bridge_set_number(ep, 0x0201, 0x001C, mode, false);

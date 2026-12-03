@@ -126,7 +126,9 @@ Si aucune mesure n'est reçue depuis un certain délai (**60 min** par défaut, 
 
 ### Capteur de présence (optionnel — cluster 0x0406)
 
-Si configuré, la régulation est **suspendue en cas d'absence** (aucun mouvement détecté). Pratique pour ne chauffer/refroidir qu'une pièce occupée.
+Si configuré, la régulation est **suspendue en cas d'absence** (aucun mouvement détecté pendant le **délai avant absence**, 30 min par défaut, réglable par zone). Pratique pour ne chauffer/refroidir qu'une pièce occupée.
+
+Par défaut l'absence coupe franchement la zone (comportement historique). L'option **« Consigne réduite en cas d'absence »** bascule à la place sur une consigne réduite — en chauffage comme en froid, avec le même interrupteur — plutôt qu'une coupure complète ; le hors-gel reste prioritaire en chauffage. Ces consignes réduites correspondent aux attributs Matter **UnoccupiedHeatingSetpoint** / **UnoccupiedCoolingSetpoint** (feature OCC), exposés uniquement quand un capteur de présence est assigné **et** l'option activée — sinon ils resteraient modifiables sans le moindre effet sur la régulation.
 
 ### Capteurs d'ouverture (optionnel, plusieurs — IAS 0x0500)
 
