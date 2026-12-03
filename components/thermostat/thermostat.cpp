@@ -976,8 +976,17 @@ static bool device_match(const zigate_device_t *d, int kind)
         return tp && tp->action_count > 0;
     }
     case KIND_PRESENCE: {
+        // La liste des clusters (in_clusters) n'est pas memorisee d'un
+        // demarrage a l'autre : un appareil deja interroge avant ce
+        // redemarrage (valeur 0x0406/0x0000 deja remontee, ou template le
+        // declarant) doit aussi compter, meme sans in_clusters a jour
+        // (meme logique que has_occupancy() de web_zigbee.cpp).
         static const char *const W[] = { "motion", "presence", "occupancy", "fp1", "sml", NULL };
-        return has_cluster(d, 0x0406) || model_has(d, W);
+        if (has_cluster(d, 0x0406) || model_has(d, W)) return true;
+        if (device_data_get_attr(d->ieee_addr, 0x0406, 0x0000)) return true;
+        const devdata_template_t *tp = device_data_get_template(d->ieee_addr);
+        for (int i = 0; tp && i < tp->state_count; i++) if (tp->states[i].cluster == 0x0406) return true;
+        return false;
     }
     default: {
         static const char *const W[] = { "contact", "door", "magnet", "ouverture", NULL };
