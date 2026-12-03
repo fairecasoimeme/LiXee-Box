@@ -2125,28 +2125,6 @@
           "unit": "%"
         },
         {
-          "name": "Facteur de puissance L1 ?",
-          "cluster": "EF00",
-          "attribut": 915,
-          "mqtt_device_class": "power_factor",
-          "mqtt_icon": "angle-acute",
-          "mqtt_state_class": "measurement",
-          "type": "numeric",
-          "visible": 1,
-          "unit": "%"
-        },
-        {
-          "name": "Facteur de puissance L2 ?",
-          "cluster": "EF00",
-          "attribut": 916,
-          "mqtt_device_class": "power_factor",
-          "mqtt_icon": "angle-acute",
-          "mqtt_state_class": "measurement",
-          "type": "numeric",
-          "visible": 1,
-          "unit": "%"
-        },
-        {
           "name": "Frequence",
           "cluster": "EF00",
           "attribut": 1,
@@ -2157,16 +2135,6 @@
           "visible": 1,
           "coefficient": 0.01,
           "unit": "Hz"
-        },
-        {
-          "name": "Frequence de mise a jour ?",
-          "cluster": "EF00",
-          "attribut": 918,
-          "type": "numeric",
-          "visible": 1,
-          "unit": "s",
-          "writable": true,
-          "typewritable": 2
         }
       ]
     }
