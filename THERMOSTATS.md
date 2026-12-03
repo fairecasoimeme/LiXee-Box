@@ -82,6 +82,12 @@ Sécurité antigel, **uniquement en chauffage** (par défaut **7 °C**). C'est u
 
 Le hors-gel existe aussi comme **mode bascule** sur la vignette (voir §9) : il abaisse temporairement la consigne au niveau hors-gel et **restaure** la consigne précédente quand on le désactive.
 
+### Presets (Matter)
+
+Chaque zone en chauffage expose côté Matter les presets **Confort** et **Hors-gel** (reprenant la Consigne et le Hors-gel ci-dessus), ainsi que les presets personnalisés créés par un contrôleur Matter (nom et consigne libres). Sélectionner un preset depuis un contrôleur change la consigne de la zone comme le ferait le mode bascule hors-gel ; revenir sur Confort restaure la consigne d'avant.
+
+La consigne des presets **Confort** et **Hors-gel** n'est en revanche **pas modifiable depuis Matter** : une tentative de modification de ces deux presets est ignorée, ces consignes ne se réglant que depuis la box (Consigne / Hors-gel ci-dessus). Les presets personnalisés restent visibles en lecture seule (nom, consigne) sur la fiche de la zone (Configuration des thermostats).
+
 ---
 
 ## 4. Mode de fonctionnement (toujours / plages / tarif)
