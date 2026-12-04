@@ -258,6 +258,9 @@
           '</div>' +
           '<div id="hist-msg" class="text-muted small mb-2" style="display:none;"></div>' +
           '<div id="hist-chart-wrap"><canvas id="hist-chart"></canvas></div>' +
+          // Lien de la ligne Budget vers son reglage (#137), affiche avec la ligne
+          '<div class="small text-end mt-1" id="hist-budget-link" style="display:none;">' +
+            '<a href="#configEnergy?focus=budget">Ligne Budget : modifier le budget mensuel</a></div>' +
           '<div class="form-text d-none d-md-block">Molette : zoom ; glisser : s&eacute;lection d&#39;une plage ; Ctrl + glisser : d&eacute;placement. Clic sur la l&eacute;gende : masquer une s&eacute;rie.</div>' +
           '<div class="form-text d-md-none">Glissez le graphe vers la gauche ou la droite pour changer de p&eacute;riode ; touchez une barre pour le d&eacute;tail.</div>' +
         '</div>' +
@@ -697,7 +700,9 @@
     }
 
     // Lignes de reference : budget, talon et max de la consommation electrique
-    refLines(d, sets, keys).forEach(function(r) {
+    var refs = refLines(d, sets, keys);
+    $('#hist-budget-link').toggle(refs.some(function(r) { return r.id === 'budget'; }));
+    refs.forEach(function(r) {
       datasets.push({
         type: 'line', label: r.label, data: labels.map(function() { return r.value; }),
         borderColor: r.color, backgroundColor: r.color, borderDash: r.dash, borderWidth: 2,

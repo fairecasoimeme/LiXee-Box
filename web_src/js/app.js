@@ -586,7 +586,10 @@
                 '<h5 class="card-title d-flex align-items-center"><span id="energy-chart-title">Usage d\'&eacute;lectricit&eacute;</span>' +
                   '<a href="#energyHistory" class="ms-auto text-muted" title="Historique d&eacute;taill&eacute;" aria-label="Historique d&eacute;taill&eacute;">' +
                     '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5.828 10.172a.5.5 0 0 0-.707 0l-4.096 4.096V11.5a.5.5 0 0 0-1 0v3.975a.5.5 0 0 0 .5.5H4.5a.5.5 0 0 0 0-1H1.732l4.096-4.096a.5.5 0 0 0 0-.707m4.344-4.344a.5.5 0 0 0 .707 0l4.096-4.096V4.5a.5.5 0 1 0 1 0V.525a.5.5 0 0 0-.5-.5H11.5a.5.5 0 0 0 0 1h2.768l-4.096 4.096a.5.5 0 0 0 0 .707"/></svg></a></h5>' +
-                '<div class="card-body"><div style="position:relative;height:342px;"><canvas id="energy-chart"></canvas></div></div>' +
+                '<div class="card-body"><div style="position:relative;height:342px;"><canvas id="energy-chart"></canvas></div>' +
+                  // Lien de la ligne Budget vers son reglage (#137), affiche avec la ligne
+                  '<div class="small text-end mt-1" id="energy-budget-link" style="display:none;">' +
+                    '<a href="#configEnergy?focus=budget">Ligne Budget : modifier le budget mensuel</a></div></div>' +
                 helpLink('popupHelpElectricity') +
                 '<a href="' + energyUrl('/api/energy/chart/export?time=' + t) + '" download class="position-absolute bottom-0 end-0 p-2 text-muted" title="Exporter en CSV">' + ENERGY_CSV_ICON + '</a>' +
               '</div>' +
@@ -1888,6 +1891,7 @@
     if (budget > 0 && labels.length) {
       datasets.push(refLine('Budget', budget, labels.length, '#8e44ad', [6, 4]));
     }
+    if (chart === energyCharts.energy) $('#energy-budget-link').toggle(budget > 0 && labels.length > 0);
     if (chart.lixeeTemp) datasets = datasets.concat(tempDatasets(labels));
     setChartData(chart, labels, datasets);
   }
