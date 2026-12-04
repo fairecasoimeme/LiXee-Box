@@ -1263,7 +1263,14 @@ static void reload_models_now(void)
     for (int i = 0; i < IPDEV_MAX; i++) {
         lock();
         bool used = s_dev[i].used;
-        if (used) copy[0] = s_dev[i];
+        // Valeurs retenues par position de mesure : un modele modifie peut
+        // changer l'attribut d'une position. Oubliees, elles sont toutes
+        // rangees au releve suivant, meme inchangees (sinon jusqu'a 5 min
+        // sans valeur sous le nouvel attribut, #139).
+        if (used) {
+            memset(s_dev[i].has_val, 0, sizeof(s_dev[i].has_val));
+            copy[0] = s_dev[i];
+        }
         unlock();
         if (used) ensure_device_data(&copy[0], NULL);
     }
