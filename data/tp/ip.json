@@ -1438,7 +1438,7 @@
      "unit": "W"
     },
     {
-     "name": "Production solaire (panneaux, pas l'injection reseau)",
+     "name": "Production solaire (panneaux, pas injection)",
      "cluster": "0B04",
      "attribut": 1292,
      "json": "properties.solarInputPower",
