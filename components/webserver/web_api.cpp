@@ -1302,6 +1302,8 @@ static esp_err_t api_config_general_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(root,   "enableTemperatureGraph", g->enable_temperature_graph);
     cJSON_AddStringToObject(root, "Plugs", g->plugs);
     cJSON_AddBoolToObject(root,   "enablePlugsGraph", g->enable_plugs_graph);
+    cJSON_AddStringToObject(root, "djuSource", g->dju_source);
+    cJSON_AddNumberToObject(root, "djuBase", g->dju_base);
     cJSON_AddStringToObject(root, "delestage",           g->delestage);
     cJSON_AddNumberToObject(root, "delestageRestoreMin", g->delestage_restore_min);
     cJSON_AddNumberToObject(root, "delestageRestorePct", g->delestage_restore_pct);
@@ -1359,6 +1361,20 @@ static esp_err_t api_config_general_post_handler(httpd_req_t *req)
     json_take_str(doc, "Presence", g->presence, sizeof(g->presence));
     json_take_str(doc, "Temperature", g->temperature, sizeof(g->temperature));
     json_take_str(doc, "Plugs", g->plugs, sizeof(g->plugs));
+    // Degres-jours : "auto", "off" ou IEEE (16 hexa) ; base de 10 a 22 degC
+    if ((item = cJSON_GetObjectItem(doc, "djuSource")) && cJSON_IsString(item)) {
+        const char *s = item->valuestring;
+        bool ok = !strcmp(s, "auto") || !strcmp(s, "off");
+        if (!ok && strlen(s) == 16) {
+            ok = true;
+            for (int i = 0; i < 16; i++) if (!isxdigit((unsigned char)s[i])) ok = false;
+        }
+        if (ok) strlcpy(g->dju_source, s, sizeof(g->dju_source));
+    }
+    {
+        double v;
+        if (json_take_num(doc, "djuBase", &v) && v >= 10 && v <= 22) g->dju_base = (int)v;
+    }
 
     // Delestage (bornes de la LiXee-Box)
     json_take_str(doc, "delestage", g->delestage, sizeof(g->delestage));

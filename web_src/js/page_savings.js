@@ -382,6 +382,203 @@
     });
   }
 
+  // ---------------------------------------------------------------- DJU
+  // Chauffage a meteo egale : degres-jours (base 18 degC) et consommation
+  function monthLabel(m, full) {
+    var p = String(m || '').split('-'), i = parseInt(p[1], 10) - 1;
+    var n = full ? ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][i]
+                 : MONTHS_S[i];
+    return n ? n + (full ? ' ' + p[0] : '') : m;
+  }
+  function pctText(p) { return fmt(Math.abs(num(p)), 0) + ' %'; }
+  // Verdict : l'ecart du mois dernier vient-il de la meteo ou des habitudes ?
+  function kwhSigned(v) { return (num(v) > 0 ? '+' : num(v) < 0 ? '−' : '') + fmt(Math.abs(num(v)), 0) + ' kWh'; }
+  function verdictHtml(v) {
+    if (!v) return '';
+    var cur = monthLabel(v.cur, true), ref = monthLabel(v.ref, true);
+    var Cur = cur.charAt(0).toUpperCase() + cur.slice(1);
+    if (v.weak) {
+      return '<div class="mb-3"><div class="fw-semibold">' + Cur + ' face à ' + ref + '</div>' +
+             '<div class="small text-muted">Votre consommation électrique suit trop peu le froid pour séparer la part de la météo ' +
+             'de celle de vos habitudes (chauffage non électrique ?).</div></div>';
+    }
+    var pct = num(v.pct), hp = num(v.habitsPct), w = num(v.weather), h = num(v.habits);
+    var down = pct < 0, milder = num(v.dju) < num(v.refDju);
+    var weatherWord = milder ? 'plus doux' : 'plus froid';
+    var djuTxt = '(' + fmt(v.dju, 0) + ' DJU au lieu de ' + fmt(v.refDju, 0) + ')';
+    var head = Cur + ' : ' + (pct > 0 ? '+' : pct < 0 ? '−' : '') + fmt(Math.abs(pct), 0) + ' % par rapport à ' + ref;
+    var habitsTxt = 'À météo égale, vous consommez ' + fmt(Math.abs(hp), 0) + ' % de ' + (hp < 0 ? 'moins' : 'plus');
+    var icon, color, line, sub = '';
+    if (Math.abs(hp) < 3) {
+      if (Math.abs(pct) < 3) {
+        icon = 'ti-equal'; color = C_BLUE; line = 'Consommation stable, et stable aussi à météo égale.';
+      } else {
+        icon = 'ti-cloud'; color = C_WARN;
+        line = 'La ' + (down ? 'baisse' : 'hausse') + ' vient de la météo : ' + cur + ' a été ' + weatherWord + ' ' + djuTxt + '.';
+      }
+      sub = habitsTxt + ' : vos habitudes n\'ont presque pas changé.';
+    } else if ((w < 0) === (h < 0)) {
+      if (Math.abs(w) >= Math.abs(h)) {
+        icon = 'ti-cloud'; color = C_WARN;
+        line = 'La ' + (down ? 'baisse' : 'hausse') + ' vient surtout de la météo : ' + cur + ' a été ' + weatherWord + ' ' + djuTxt + '.';
+        sub = habitsTxt + '.';
+      } else if (h < 0) {
+        icon = 'ti-thumb-up'; color = C_GOOD;
+        line = 'La baisse vient surtout de vous : ' + habitsTxt.charAt(0).toLowerCase() + habitsTxt.slice(1) + '.';
+      } else {
+        icon = 'ti-alert-triangle'; color = C_BAD;
+        line = 'La hausse vient surtout de vos habitudes : ' + habitsTxt.charAt(0).toLowerCase() + habitsTxt.slice(1) + '.';
+      }
+    } else if (h > 0) {
+      icon = 'ti-alert-triangle'; color = C_BAD;
+      line = Cur + ' a été ' + weatherWord + ', mais ' + habitsTxt.charAt(0).toLowerCase() + habitsTxt.slice(1) +
+             (milder ? ' : la baisse aurait dû être plus forte.' : '.');
+    } else {
+      icon = 'ti-thumb-up'; color = C_GOOD;
+      line = Cur + ' a été ' + weatherWord + ', mais ' + habitsTxt.charAt(0).toLowerCase() + habitsTxt.slice(1) + ' : vos efforts compensent.';
+    }
+    var glyph = { 'ti-cloud': '&#9729;', 'ti-thumb-up': '&#10004;', 'ti-alert-triangle': '&#9888;', 'ti-equal': '=' }[icon];
+    var tiles = [['Écart total', kwhSigned(num(v.kwh) - num(v.refKwh))], ['dont météo', kwhSigned(w)], ['dont vos habitudes', kwhSigned(h)]];
+    return '<div class="mb-3">' +
+      '<div class="fw-semibold">' + head + '</div>' +
+      '<div style="color:' + color + ';">' + glyph + ' ' + line + '</div>' +
+      (sub ? '<div class="small text-muted">' + sub + '</div>' : '') +
+      (v.mode === 'month' ? '<div class="small text-muted">Comparaison au mois précédent : la box n\'a pas encore un an d\'historique.</div>' : '') +
+      canvas('sv-dju-v', 150) +
+      '<div class="row g-2 mt-1">' + tiles.map(function(t) {
+        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:#f4f6f7;"><div class="small text-muted">' + t[0] + '</div>' +
+               '<div class="fw-semibold">' + t[1] + '</div></div></div>';
+      }).join('') + '</div></div><hr class="my-3">';
+  }
+  function drawVerdict(v) {
+    if (!v || v.weak || !document.getElementById('sv-dju-v')) return;
+    var ref = num(v.refKwh), w = num(v.weather), h = num(v.habits), cur = num(v.kwh);
+    var labels = [monthLabel(v.ref, true), 'météo', 'vos habitudes', monthLabel(v.cur, true)];
+    var data = [[0, ref], [ref, ref + w], [ref + w, ref + w + h], [0, cur]];
+    var colors = ['#85929e', '#5dade2', h <= 0 ? C_GOOD : C_BAD, C_BLUE];
+    var deltas = [ref, w, h, cur];
+    var lo = Math.min(ref, ref + w, ref + w + h, cur), hi = Math.max(ref, ref + w, ref + w + h, cur);
+    var step = Math.pow(10, Math.floor(Math.log10(Math.max(hi, 1))) - 1);
+    var yMin = Math.max(0, Math.floor((lo - (hi - lo) * 0.6) / step) * step);
+    makeChart('sv-dju-v', {
+      type: 'bar',
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: colors, borderSkipped: false, barPercentage: 0.6 }] },
+      options: {
+        plugins: { tooltip: { callbacks: { label: function(c) {
+          var i = c.dataIndex;
+          return i === 1 || i === 2 ? kwhSigned(deltas[i]) : fmt(deltas[i], 0) + ' kWh';
+        } } } },
+        // Axe resserre autour des valeurs : sinon la meteo et les habitudes ne sont que des traits
+        scales: { y: { beginAtZero: false, min: yMin, ticks: { font: { size: 10 } } } }
+      }
+    });
+  }
+
+  function djuCard(j) {
+    if (!j || j.source === 'none' && j.reason === 'off') return '';
+    var title = 'Chauffage et météo (DJU)';
+    var help = '<div class="small mb-2"><a href="javascript:void(0)" onclick="showPopup(\'popupHelpDju\')">Qu\'est-ce que le DJU ?</a> ' +
+               '<span class="text-muted">Le froid de chaque jour, pour comparer votre chauffage à météo égale.</span></div>';
+    if (j.source === 'none') {
+      return card(title, help + '<p class="small mb-0">Pour comparer votre chauffage à météo égale, indiquez la position de la box dans ' +
+        '<a href="#configHorloge">Système &rsaquo; Horloge</a> ou choisissez une sonde extérieure dans ' +
+        '<a href="#configEnergy">Config Énergie &rsaquo; Graphiques</a>.</p>');
+    }
+    var om = j.om || {}, months = j.months || [];
+    var haveT = months.some(function(m) { return num(m.dT) > 0; });
+    var src = j.source === 'openmeteo'
+      ? 'Températures : Open-Meteo à la position de la box (<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a>)'
+      : 'Températures : sonde des graphiques ' + esc(j.sensor || '');
+    src = '<div class="small text-muted mt-2">' + src + ' &middot; base ' + num(j.base) + ' °C &middot; <a href="#configEnergy">changer</a></div>';
+    if (!haveT) {
+      var why = j.source === 'openmeteo'
+        ? (om.state === 'error' ? 'Températures indisponibles : Open-Meteo ' + esc(om.error || 'injoignable') + '. La box réessaie toutes les heures.'
+                                : 'Températures en cours de lecture auprès d\'Open-Meteo.')
+        : 'Pas encore de température de la sonde dans l\'historique.';
+      return card(title, help + '<p class="small mb-0">' + why + '</p>' + src);
+    }
+    var b = help + verdictHtml(j.verdict);
+    if (j.verdict) {
+      // verdict deja affiche
+    } else if (j.compare) {
+      var c = j.compare, less = num(c.pct) < 0;
+      b += '<div class="mb-2" style="color:' + (less ? C_GOOD : C_BAD) + ';">À météo égale, vous consommez <b>' + pctText(c.pct) + ' de ' +
+           (less ? 'moins' : 'plus') + '</b> que l\'an dernier (' + num(c.days) + ' derniers jours).</div>';
+    } else if (j.current && j.current.expected != null && !j.weak) {
+      var cu = j.current, l2 = num(cu.pct) < 0;
+      b += '<div class="mb-2" style="color:' + (l2 ? C_GOOD : C_WARN) + ';">Ce mois-ci, <b>' + pctText(cu.pct) + ' de ' + (l2 ? 'moins' : 'plus') +
+           '</b> que prévu avec ce froid (d\'après les 12 derniers mois).</div>';
+    }
+    if (j.needDays) {
+      b += '<div class="small text-muted mb-2">Encore ' + num(j.needDays) + ' jour' + (num(j.needDays) > 1 ? 's' : '') +
+           ' de mesures avant les calculs à météo égale.</div>';
+    }
+    if (j.weak) {
+      b += '<div class="small text-muted mb-2">Votre consommation électrique varie peu avec le froid : chauffage au gaz, au bois ou ' +
+           'pompe à chaleur peu sollicitée ? Le suivi des DJU reste affiché à titre indicatif.</div>';
+    }
+    var tiles = [];
+    if (j.lastMonth) {
+      tiles.push(['DJU de ' + monthLabel(j.lastMonth.m, true), fmt(j.lastMonth.dju, 0),
+                  (j.lastMonth.djuLastYear != null ? 'l\'an dernier : ' + fmt(j.lastMonth.djuLastYear, 0) + ' · ' : '') +
+                  'plus le chiffre est haut, plus il a fait froid']);
+    }
+    if (j.fit && !j.weak) {
+      tiles.push(['Consommation par DJU', fmt(j.fit.slope, 1) + ' kWh',
+                  (j.fitLast ? 'l\'an dernier : ' + fmt(j.fitLast.slope, 1) + ' kWh · ' : '') + 'chauffage pour un degré-jour de froid']);
+      if (j.fit.heatShare != null) tiles.push(['Part du chauffage', '≈ ' + fmt(num(j.fit.heatShare) * 100, 0) + ' %',
+                                               'le reste, hors chauffage : ' + fmt(j.fit.intercept, 0) + ' kWh par jour']);
+    }
+    if (tiles.length) {
+      b += '<div class="row g-2 mb-1">' + tiles.map(function(t) {
+        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:#f4f6f7;"><div class="small text-muted">' + t[0] + '</div>' +
+               '<div class="fs-5 fw-semibold">' + t[1] + '</div>' + (t[2] ? '<div class="small text-muted">' + t[2] + '</div>' : '') + '</div></div>';
+      }).join('') + '</div>';
+    }
+    b += canvas('sv-dju', 190);
+    if (j.current) {
+      var cm = months.length ? monthLabel(months[months.length - 1].m, true) : 'Mois en cours';
+      b += '<div class="small text-muted mt-2">' + cm.charAt(0).toUpperCase() + cm.slice(1) + ' (du 1er à hier) : ' + fmt(j.current.dju, 0) + ' DJU, ' +
+           fmt(j.current.kwh, 0) + ' kWh' + (j.current.expected != null && !j.weak ? ' (attendu avec ce froid : ' + fmt(j.current.expected, 0) + ' kWh)' : '') + '.</div>';
+    }
+    return card(title, b + src, '', true);
+  }
+  function drawDju(j) {
+    if (!j || !j.months || !document.getElementById('sv-dju')) return;
+    var labels = [], kwh = [], dju = [], col = [];
+    j.months.forEach(function(m) {
+      labels.push(monthLabel(m.m));
+      kwh.push(num(m.dE) ? num(m.kwh) : null);
+      dju.push(num(m.dT) ? num(m.dju) : null);
+      // Mois incomplet (debut des mesures, mois en cours) : en clair, sinon il parait plus petit a tort
+      col.push(m.partial || num(m.dE) < num(m.days) - 3 ? '#c8d6e5' : C_BLUE);
+    });
+    makeChart('sv-dju', {
+      data: { labels: labels, datasets: [
+        { type: 'bar', label: 'Consommation', data: kwh, backgroundColor: col, yAxisID: 'y', order: 1 },
+        { type: 'line', label: 'DJU', data: dju, borderColor: '#d35400', backgroundColor: '#d35400', yAxisID: 'y1',
+          borderWidth: 2, pointRadius: 2, tension: 0.3, spanGaps: true, order: 0 }
+      ] },
+      options: {
+        plugins: { legend: { display: true, labels: { boxWidth: 10, font: { size: 10 },
+                     // Couleur de la legende : celle d'un mois complet, pas celle du premier mois
+                     generateLabels: function(ch) {
+                       var l = Chart.defaults.plugins.legend.labels.generateLabels(ch);
+                       l.forEach(function(it) { if (it.datasetIndex === 0) { it.fillStyle = C_BLUE; it.strokeStyle = C_BLUE; } });
+                       return l;
+                     } } },
+                   tooltip: { callbacks: { label: function(c) {
+                     var m = j.months[c.dataIndex] || {}, t = c.dataset.label + ' : ' + fmt(c.parsed.y, 0) + (c.datasetIndex ? ' DJU' : ' kWh');
+                     if (!c.datasetIndex && num(m.dE) < num(m.days)) t += ' (' + num(m.dE) + ' jour' + (num(m.dE) > 1 ? 's' : '') + ' mesuré' + (num(m.dE) > 1 ? 's' : '') + ' sur ' + num(m.days) + ')';
+                     return t;
+                   } } } },
+        scales: { y: { title: { display: true, text: 'kWh', font: { size: 10 } } },
+                  y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 10 } },
+                        title: { display: true, text: 'DJU', font: { size: 10 } } } }
+      }
+    });
+  }
+
   function baseCard(b) {
     if (!b) return '';
     var h = b.hour != null ? ' (heure la plus calme : ' + b.hour + ' h)' : '';
@@ -546,39 +743,76 @@
   function render(d) {
     var gen = ++renderGen;
     destroyCharts();
-    var html = alertsBlock(d.alerts) +
-               weatherCard(d.weather, d.costPerHour) + riskCard(d.cutRisk) + monthCard(d.month) +
-               baseCard(d.baseLoad) + subCard(d.subscription) + tariffsCard(d.tariffs);
-    if (!html) {
-      html = '<div class="col-12"><p class="text-muted">Pas encore de conseil : il faut un ZLinky configuré dans ' +
-             '<a href="#configEnergy">Config Énergie</a> et quelques heures de mesures.</p></div>';
-    }
-    $('#savings-cards').html(html);
+    var now = weatherCard(d.weather, d.costPerHour) + riskCard(d.cutRisk) + baseCard(d.baseLoad);
+    var conso = monthCard(d.month) + djuCard(d.dju);
+    var contract = subCard(d.subscription) + tariffsCard(d.tariffs);
+    var none = '<div class="col-12"><p class="text-muted">Pas encore de conseil : il faut un ZLinky configuré dans ' +
+               '<a href="#configEnergy">Config Énergie</a> et quelques heures de mesures.</p></div>';
+    $('#sv-alerts').html(alertsBlock(d.alerts));
+    $('#sv-now').html(now || none);
+    $('#sv-conso').html(conso || none);
+    $('#sv-contract').html(contract);
+    // Pastille : un conseil attend dans un onglet ferme
+    var s = d.subscription || {}, t = d.tariffs || {}, m = d.month || {}, v = (d.dju && d.dju.verdict) || {};
+    tabDot('contract', !!(s.tight || s.suggestedKva) || (t.cheapest && t.current && t.cheapest !== t.current && num(t.savingYear) >= 20));
+    tabDot('conso', (num(m.budget) > 0 && num(m.projected) > num(m.budget)) || (!v.weak && num(v.habitsPct) >= 3));
     loadChartLib().then(function() {
       if (gen !== renderGen) return;
       drawMonth(d.month);
       drawBase(d.baseLoad);
       drawSub(d.subscription);
       drawTariffs(d.tariffs);
+      drawDju(d.dju);
+      drawVerdict(d.dju && d.dju.verdict);
     }, function() {});
   }
 
   function load() {
     return $.getJSON('/api/energy/advice').then(render, function() {
-      $('#savings-cards').html('<div class="col-12"><div class="alert alert-warning">Conseils indisponibles.</div></div>');
+      $('#sv-now').html('<div class="col-12"><div class="alert alert-warning">Conseils indisponibles.</div></div>');
     });
+  }
+
+  // ---------------------------------------------------------------- onglets
+  var TABS = [['now', 'En ce moment'], ['conso', 'Consommation'], ['contract', 'Contrat et facture']];
+  var curTab = 'now';
+  function tabDot(key, on) {
+    $('#sv-tab-' + key + ' .sv-dot').toggle(!!on && key !== curTab);
+  }
+  function showTab(key, keepUrl) {
+    if (!TABS.some(function(t) { return t[0] === key; })) key = 'now';
+    curTab = key;
+    TABS.forEach(function(t) {
+      $('#sv-tab-' + t[0]).toggleClass('active', t[0] === key);
+      $('#sv-pane-' + t[0]).toggle(t[0] === key);
+    });
+    $('#sv-tab-' + key + ' .sv-dot').hide();
+    // Graphes d'un panneau qui etait masque : taille recalculee
+    charts.forEach(function(c) { try { c.resize(); } catch (e) {} });
+    if (!keepUrl && window.history && history.replaceState) history.replaceState(null, '', '#savings?tab=' + key);
   }
 
   function page() {
     destroyCharts();
+    var tabs = TABS.map(function(t) {
+      return '<li class="nav-item"><button type="button" class="nav-link" id="sv-tab-' + t[0] + '" data-tab="' + t[0] + '">' + t[1] +
+             '<span class="sv-dot rounded-circle ms-2" style="display:none;width:8px;height:8px;background:' + C_BAD +
+             ';vertical-align:2px;" title="Conseil à voir"></span></button></li>';
+    }).join('');
     A.setContent(
       '<div class="container py-3">' +
         '<div class="d-flex align-items-center mb-3"><h4 class="mb-0">Économies</h4>' +
           '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +
-        '<div class="row g-3" id="savings-cards"><div class="col-12 text-muted">Chargement...</div></div>' +
-        '<div class="row g-3 mt-1" id="bill-box">' + billCard() + '</div>' +
+        '<div class="row g-3" id="sv-alerts"></div>' +
+        '<ul class="nav nav-tabs mt-2 mb-3">' + tabs + '</ul>' +
+        '<div id="sv-pane-now"><div class="row g-3" id="sv-now"><div class="col-12 text-muted">Chargement...</div></div></div>' +
+        '<div id="sv-pane-conso" style="display:none;"><div class="row g-3" id="sv-conso"></div></div>' +
+        '<div id="sv-pane-contract" style="display:none;"><div class="row g-3" id="sv-contract"></div>' +
+          '<div class="row g-3 mt-1" id="bill-box">' + billCard() + '</div></div>' +
       '</div>');
+    $('#page-content').off('click.svtab').on('click.svtab', '[data-tab]', function() { showTab($(this).data('tab')); });
+    showTab((A.params() || {}).tab || 'now', true);
     load();
     billInit();
     A.pageInterval(load, 60000);

@@ -6,6 +6,7 @@ idf_component_register(
         "energy_advice.cpp"
         "onoff_history.cpp"
         "energy_bill.cpp"
+        "energy_dju.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -20,4 +21,6 @@ idf_component_register(
         ntp_sync
         vfs
         esp_timer
+        esp_http_client
+        mbedtls
 )

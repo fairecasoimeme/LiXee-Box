@@ -3438,6 +3438,16 @@
             '<div class="mb-2" id="plug-hist-list"></div>' +
             '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-plugsGraph"><label class="form-check-label" for="cfg-plugsGraph">Afficher</label></div>' +
             '<div class="form-text mb-2">Frise marche / arr&ecirc;t sous les graphes de puissance et d\'usage, six prises au plus. Les changements d\'&eacute;tat sont enregistr&eacute;s aussi pour les prises non affich&eacute;es.</div>', 'plug-count') + '</div>' +
+          '<div class="col-12">' + section('Temp&eacute;rature ext&eacute;rieure (DJU)',
+            '<div class="row g-2">' +
+              '<div class="col-md-6"><label class="form-label small mb-1" for="cfg-djuSource">Source</label><select class="form-select" id="cfg-djuSource"></select></div>' +
+              '<div class="col-md-6"><label class="form-label small mb-1" for="cfg-djuBase">Temp&eacute;rature de base</label><select class="form-select" id="cfg-djuBase">' +
+                '<option value="18">18 &deg;C (usage courant)</option><option value="17">17 &deg;C</option><option value="16">16 &deg;C</option></select></div>' +
+            '</div>' +
+            '<div class="form-text mb-2" id="cfg-djuHelp">Degr&eacute;s-jours de la page &Eacute;conomies (chauffage &agrave; m&eacute;t&eacute;o &eacute;gale) : ' +
+              '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpDju\')">qu\'est-ce que le DJU ?</a> ' +
+              'Open-Meteo donne tout l\'historique d&egrave;s maintenant (2 ans) ; une sonde n\'a d\'historique que depuis son ajout aux graphiques ' +
+              '(cochez-la dans Temp&eacute;rature ci-dessus).</div>') + '</div>' +
         '</div>' +
         saveBar() +
       '</form>';
@@ -3621,6 +3631,8 @@
         $('.plug-hist').each(function() { this.checked = ph.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
         limitPlugHist();
         $('#cfg-plugsGraph').prop('checked', cfg.enablePlugsGraph !== false);
+        djuSourceOptions(cfg.djuSource || 'auto');
+        $('#cfg-djuBase').val(String(cfg.djuBase || 18));
         // Lien direct depuis le tableau de bord, les notifications ou Economies
         if (routeParams.focus === 'budget') {
           var el = document.getElementById('cfg-budget');
@@ -3721,7 +3733,30 @@
       $('.temp-sensor').each(function() { this.disabled = full && !this.checked; });
       badge($('#temp-count'), $('.temp-sensor').length ? n + ' / 4' : '', 'text-bg-light border');
     }
-    $(document).off('change', '.temp-sensor').on('change', '.temp-sensor', limitTempSensors);
+    $(document).off('change', '.temp-sensor').on('change', '.temp-sensor', function() {
+      limitTempSensors();
+      djuSourceOptions($('#cfg-djuSource').val() || 'auto');
+    });
+    // Source des degres-jours : Open-Meteo (position de la box), sondes cochees, ou rien
+    var djuPos = null;
+    $.getJSON('/api/config/horloge').done(function(h) {
+      djuPos = !!(h && h.latitude != null);
+      djuSourceOptions($('#cfg-djuSource').val() || 'auto');
+    });
+    function djuSourceOptions(sel) {
+      var $s = $('#cfg-djuSource');
+      if (!$s.length) return;
+      var h = '<option value="auto">Open-Meteo, &agrave; la position de la box' + (djuPos === false ? ' (position &agrave; r&eacute;gler dans Syst&egrave;me &rsaquo; Horloge)' : '') + '</option>';
+      var found = sel === 'auto' || sel === 'off';
+      $('.temp-sensor:checked').each(function() {
+        var lbl = $.trim($(this).next('label').contents().first().text()) || this.value;
+        if (this.value === sel) found = true;
+        h += '<option value="' + escHtml(this.value) + '">Sonde : ' + escHtml(lbl) + '</option>';
+      });
+      if (!found) h += '<option value="' + escHtml(sel) + '">Sonde ' + escHtml(sel) + ' (non coch&eacute;e : pas d\'historique)</option>';
+      h += '<option value="off">D&eacute;sactiv&eacute;</option>';
+      $s.html(h).val(sel);
+    }
     function limitPlugHist() {
       var n = $('.plug-hist:checked').length, full = n >= 6;
       $('.plug-hist').each(function() { this.disabled = full && !this.checked; });
@@ -3736,7 +3771,9 @@
         Temperature: $('.temp-sensor:checked').map(function() { return this.value; }).get().slice(0, 4).join(','),
         enableTemperatureGraph: $('#cfg-tempGraph').is(':checked'),
         Plugs: $('.plug-hist:checked').map(function() { return this.value; }).get().slice(0, 6).join(','),
-        enablePlugsGraph: $('#cfg-plugsGraph').is(':checked')
+        enablePlugsGraph: $('#cfg-plugsGraph').is(':checked'),
+        djuSource: $('#cfg-djuSource').val() || 'auto',
+        djuBase: parseInt($('#cfg-djuBase').val(), 10) || 18
       }).then(saved('Configuration des graphiques enregistr&eacute;e'), failed);
     });
 

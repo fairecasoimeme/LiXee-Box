@@ -247,6 +247,11 @@ typedef struct {
     char plugs[18 * 6];                // IEEE des prises, separes par des virgules
     bool enable_plugs_graph;
 
+    // Degres-jours (page Economies) : "auto" (Open-Meteo a la position de la
+    // box), IEEE d'une sonde des graphiques, ou "off" ; temperature de base
+    char dju_source[20];
+    int  dju_base;
+
     // LED de la ZiGate (Set Led) : -1 jamais reglee, 0 eteinte, 1 allumee.
     // Renvoyee a chaque redemarrage de la ZiGate, qui la rallume sinon.
     int  zigate_led;

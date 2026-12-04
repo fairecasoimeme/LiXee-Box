@@ -279,6 +279,8 @@ esp_err_t cfg_init(void)
     g_general.enable_presence_graph = true;
     g_general.enable_temperature_graph = true;
     g_general.enable_plugs_graph = true;
+    strlcpy(g_general.dju_source, "auto", sizeof(g_general.dju_source));
+    g_general.dju_base = 18;
     g_general.zigate_led = -1;
     g_general.delestage_restore_min = 5;
     g_general.delestage_restore_pct = 80;
@@ -499,6 +501,8 @@ esp_err_t cfg_load_general(void)
     g_general.enable_temperature_graph = json_get_bool(doc, "enableTemperatureGraph", true);
     json_get_str(doc, "Plugs", g_general.plugs, sizeof(g_general.plugs), "");
     g_general.enable_plugs_graph = json_get_bool(doc, "enablePlugsGraph", true);
+    json_get_str(doc, "djuSource", g_general.dju_source, sizeof(g_general.dju_source), "auto");
+    g_general.dju_base = json_get_int(doc, "djuBase", 18);
     {
         const cJSON *zl = cJSON_GetObjectItem(doc, "zigateLed");
         g_general.zigate_led = cJSON_IsNumber(zl) && zl->valueint >= 0 ? (zl->valueint ? 1 : 0) : -1;
@@ -755,6 +759,8 @@ static esp_err_t save_general_unlocked(void)
     put_bool(doc, "enableTemperatureGraph", g_general.enable_temperature_graph);
     put_str(doc, "Plugs", g_general.plugs);
     put_bool(doc, "enablePlugsGraph", g_general.enable_plugs_graph);
+    put_str(doc, "djuSource", g_general.dju_source);
+    put_num(doc, "djuBase", g_general.dju_base);
     if (g_general.zigate_led >= 0) cJSON_AddNumberToObject(doc, "zigateLed", g_general.zigate_led);
 
     // Delestage

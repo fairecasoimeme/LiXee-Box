@@ -175,3 +175,41 @@
     <p class='popup-text'>Le journal est vid&eacute; au red&eacute;marrage de la box.</p>
   </div>
 </div>
+<div id='popupHelpDju' class='popup' onclick='hidePopup("popupHelpDju", event)'>
+  <div class='popup-content'>
+    <button class='close-btn' onclick='hidePopup("popupHelpDju")'>&times;</button>
+    <h2 class='popup-header'>Chauffage et m&eacute;t&eacute;o (DJU)</h2>
+    <p class='popup-text'>Le <strong>DJU</strong> (degr&eacute;-jour unifi&eacute;) mesure le froid d'une journ&eacute;e du point de vue du chauffage.
+      On consid&egrave;re qu'en dessous de 18 &deg;C dehors, il faut chauffer. Pour chaque jour :</p>
+    <div class='highlight'><strong>DJU du jour</strong> = 18 &deg;C &minus; temp&eacute;rature moyenne ext&eacute;rieure (0 s'il fait plus chaud)</div>
+    <ul class='info-list'>
+      <li>Journ&eacute;e douce, 15 &deg;C : 3 DJU</li>
+      <li>Journ&eacute;e froide, 5 &deg;C : 13 DJU</li>
+      <li>Journ&eacute;e glaciale, &minus;2 &deg;C : 20 DJU</li>
+      <li>Journ&eacute;e chaude, 22 &deg;C : 0 DJU</li>
+    </ul>
+    <p class='popup-text'>Les jours s'additionnent : un mois de novembre fait environ 300 DJU, un mois de janvier 400, juillet 0.
+      Le besoin de chauffage suit &agrave; peu pr&egrave;s les DJU : un mois &agrave; 400 DJU demande environ un tiers de chauffage de plus qu'un mois &agrave; 300.</p>
+    <p class='popup-text'><strong>&Agrave; quoi &ccedil;a sert :</strong> si votre consommation baisse de 10 %, est-ce gr&acirc;ce &agrave; vos efforts
+      ou parce que l'hiver &eacute;tait plus doux ? Les DJU permettent de comparer &agrave; m&eacute;t&eacute;o &eacute;gale.</p>
+    <div class='highlight'><strong>Exemple :</strong> janvier dernier, 800 kWh pour 400 DJU (2 kWh par DJU) ; ce janvier, 760 kWh pour 330 DJU (2,3 kWh par DJU).
+      La facture baisse de 5 %, mais &agrave; m&eacute;t&eacute;o &eacute;gale la maison consomme plus : l'hiver a juste &eacute;t&eacute; plus doux.</div>
+    <p class='popup-text'><strong>Ce qu'affiche la carte :</strong></p>
+    <ul class='info-list'>
+      <li><strong>Verdict</strong> : l'&eacute;cart de consommation du mois dernier, face au m&ecirc;me mois de l'an dernier (ou au mois d'avant tant que la box n'a pas un an d'historique),
+        partag&eacute; en deux. <strong>M&eacute;t&eacute;o</strong> : ce qu'explique la diff&eacute;rence de froid (kWh par DJU &times; &eacute;cart de DJU).
+        <strong>Vos habitudes</strong> : le reste, c'est-&agrave;-dire ce qui a chang&eacute; chez vous &agrave; m&eacute;t&eacute;o &eacute;gale (r&eacute;glage du chauffage, isolation, nouveaux appareils...).
+        Le graphe en cascade part du mois de r&eacute;f&eacute;rence, ajoute l'effet de la m&eacute;t&eacute;o puis celui des habitudes, et arrive au mois dernier.</li>
+      <li><strong>&Agrave; m&eacute;t&eacute;o &eacute;gale</strong> : les 30 derniers jours compar&eacute;s &agrave; ce que vous auriez consomm&eacute; avec vos habitudes de l'an dernier et le froid de cette ann&eacute;e. Il faut un an d'historique.</li>
+      <li><strong>DJU du mois</strong> : le froid du mois dernier, et celui du m&ecirc;me mois l'an dernier.</li>
+      <li><strong>Consommation par DJU</strong> : ce que co&ucirc;te &agrave; la maison un degr&eacute;-jour de froid, en kWh. Plus il est bas, mieux la maison est isol&eacute;e ou r&eacute;gl&eacute;e.</li>
+      <li><strong>Part du chauffage</strong> : la part de votre consommation qui suit le froid. Le reste (<strong>hors chauffage</strong>, en kWh par jour) ne d&eacute;pend pas de la m&eacute;t&eacute;o : r&eacute;frig&eacute;rateur, eau chaude, cuisine, &eacute;clairage...</li>
+      <li><strong>Mois en cours</strong> : la consommation compar&eacute;e &agrave; celle attendue avec le froid du mois, d'apr&egrave;s les 12 derniers mois.</li>
+      <li><strong>Graphe</strong> : consommation de chaque mois (barres) et DJU (courbe). Les deux montent ensemble en hiver si vous chauffez &agrave; l'&eacute;lectricit&eacute;.</li>
+    </ul>
+    <p class='popup-text'>La box calcule ces valeurs en rapprochant, jour par jour, votre consommation et les DJU. Il lui faut au moins 30 jours de mesures.
+      Si votre chauffage n'est pas &eacute;lectrique (gaz, bois...), la consommation suit peu le froid : la carte le signale au lieu d'afficher une comparaison trompeuse.</p>
+    <p class='popup-text'><strong>Temp&eacute;ratures :</strong> Open-Meteo &agrave; la position de la box (Syst&egrave;me &rsaquo; Horloge), avec deux ans d'historique, ou une sonde ext&eacute;rieure
+      des graphiques (Config &Eacute;nergie &rsaquo; Graphiques). La base de 18 &deg;C est la convention fran&ccedil;aise ; 16 ou 17 &deg;C conviennent &agrave; une maison tr&egrave;s bien isol&eacute;e.</p>
+  </div>
+</div>

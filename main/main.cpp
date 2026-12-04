@@ -57,6 +57,7 @@
 #include "eth_manager.h"
 #include "energy_service.h"
 #include "energy_advice.h"
+#include "energy_dju.h"
 #include "ip_devices.h"
 #include "energy_archive.h"
 #include "onoff_history.h"
@@ -2111,6 +2112,7 @@ extern "C" void app_main(void)
             energy_history_save_all();
             energy_service_minute_tick();
             energy_advice_minute_tick();                 // couleur Tempo du jour enregistree
+            energy_dju_tick();                           // temperatures Open-Meteo (DJU)
             if (mqtt_manager_is_connected()) {
                 energy_advice_levels_t lv;
                 energy_advice_levels(&lv);

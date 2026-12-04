@@ -14,6 +14,7 @@
 //     horaire), par index ou de 22 h a 6 h selon le contrat.
 // ============================================================================
 #include "energy_advice.h"
+#include "energy_dju.h"
 #include "energy_internal.h"
 #include "energy_service.h"
 #include "energy_archive.h"
@@ -1219,6 +1220,8 @@ char *energy_advice_json(void)
     if (live) month_json(root);
     alerts_json(&tr, have_tariff, &L, root);
     if (live && have_tariff) tariffs_json(&L, tr.family, root);
+    cJSON *dju = energy_dju_object();               // chauffage a meteo egale (DJU)
+    if (dju) cJSON_AddItemToObject(root, "dju", dju);
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;
