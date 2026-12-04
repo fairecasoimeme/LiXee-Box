@@ -297,7 +297,7 @@
     var f = String($('#bill-from').val() || '').replace(/-/g, ''), t = String($('#bill-to').val() || '').replace(/-/g, '');
     if (!f || !t) { $('#bill-out').html('<div class="small text-danger">Choisissez les deux dates.</div>'); return; }
     $('#bill-out').html('<div class="small text-muted">Calcul…</div>');
-    $.getJSON('/api/energy/bill', { from: f, to: t }).then(function(d) { bill.data = d; billRender(); },
+    $.getJSON('/api/energy/bill', zlParams({ from: f, to: t })).then(function(d) { bill.data = d; billRender(); },
       function() { bill.data = { error: 'Calcul impossible (box injoignable ?)' }; billRender(); });
   }
 
@@ -313,20 +313,26 @@
       (bill.typed[a] = bill.typed[a] || {})[k] = $(this).val();
       billCompare();
     });
-    $.getJSON('/api/energy/bill').then(function(i) {
-      var a = i && i.availableFrom;
-      $('#bill-avail').html(a
-        ? '<span class="text-muted">Vérification possible pour les factures qui commencent le <b>' + ddmm(a, true) + '</b> ou après (début des relevés jour par jour de la box).</span>'
-        : '<span class="text-warning-emphasis">La box n\'a pas encore de relevé jour par jour : vérification possible dans quelques jours.</span>');
-      if (a) $('#bill-from, #bill-to').attr('min', a);
-      $('#bill-from, #bill-to').attr('max', isoDay(new Date()));
-    }, function() {});
+    billAvail();
     $.getJSON('/api/config/general').then(function(cfg) { return cfg.billDay; }, function() { return 1; }).then(function(day) {
       var p = billDefaults(num(day));
       $('#bill-from').val(p.from);
       $('#bill-to').val(p.to);
       billLoad();
     });
+  }
+
+  // Debut des releves jour par jour du ZLinky affiche
+  function billAvail() {
+    $.getJSON('/api/energy/bill', zlParams({})).then(function(i) {
+      var a = i && i.availableFrom;
+      $('#bill-avail').html(a
+        ? '<span class="text-muted">Vérification possible pour les factures qui commencent le <b>' + ddmm(a, true) + '</b> ou après (début des relevés jour par jour de la box).</span>'
+        : '<span class="text-warning-emphasis">La box n\'a pas encore de relevé jour par jour : vérification possible dans quelques jours.</span>');
+      $('#bill-from, #bill-to').removeAttr('min');
+      if (a) $('#bill-from, #bill-to').attr('min', a);
+      $('#bill-from, #bill-to').attr('max', isoDay(new Date()));
+    }, function() {});
   }
 
   function monthCard(m) {
@@ -341,7 +347,7 @@
     if (m.budget) {
       var pct = Math.round(num(m.projected) / num(m.budget) * 100);
       var c = pct > 100 ? C_BAD : (pct > 90 ? C_WARN : C_GOOD);
-      body += '<div class="mt-3 small">Objectif : ' + eur(m.budget, 0) + ' / mois</div>' +
+      body += '<div class="mt-3 small">Objectif : ' + eur(m.budget, 0) + ' / mois &middot; <a href="#configEnergy?focus=budget">modifier</a></div>' +
               '<div class="progress mb-1" style="height:10px;"><div class="progress-bar" style="width:' + Math.min(100, pct) + '%;background:' + c + ';"></div></div>' +
               '<div class="small" style="color:' + c + ';">' + (pct > 100
                 ? 'Au rythme actuel, le mois dépassera l\'objectif de ' + eur(num(m.projected) - num(m.budget), 0) + '.'
@@ -349,6 +355,8 @@
       if (m.hourlyBudgetWh) body += '<div class="small text-muted mt-1">Soit en moyenne ' + fmt(m.hourlyBudgetWh, 0) + ' Wh par heure.</div>';
     } else if (m.unit !== 'EUR') {
       body += '<div class="small text-muted mt-2">Saisissez vos prix dans <a href="#configEnergy">Config Énergie</a> pour voir les montants en euros.</div>';
+    } else {
+      body += '<div class="small text-muted mt-2">Fixez un objectif dans <a href="#configEnergy?focus=budget">Config Énergie</a> pour suivre le mois.</div>';
     }
     if (m.subscriptionMissing) {
       body += '<div class="small text-warning-emphasis mt-2">L\'abonnement n\'est pas saisi dans <a href="#configEnergy">Config Énergie</a> : les coûts sont sous-estimés.</div>';
@@ -538,7 +546,11 @@
     }).join('') + '</div>';
   }
 
+  // Seul le dernier affichage dessine ses graphes : deux reponses rapprochees
+  // (rafraichissement, changement de ZLinky) visaient sinon le meme canvas
+  var renderGen = 0;
   function render(d) {
+    var gen = ++renderGen;
     destroyCharts();
     var html = alertsBlock(d.alerts) +
                weatherCard(d.weather, d.costPerHour) + riskCard(d.cutRisk) + monthCard(d.month) +
@@ -549,6 +561,7 @@
     }
     $('#savings-cards').html(html);
     loadChartLib().then(function() {
+      if (gen !== renderGen) return;
       drawMonth(d.month);
       drawBase(d.baseLoad);
       drawSub(d.subscription);
@@ -557,7 +570,7 @@
   }
 
   function load() {
-    return $.getJSON('/api/energy/advice').then(render, function() {
+    return $.getJSON('/api/energy/advice', zlParams({})).then(render, function() {
       $('#savings-cards').html('<div class="col-12"><div class="alert alert-warning">Conseils indisponibles.</div></div>');
     });
   }
@@ -567,14 +580,53 @@
     A.setContent(
       '<div class="container py-3">' +
         '<div class="d-flex align-items-center mb-3"><h4 class="mb-0">Économies</h4>' +
-          '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
+          '<select class="form-select form-select-sm w-auto ms-auto me-2" id="sv-zl" title="Compteur Linky affiché" style="display:none;"></select>' +
+          '<a class="btn btn-sm btn-outline-dark ms-auto" id="sv-dash" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +
         '<div class="row g-3" id="savings-cards"><div class="col-12 text-muted">Chargement...</div></div>' +
         '<div class="row g-3 mt-1" id="bill-box">' + billCard() + '</div>' +
       '</div>');
     load();
     billInit();
+    zlChoice();
     A.pageInterval(load, 60000);
+  }
+
+  // Nom du ZLinky ; fin de l'adresse IEEE si un autre porte le meme nom
+  function zlLabel(list, z) {
+    var id = String(z.ieee).toUpperCase(), name = z.name || id;
+    var dup = list.some(function(o) { return o !== z && (o.name || String(o.ieee).toUpperCase()) === name; });
+    return dup ? name + ' (…' + id.slice(-4) + ')' : name;
+  }
+  // ZLinky affiche : le meme choix que le tableau de bord (localStorage
+  // energyZl, vide = celui de Config Energie), propose s'il y en a plusieurs
+  function zlGet() { try { return localStorage.getItem('energyZl') || ''; } catch (e) { return ''; } }
+  function zlSet(v) {
+    try { if (v) localStorage.setItem('energyZl', v); else localStorage.removeItem('energyZl'); } catch (e) {}
+  }
+  function zlParams(p) { var z = zlGet(); if (z) p.zl = z; return p; }
+  function zlChoice() {
+    $.getJSON('/api/energy/zlinkys').done(function(d) {
+      var list = (d && $.isArray(d.list)) ? d.list : [], main = String((d && d.main) || '').toUpperCase();
+      var cur = zlGet().toUpperCase();
+      var known = list.some(function(z) { return String(z.ieee).toUpperCase() === cur; });
+      if (cur && (!known || cur === main)) { zlSet(''); cur = ''; load(); billAvail(); billLoad(); }
+      if (list.length < 2) return;
+      var $s = $('#sv-zl').empty();
+      list.forEach(function(z) {
+        var id = String(z.ieee).toUpperCase(), isMain = id === main;
+        $s.append($('<option>').val(isMain ? '' : id).text(zlLabel(list, z) + (isMain ? ' (principal)' : '')));
+      });
+      $s.val(cur).show();
+      $('#sv-dash').removeClass('ms-auto');
+      $s.off('change').on('change', function() {
+        zlSet($(this).val() || '');
+        $('#savings-cards').html('<div class="col-12 text-muted">Chargement...</div>');
+        load();
+        billAvail();
+        billLoad();
+      });
+    });
   }
 
   A.registerPage('savings', page);

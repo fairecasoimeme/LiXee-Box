@@ -221,26 +221,39 @@
 
   // ==========================================================================
   // PAGE : configuration des alertes (/configNotifications LiXee-Box)
+  // Meme presentation que Config Energie : un onglet par compteur, des
+  // sections encadrees, une ligne par alerte (interrupteur, explication,
+  // seuils grises tant que l'alerte est coupee), un seul Enregistrer.
   // ==========================================================================
-  function cnCheck(key, label) {
-    return '<div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="cn-' + key + '">' +
-           '<label class="form-check-label" for="cn-' + key + '">' + label + '</label></div>';
+  function cnSection(title, body) {
+    return '<fieldset class="border rounded-3 px-3 pb-1 mb-3">' +
+             '<legend class="float-none w-auto px-2 fs-6 fw-semibold mb-0">' + title + '</legend>' + body + '</fieldset>';
   }
-  // Case + champs numeriques sur une ligne (inputs : [{key, unit, ph, label}])
-  function cnThreshold(key, label, inputs) {
-    var h = '<div class="mb-3"><div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="cn-' + key + '">' +
-            '<label class="form-check-label" for="cn-' + key + '">' + label + '</label></div><div class="row g-2">';
-    inputs.forEach(function(f) {
-      h += '<div class="col-sm-4"><div class="input-group input-group-sm">' +
-           (f.label ? '<span class="input-group-text">' + f.label + '</span>' : '') +
-           '<input type="text" inputmode="decimal" class="form-control" id="cn-' + f.key + '" placeholder="' + (f.ph || '') + '">' +
-           '<span class="input-group-text">' + f.unit + '</span></div></div>';
-    });
+  // Une alerte : interrupteur + libelle + aide, puis ses champs (inputs :
+  // [{key, unit, ph, label, w}]) ; extra = HTML libre sous le libelle
+  function cnRow(key, label, help, inputs, extra) {
+    var h = '<div class="py-2 cn-row">' +
+              '<div class="form-check form-switch mb-0">' +
+                '<input class="form-check-input cn-sw" type="checkbox" role="switch" id="cn-' + key + '">' +
+                '<label class="form-check-label" for="cn-' + key + '">' + label + '</label>' +
+                (help ? '<div class="form-text mt-0">' + help + '</div>' : '') + (extra || '');
+    // Seuils sous le libelle, alignes sur le texte
+    if (inputs && inputs.length) {
+      h += '<div class="d-flex flex-wrap gap-2 mt-2">';
+      inputs.forEach(function(f) {
+        h += '<div class="input-group input-group-sm" style="width:' + (f.w || 150) + 'px;">' +
+               (f.label ? '<span class="input-group-text">' + f.label + '</span>' : '') +
+               '<input type="text" inputmode="decimal" class="form-control cn-in" id="cn-' + f.key + '" placeholder="' + (f.ph || '') + '">' +
+               '<span class="input-group-text">' + f.unit + '</span></div>';
+      });
+      h += '</div>';
+    }
     return h + '</div></div>';
   }
   function cnTab(id, label, active) {
     return '<li class="nav-item" role="presentation"><button class="nav-link' + (active ? ' active' : '') +
-           '" data-bs-toggle="tab" data-bs-target="#cn-tab-' + id + '" type="button" role="tab">' + label + '</button></li>';
+           '" data-bs-toggle="tab" data-bs-target="#cn-tab-' + id + '" type="button" role="tab">' + label +
+           ' <span class="badge rounded-pill text-bg-light border fw-normal ms-1 cn-count" data-tab="' + id + '" style="display:none;"></span></button></li>';
   }
   function cnPane(id, body, active) {
     return '<div class="tab-pane fade' + (active ? ' show active' : '') + '" id="cn-tab-' + id + '" role="tabpanel">' +
@@ -251,68 +264,82 @@
                   'DailyAnomaly', 'PriceChange', 'PEJP', 'ColorTomorrow', 'OverBudget', 'ProdZero', 'ProdSupConso',
                   'WaterLeak', 'NightWaterLeak', 'WaterContinuous', 'Freeze', 'DailyMetrics'];
   var CN_INTS = ['OverVoltageThreshold', 'UnderVoltageThreshold', 'OverPowerThreshold', 'OverPowerDuration',
-                 'OverPowerCooldown', 'DailyAnomalyPercent', 'OverBudgetThreshold', 'WaterLeakThreshold',
+                 'OverPowerCooldown', 'DailyAnomalyPercent', 'WaterLeakThreshold',
                  'NightWaterLeakThreshold', 'FreezeCooldown'];
 
   function pageConfigNotifications() {
-    var conso =
-      '<h5>Alertes</h5>' +
-      cnCheck('SubscribedPower', 'D&eacute;passement de puissance souscrite') +
-      cnCheck('PowerOutage', 'Puissance nulle') +
-      cnCheck('RedColor', 'Jour rouge (Tempo)') +
-      cnThreshold('OverVoltage', 'Sur-tension', [{ key: 'OverVoltageThreshold', unit: 'V', ph: '253' }]) +
-      cnThreshold('UnderVoltage', 'Sous-tension', [{ key: 'UnderVoltageThreshold', unit: 'V', ph: '207' }]) +
-      cnThreshold('OverPower', 'Surpuissance soutenue', [
-        { key: 'OverPowerThreshold', unit: 'W', ph: '6000' },
-        { key: 'OverPowerDuration', unit: 's', ph: '60', label: 'Dur&eacute;e' },
-        { key: 'OverPowerCooldown', unit: 'min', ph: '30', label: 'Intervalle' }]) +
-      cnThreshold('DailyAnomaly', 'Consommation journali&egrave;re anormale (contr&ocirc;le &agrave; 23h50)',
-        [{ key: 'DailyAnomalyPercent', unit: '% au-dessus moy. 7 j pr&eacute;c&eacute;dents', ph: '30' }]) +
-      '<h5 class="mt-3">Infos</h5>' +
-      cnCheck('PriceChange', 'Changement de tarif') +
-      cnCheck('PEJP', 'Pr&eacute;avis EJP') +
-      cnCheck('ColorTomorrow', 'Couleur du lendemain (Tempo)') +
-      cnThreshold('OverBudget', 'D&eacute;passement de budget (contr&ocirc;l&eacute; chaque nuit sur la veille)',
-        [{ key: 'OverBudgetThreshold', unit: '&euro; / mois', ph: '50' }]);
+    var elec =
+      cnSection('Puissance',
+        cnRow('SubscribedPower', 'D&eacute;passement de la puissance souscrite', 'Signal&eacute; par le Linky : risque de coupure.') +
+        cnRow('OverPower', 'Surpuissance soutenue', 'Puissance au-dessus du seuil pendant la dur&eacute;e indiqu&eacute;e ; pas plus d\'une alerte par intervalle.', [
+          { key: 'OverPowerThreshold', unit: 'W', ph: '6000', w: 130 },
+          { key: 'OverPowerDuration', unit: 's', ph: '60', label: 'Dur&eacute;e', w: 150 },
+          { key: 'OverPowerCooldown', unit: 'min', ph: '30', label: 'Intervalle', w: 170 }]) +
+        cnRow('PowerOutage', 'Puissance nulle', 'La puissance apparente tombe &agrave; 0 VA (coupure, disjoncteur).')) +
+      cnSection('Tension',
+        cnRow('OverVoltage', 'Surtension', 'Tension au-dessus du seuil.', [{ key: 'OverVoltageThreshold', unit: 'V', ph: '253', w: 110 }]) +
+        cnRow('UnderVoltage', 'Sous-tension', 'Tension en dessous du seuil.', [{ key: 'UnderVoltageThreshold', unit: 'V', ph: '207', w: 110 }])) +
+      cnSection('Consommation',
+        cnRow('DailyAnomaly', 'Consommation journali&egrave;re anormale', 'Contr&ocirc;le &agrave; 23 h 50, par rapport &agrave; la moyenne des 7 jours pr&eacute;c&eacute;dents.',
+          [{ key: 'DailyAnomalyPercent', unit: '% de plus', ph: '30', w: 150 }]) +
+        // Le budget lui-meme se regle dans Config Energie (#137) : rappel et lien
+        cnRow('OverBudget', 'D&eacute;passement du budget mensuel', 'Contr&ocirc;l&eacute; chaque nuit sur la veille.', null,
+          '<div class="small mt-1" id="cn-budgetInfo"></div>')) +
+      cnSection('Tarif',
+        cnRow('PriceChange', 'Changement de tarif', '&Agrave; chaque changement du tarif en cours (heures creuses, heures pleines, couleur Tempo).') +
+        cnRow('ColorTomorrow', 'Couleur du lendemain (Tempo)', 'D&egrave;s que le Linky l\'annonce.') +
+        cnRow('RedColor', 'Jour rouge (Tempo)', 'Au passage &agrave; un jour rouge.') +
+        cnRow('PEJP', 'Pr&eacute;avis EJP', 'Annonce du d&eacute;but d&#39;une p&eacute;riode de pointe mobile.'));
     var prod =
-      '<h5>Alertes</h5>' + cnCheck('ProdZero', 'Production nulle sur 24 h') +
-      '<h5 class="mt-3">Infos</h5>' + cnCheck('ProdSupConso', 'Production &gt; Consommation');
+      cnSection('Production',
+        cnRow('ProdZero', 'Production nulle sur 24 h', 'Panneaux ou onduleur &agrave; v&eacute;rifier.') +
+        cnRow('ProdSupConso', 'Production sup&eacute;rieure &agrave; la consommation', 'Puissance inject&eacute;e sup&eacute;rieure &agrave; la consommation de la maison.'));
     var eau =
-      '<h5>Fuite d\'eau (journali&egrave;re)</h5>' +
-      cnThreshold('WaterLeak', 'Consommation de 00h &agrave; 06h (contr&ocirc;le &agrave; 06h)', [{ key: 'WaterLeakThreshold', unit: 'L', ph: '5' }]) +
-      '<h5 class="mt-3">Fuite d\'eau (nocturne)</h5>' +
-      cnThreshold('NightWaterLeak', 'Consommation entre 00h et 05h59', [{ key: 'NightWaterLeakThreshold', unit: 'L', ph: '1' }]) +
-      '<h5 class="mt-3">Fuite d\'eau (continue)</h5>' +
-      cnCheck('WaterContinuous', 'L\'eau coule sans s\'arr&ecirc;ter depuis 3 h, dont une heure de nuit (1h-5h)');
-    var gaz = '<p class="text-muted mb-0">Aucune notification configur&eacute;e pour le gaz.</p>';
+      cnSection('Fuites',
+        cnRow('WaterLeak', 'Consommation entre 0 h et 6 h', 'Contr&ocirc;le chaque jour &agrave; 6 h.', [{ key: 'WaterLeakThreshold', unit: 'L', ph: '5', w: 110 }]) +
+        cnRow('NightWaterLeak', 'Consommation entre 0 h et 5 h 59', null, [{ key: 'NightWaterLeakThreshold', unit: 'L', ph: '1', w: 110 }]) +
+        cnRow('WaterContinuous', 'Eau qui coule sans arr&ecirc;t', 'Depuis 3 h, dont une heure de nuit (1 h &agrave; 5 h).'));
     var autres =
-      '<h5>Alerte gel</h5>' +
-      cnCheck('Freeze', 'Temp&eacute;rature inf&eacute;rieure au seuil') +
-      '<div class="row g-2 mb-3">' +
-        '<div class="col-sm-6"><select class="form-select form-select-sm" id="cn-FreezeSensorIEEE"><option value="">&mdash; Capteur de temp&eacute;rature &mdash;</option></select></div>' +
-        '<div class="col-sm-3"><div class="input-group input-group-sm"><input type="text" inputmode="decimal" class="form-control" id="cn-FreezeThresholdC" placeholder="3"><span class="input-group-text">&deg;C</span></div></div>' +
-        '<div class="col-sm-3"><div class="input-group input-group-sm"><span class="input-group-text">Intervalle</span><input type="text" inputmode="numeric" class="form-control" id="cn-FreezeCooldown" placeholder="60"><span class="input-group-text">min</span></div></div>' +
-      '</div>' +
-      '<h5>M&eacute;triques quotidiennes</h5>' +
-      cnCheck('DailyMetrics', 'Envoyer un r&eacute;sum&eacute; quotidien (23h50)');
+      cnSection('Gel',
+        cnRow('Freeze', 'Temp&eacute;rature inf&eacute;rieure au seuil', 'Pas plus d\'une alerte par intervalle.', null,
+          '<div class="d-flex flex-wrap gap-2 mt-2">' +
+            '<select class="form-select form-select-sm cn-in" id="cn-FreezeSensorIEEE" style="max-width:300px;"><option value="">&mdash; Capteur de temp&eacute;rature &mdash;</option></select>' +
+            '<div class="input-group input-group-sm" style="width:110px;"><input type="text" inputmode="decimal" class="form-control cn-in" id="cn-FreezeThresholdC" placeholder="3"><span class="input-group-text">&deg;C</span></div>' +
+            '<div class="input-group input-group-sm" style="width:170px;"><span class="input-group-text">Intervalle</span><input type="text" inputmode="numeric" class="form-control cn-in" id="cn-FreezeCooldown" placeholder="60"><span class="input-group-text">min</span></div>' +
+          '</div>')) +
+      cnSection('R&eacute;sum&eacute;',
+        cnRow('DailyMetrics', 'R&eacute;sum&eacute; quotidien', 'Consommations de la journ&eacute;e, envoy&eacute; &agrave; 23 h 50.'));
 
     App.setContent(
       '<div class="container py-4">' +
-        '<h4 class="mb-3">Config Notifications</h4>' +
-        '<p class="text-muted small">Les alertes sont enregistr&eacute;es dans le centre de notifications.</p>' +
+        '<h4 class="mb-2">Config Notifications</h4>' +
+        '<p class="text-muted small">Les alertes activ&eacute;es arrivent dans le <a href="#notifications">centre de notifications</a>' +
+          (App.modules().push ? ', et sur le t&eacute;l&eacute;phone avec <a href="#webpush">WebPush</a>' : '') + '.</p>' +
         '<form id="cn-form">' +
           '<ul class="nav nav-tabs" role="tablist">' +
-            cnTab('conso', 'Consommation', true) + cnTab('prod', 'Production') + cnTab('eau', 'Eau') +
-            cnTab('gaz', 'Gaz') + cnTab('autres', 'Autres') +
+            cnTab('conso', '&Eacute;lectricit&eacute;', true) + cnTab('prod', 'Production') + cnTab('eau', 'Eau') + cnTab('autres', 'Autres') +
           '</ul>' +
           '<div class="tab-content">' +
-            cnPane('conso', conso, true) + cnPane('prod', prod) + cnPane('eau', eau) +
-            cnPane('gaz', gaz) + cnPane('autres', autres) +
+            cnPane('conso', elec, true) + cnPane('prod', prod) + cnPane('eau', eau) + cnPane('autres', autres) +
           '</div>' +
-          '<div class="d-flex justify-content-end mt-3"><button type="submit" class="btn btn-warning btn-lg">Enregistrer</button></div>' +
+          '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">' +
+            '<span class="small text-muted">Voir aussi : <a href="#configEnergy">Config &Eacute;nergie</a> &middot; <a href="#configRules">R&egrave;gles</a></span>' +
+            '<button type="submit" class="btn btn-primary">Enregistrer</button></div>' +
         '</form>' +
       '</div>'
     );
+
+    // Seuils grises tant que l'alerte est coupee ; compte des alertes actives par onglet
+    function cnSync() {
+      $('.cn-row').each(function() {
+        $(this).find('.cn-in').prop('disabled', !$(this).find('.cn-sw').is(':checked'));
+      });
+      $('.cn-count').each(function() {
+        var n = $('#cn-tab-' + $(this).attr('data-tab') + ' .cn-sw:checked').length;
+        $(this).text(n + (n > 1 ? ' actives' : ' active')).toggle(n > 0);
+      });
+    }
+    $('#cn-form').on('change', '.cn-sw', cnSync);
 
     // Le capteur n'est envoye qu'une fois la liste chargee : sinon un
     // enregistrement rapide effacerait le capteur deja configure
@@ -322,6 +349,11 @@
       CN_FLAGS.forEach(function(k) { $('#cn-' + k).prop('checked', !!cfg[k]); });
       CN_INTS.forEach(function(k) { if (cfg[k] != null) $('#cn-' + k).val(cfg[k]); });
       if (cfg.FreezeThreshold != null) $('#cn-FreezeThresholdC').val(cfg.FreezeThreshold / 100);
+      var budget = Number(cfg.OverBudgetThreshold) || 0;
+      $('#cn-budgetInfo').html(budget > 0
+        ? '<span class="text-muted">Budget : ' + budget + ' &euro; / mois &middot; </span><a href="#configEnergy?focus=budget">modifier dans Config &rsaquo; &Eacute;nergie</a>'
+        : '<span class="text-warning-emphasis">Aucun budget : </span><a href="#configEnergy?focus=budget">le saisir dans Config &rsaquo; &Eacute;nergie</a>');
+      cnSync();
       var cur = cfg.FreezeSensorIEEE || '';
       $.getJSON('/api/zigbee/devices', function(devs) {
         var sel = $('#cn-FreezeSensorIEEE');

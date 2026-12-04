@@ -540,7 +540,7 @@
     return t;
   }
 
-  // Frises marche / arret des prises (Config Energie > Prises), depuis
+  // Frises marche / arret des prises (Config Energie > Graphiques), depuis
   // l'archive datee : une case par creneau, d'autant plus foncee que la
   // prise est restee allumee longtemps ; pas de case = non enregistre
   var PLUG_COLORS = ['#D85A30', '#7F77DD', '#1D9E75', '#B7950B', '#D4537E', '#378ADD'];

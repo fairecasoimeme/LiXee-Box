@@ -1019,6 +1019,7 @@ static double tempo_day_price(const grid_t *g, int color, double low, int red, i
 
 static cJSON *s_cmp_cache;
 static uint32_t s_cmp_key;
+static uint64_t s_cmp_zl;     // ZLinky de la comparaison en cache (?zl= de la page Economies)
 
 static cJSON *tariffs_compute(const energy_live_t *L, int family)
 {
@@ -1175,14 +1176,15 @@ static cJSON *tariffs_compute(const energy_live_t *L, int family)
     return o;
 }
 
-/** Comparaison mise en cache une heure (l'archive ne change qu'au fil des jours). */
+/** Comparaison mise en cache une heure (l'archive ne change qu'au fil des jours), par ZLinky. */
 static void tariffs_json(const energy_live_t *L, int family, cJSON *root)
 {
     struct tm now;
     local_now(&now);
     uint32_t key = ymd_of(&now) * 100 + (uint32_t)now.tm_hour;
+    uint64_t zl = es_zlinky();
     lock();
-    bool fresh = s_cmp_cache && s_cmp_key == key;
+    bool fresh = s_cmp_cache && s_cmp_key == key && s_cmp_zl == zl;
     cJSON *copy = fresh ? cJSON_Duplicate(s_cmp_cache, true) : NULL;
     unlock();
     if (!fresh) {
@@ -1191,6 +1193,7 @@ static void tariffs_json(const energy_live_t *L, int family, cJSON *root)
         if (s_cmp_cache) cJSON_Delete(s_cmp_cache);
         s_cmp_cache = c;
         s_cmp_key = key;
+        s_cmp_zl = zl;
         copy = c ? cJSON_Duplicate(c, true) : NULL;
         unlock();
     }

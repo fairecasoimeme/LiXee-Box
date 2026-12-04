@@ -836,6 +836,12 @@
     return steps;
   }
 
+  // Nom du ZLinky ; fin de l'adresse IEEE si un autre porte le meme nom
+  function zlLabel(list, z) {
+    var id = String(z.ieee).toUpperCase(), name = z.name || id;
+    var dup = list.some(function(o) { return o !== z && (o.name || String(o.ieee).toUpperCase()) === name; });
+    return dup ? name + ' (…' + id.slice(-4) + ')' : name;
+  }
   // Choix du ZLinky affiche, propose quand plusieurs ZLinky sont appaires
   function loadZlinkyChoice(time, gen) {
     $.getJSON('/api/energy/zlinkys').done(function(d) {
@@ -853,8 +859,7 @@
       var $s = $('#energy-zl').empty();
       list.forEach(function(z) {
         var id = String(z.ieee).toUpperCase(), isMain = id === main;
-        $s.append($('<option>').val(isMain ? '' : id)
-          .text((z.name || id) + (isMain ? ' (principal)' : '')));
+        $s.append($('<option>').val(isMain ? '' : id).text(zlLabel(list, z) + (isMain ? ' (principal)' : '')));
       });
       $s.val(energyZl ? energyZl.toUpperCase() : '');
       $('#energy-zl-wrap').show();
@@ -1011,7 +1016,8 @@
              '<div style="background:#eee;border-radius:3px;height:8px;width:100%;">' +
                '<div style="background:' + color + ';border-radius:3px;height:100%;width:' + w.toFixed(0) + '%;"></div>' +
              '</div>' +
-             '<span style="font-size:10px;">Budget : ' + fmtNum(totalEur, 2) + ' / ' + fmtNum(budget, 0) + ' &euro; (' + fmtNum(p, 0) + ' %)</span>' +
+             '<span style="font-size:10px;">Budget : ' + fmtNum(totalEur, 2) + ' / ' + fmtNum(budget, 0) + ' &euro; (' + fmtNum(p, 0) + ' %)</span> ' +
+             '<a href="#configEnergy?focus=budget" style="font-size:10px;">modifier</a>' +
            '</div>';
   }
   function injectionHtml(wh, eur) {
@@ -1088,6 +1094,9 @@
                 injectionHtml(cur.prodWh, cur.prodEur) +
               '</details>';
       if (s.budget) html += budgetBarHtml(cc.total, s.budget.periodEur, s.budget.pct);
+      else if (time === 'month' && num(cc.total) > 0) {
+        html += '<a href="#configEnergy?focus=budget" style="font-size:10px;">D&eacute;finir un budget mensuel</a>';
+      }
     }
     setHtmlKeepDetails($('#power_trend_body'), html);
   }
@@ -1343,7 +1352,7 @@
     });
   }
 
-  // Frises marche / arret des prises (Config Energie > Prises) sous le
+  // Frises marche / arret des prises (Config Energie > Graphiques) sous le
   // graphique de puissance : plages allumees a la minute, alignees sur ses
   // 1440 points (index 1439 = minute courante) et sur son zoom
   var plugsState = { plugs: [] };
@@ -1567,7 +1576,7 @@
     return chart;
   }
 
-  // Courbes de temperature (Config Energie > Temperature) : une par sonde,
+  // Courbes de temperature (Config Energie > Graphiques) : une par sonde,
   // moyenne horaire (vue heure) ou journaliere (vue jour)
   var tempState = { period: '', sensors: [] };
   var TEMP_COLORS = ['#c0392b', '#8e44ad', '#16a085', '#b7950b'];   // sans l'orange du gaz (comme l'historique)
@@ -3137,183 +3146,236 @@
   }
 
   // ============================================================================
-  // PAGE: Config Energie (7 onglets: Linky, Production, Gaz, Eau, Sous-compteurs, Presence, Temperature)
+  // PAGE: Config Energie (6 onglets : Electricite, Production, Gaz, Eau, Sous-compteurs, Graphiques)
   // ============================================================================
+  // Config Energie : un onglet par compteur, chacun en sections (Compteur,
+  // Facture, Prix), plus les sous-compteurs et les courbes ajoutees aux
+  // graphiques. Les cles de configuration sont celles de /api/config/general ;
+  // le budget (OverBudgetThreshold) est enregistre via /api/config/notifications.
+
+  // Index de prix : tarifIdx2 = 1er index du Linky (BASE, HC, EJPHN, BBRHCJB, EASF01)
+  var IDX_CODES = { 2: 'BASE, HC, EJPHN, BBRHCJB, EASF01', 3: 'HP, EJPHPM, BBRHPJB, EASF02', 4: 'BBRHCJW, EASF03',
+                    5: 'BBRHPJW, EASF04', 6: 'BBRHCJR, EASF05', 7: 'BBRHPJR, EASF06', 8: 'EASF07', 9: 'EASF08', 10: 'EASF09' };
+  // Contrats reconnus d'apres OPTARIF (historique) ou NGTF (standard)
+  var CONTRACTS = {
+    base:  { name: 'Base', idx: { 2: 'Base' } },
+    hchp:  { name: 'Heures creuses', idx: { 2: 'Heures creuses', 3: 'Heures pleines' } },
+    ejp:   { name: 'EJP', idx: { 2: 'Heures normales', 3: 'Heures de pointe mobile' } },
+    tempo: { name: 'Tempo', idx: { 2: 'Bleu, heures creuses', 3: 'Bleu, heures pleines', 4: 'Blanc, heures creuses',
+                                   5: 'Blanc, heures pleines', 6: 'Rouge, heures creuses', 7: 'Rouge, heures pleines' } }
+  };
+  function contractOf(s) {
+    s = String(s || '').toUpperCase();
+    if (/TEMPO|BBR/.test(s)) return 'tempo';
+    if (/EJP/.test(s)) return 'ejp';
+    if (/HC|HP|CREUSE|PLEINE/.test(s)) return 'hchp';
+    if (/BASE/.test(s)) return 'base';
+    return null;
+  }
+
   function pageConfigEnergy() {
+    // Cadre titre d'une section de formulaire, avec un badge d'etat optionnel
+    function section(title, body, badgeId) {
+      return '<fieldset class="border rounded-3 px-3 pb-2 mb-3">' +
+               '<legend class="float-none w-auto px-2 fs-6 fw-semibold mb-1">' + title +
+                 (badgeId ? ' <span class="badge rounded-pill fw-normal ms-1" id="' + badgeId + '" style="display:none;"></span>' : '') +
+               '</legend>' + body + '</fieldset>';
+    }
+    function field(cls, label, input, help) {
+      return '<div class="' + cls + '"><label class="form-label mb-1">' + label + '</label>' + input +
+             (help ? '<div class="form-text">' + help + '</div>' : '') + '</div>';
+    }
+    function money(id, unit, width) {
+      return '<div class="input-group" style="max-width:' + (width || 200) + 'px"><input class="form-control decimal-input" id="' + id +
+             '" type="text" inputmode="decimal"><span class="input-group-text">' + unit + '</span></div>';
+    }
+    // Unite en boutons ; "Autre" affiche le champ libre (valeur enregistree)
+    function unitSeg(inputId, units, ph) {
+      var h = '<div class="btn-group btn-group-sm flex-wrap unit-seg" role="group" data-for="' + inputId + '">';
+      units.forEach(function(u) {
+        h += '<button type="button" class="btn btn-outline-primary" data-unit="' + u[0] + '">' + u[1] + '</button>';
+      });
+      return h + '<button type="button" class="btn btn-outline-primary" data-unit="">Autre&hellip;</button></div>' +
+             '<input class="form-control form-control-sm mt-2" id="' + inputId + '" type="text" maxlength="11" placeholder="' + ph +
+             '" style="max-width:160px;display:none;">';
+    }
+    function saveBar(extra) {
+      return '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">' +
+               '<span class="small text-muted">' + (extra || '') + '</span>' +
+               '<button type="submit" class="btn btn-primary">Enregistrer</button></div>';
+    }
+    function pane(id, body, active) {
+      return '<div class="tab-pane fade' + (active ? ' show active' : '') + '" id="' + id + '">' +
+               '<div class="card mx-auto shadow-sm border-top-0"><div class="card-body">' + body + '</div></div></div>';
+    }
+    function tab(id, label, active) {
+      return '<li class="nav-item"><button class="nav-link' + (active ? ' active' : '') + '" data-bs-toggle="tab" data-bs-target="#' +
+             id + '" type="button">' + label + '</button></li>';
+    }
+
+    var idxHtml = '';
+    for (var i = 2; i <= 10; i++) {
+      idxHtml += '<div class="col-sm-6 col-lg-4 cfg-idx" data-idx="' + i + '">' +
+                   '<label class="form-label mb-1" for="cfg-tarifIdx' + i + '"><span class="cfg-idx-name">Index ' + (i - 1) + '</span></label>' +
+                   money('cfg-tarifIdx' + i, '&euro; / kWh') +
+                   '<div class="form-text cfg-idx-codes">' + IDX_CODES[i] + '</div></div>';
+    }
+
+    var elec =
+      '<form id="form-linky">' +
+        section('Compteur',
+          '<div class="row g-3 mb-2">' +
+            field('col-md-6', 'Appareil Linky', '<select class="form-select" id="cfg-zlinky"></select>') +
+            field('col-md-6', 'Surface habitable', '<div class="input-group" style="max-width:200px"><input class="form-control" id="cfg-shon" type="text" inputmode="numeric"><span class="input-group-text">m&sup2;</span></div>',
+                  'Pour l\'&eacute;tiquette &eacute;nergie.') +
+          '</div>') +
+        section('Facture et budget',
+          '<div class="row g-3 mb-2">' +
+            field('col-md-6', 'Jour de relev&eacute; de la facture',
+                  '<input class="form-control" id="cfg-billDay" type="number" min="1" max="28" step="1" style="max-width:120px">',
+                  'Jour du mois o&ugrave; commence votre facture (1 &agrave; 28). Le mois en cours, le budget et la v&eacute;rification des factures suivent ce cycle.') +
+            field('col-md-6', 'Budget mensuel',
+                  '<div class="input-group" style="max-width:200px"><input class="form-control" id="cfg-budget" type="text" inputmode="numeric" placeholder="aucun"><span class="input-group-text">&euro; / mois</span></div>',
+                  'Barre du tableau de bord, ligne Budget des graphiques et objectif de la page &Eacute;conomies. Vide : pas de budget.') +
+          '</div>' +
+          '<div class="small text-muted mb-2" id="cfg-budgetAlert"></div>') +
+        section('Abonnement et prix',
+          '<div class="btn-group btn-group-sm mb-1 flex-wrap" role="group" aria-label="Prix saisis">' +
+            '<input type="radio" class="btn-check" name="cfg-ht" id="cfg-ht0" value="0"><label class="btn btn-outline-primary" for="cfg-ht0">TTC, grille du fournisseur</label>' +
+            '<input type="radio" class="btn-check" name="cfg-ht" id="cfg-ht1" value="1"><label class="btn btn-outline-primary" for="cfg-ht1">HT, comme la facture</label>' +
+          '</div>' +
+          '<div class="form-text mb-3" id="cfg-htHelp"></div>' +
+          '<div class="row g-3 mb-2">' +
+            field('col-sm-6 col-lg-4', 'Abonnement', money('cfg-tarifAbo', '&euro; / mois'),
+                  '<span class="text-warning-emphasis" id="cfg-aboMissing" style="display:none">L\'abonnement n\'est pas saisi : les co&ucirc;ts sont sous-estim&eacute;s.</span>') +
+          '</div>' +
+          '<div class="row g-3 mb-1">' + idxHtml + '</div>' +
+          '<button type="button" class="btn btn-link btn-sm px-0 mb-2" id="cfg-idxAll" style="display:none;"></button>' +
+          '<div class="border rounded-3 p-3 mb-2" id="cfg-htBox" style="border-style:dashed !important;">' +
+            '<div class="small text-muted mb-2" id="cfg-htBoxTitle">Taxes ajout&eacute;es aux prix HT</div>' +
+            '<div class="small text-warning-emphasis mb-2" id="cfg-ttcWarn" style="display:none;">Avec des prix TTC, l\'accise et la CTA sont d&eacute;j&agrave; comprises : laissez-les &agrave; 0.</div>' +
+            '<div class="row g-3">' +
+              '<div class="col-sm-4" id="cfg-tvaBox"><label class="form-label mb-1" for="cfg-tarifTVA">TVA</label>' +
+                '<div class="input-group" style="max-width:140px"><input class="form-control decimal-input" id="cfg-tarifTVA" type="text" inputmode="decimal"><span class="input-group-text">%</span></div>' +
+                '<div class="form-text">20 % depuis le 1er ao&ucirc;t 2025.</div></div>' +
+              field('col-sm-4', 'Accise sur l\'&eacute;lectricit&eacute;', money('cfg-tarifCSPE', '&euro; / kWh'), 'Ligne &laquo; Accise &raquo; de la facture.') +
+              field('col-sm-4', 'CTA', money('cfg-tarifCTA', '&euro; / mois'), 'Ligne &laquo; CTA &raquo;, ramen&eacute;e au mois.') +
+            '</div>' +
+          '</div>', 'cfg-contract') +
+        saveBar('Voir aussi : <a href="#configDelestage">D&eacute;lestage</a> &middot; <a href="#savings">&Eacute;conomies</a>') +
+      '</form>' +
+      '<div class="border border-danger-subtle rounded-3 px-3 py-2 mt-4">' +
+        '<button class="btn btn-link btn-sm text-danger px-0" type="button" data-bs-toggle="collapse" data-bs-target="#histBox">Effacer l\'historique de consommation&hellip;</button>' +
+        '<div class="collapse" id="histBox">' +
+          '<p class="small text-muted">Efface l\'historique de consommation (heures, jours, mois, ann&eacute;es) et la courbe de puissance de tous les compteurs, ' +
+            'par exemple apr&egrave;s des mesures enregistr&eacute;es &agrave; une mauvaise date. La configuration est conserv&eacute;e. ' +
+            'Pensez &agrave; faire une sauvegarde avant (Maintenance).</p>' +
+          '<button type="button" class="btn btn-outline-danger btn-sm mb-2" id="hist-clear">Effacer l\'historique</button>' +
+        '</div>' +
+      '</div>';
+
+    var prod =
+      '<form id="form-production">' +
+        section('Compteur',
+          '<div class="row g-3 mb-2">' +
+            field('col-md-6', 'Compteur de production', '<select class="form-select" id="cfg-production"></select>',
+                  'Second ZLinky pos&eacute; sur le compteur de production. Laissez vide si vous n\'en avez pas.') +
+          '</div>', 'cfg-prodMode') +
+        section('Revente',
+          '<div class="row g-3 mb-2">' +
+            field('col-sm-6', 'Prix de rachat', money('cfg-tarifProd', '&euro; / kWh')) +
+            field('col-sm-6', 'Abonnement production', money('cfg-tarifAboProd', '&euro; / mois')) +
+          '</div>') +
+        saveBar() +
+      '</form>';
+
+    var gaz =
+      '<form id="form-gaz">' +
+        section('Compteur',
+          '<div class="row g-3 mb-3">' +
+            field('col-md-6', 'Appareil', '<select class="form-select" id="cfg-gaz"></select>') +
+            field('col-md-6', 'Coefficient', '<input class="form-control decimal-input" id="cfg-coeffGaz" type="text" inputmode="decimal" value="1" style="max-width:140px">',
+                  'Multiplie la valeur lue par l\'appareil (par exemple 0,01 m&sup3; par impulsion).') +
+          '</div>' +
+          '<label class="form-label mb-1 d-block">Unit&eacute;</label>' +
+          unitSeg('cfg-unitGaz', [['m3', 'm&sup3;'], ['kWh', 'kWh'], ['Wh', 'Wh'], ['L', 'L']], 'm3') +
+          '<div class="form-text mb-2">En kWh ou Wh, ou converti en kWh ci-dessous, le gaz est ajout&eacute; au bilan &eacute;nerg&eacute;tique avec l\'&eacute;lectricit&eacute;.</div>',
+          'cfg-gazBilan') +
+        section('Conversion et prix',
+          '<div class="row g-3 mb-2">' +
+            '<div class="col-sm-6" id="cfg-kwhGaz-box"><label class="form-label mb-1" for="cfg-kwhGaz">Conversion</label>' +
+              '<div class="input-group" style="max-width:220px"><input class="form-control decimal-input" id="cfg-kwhGaz" type="text" inputmode="decimal" placeholder="11,2">' +
+              '<span class="input-group-text">kWh / <span class="cfg-gaz-u ms-1">m3</span></span></div>' +
+              '<div class="form-text">Coefficient de votre facture de gaz. Vide : pas de conversion.</div></div>' +
+            '<div class="col-sm-6"><label class="form-label mb-1" for="cfg-tarifGaz">Prix</label>' +
+              '<div class="input-group" style="max-width:220px"><input class="form-control decimal-input" id="cfg-tarifGaz" type="text" inputmode="decimal">' +
+              '<span class="input-group-text">&euro; / <span id="cfg-tarifGaz-u" class="ms-1">unit&eacute;</span></span></div></div>' +
+          '</div>') +
+        saveBar() +
+      '</form>';
+
+    var water =
+      '<form id="form-water">' +
+        section('Compteur',
+          '<div class="row g-3 mb-3">' +
+            field('col-md-6', 'Appareil', '<select class="form-select" id="cfg-water"></select>') +
+            field('col-md-6', 'Coefficient', '<input class="form-control decimal-input" id="cfg-coeffWater" type="text" inputmode="decimal" value="1" style="max-width:140px">',
+                  'Multiplie la valeur lue (litres par impulsion le plus souvent).') +
+          '</div>' +
+          '<label class="form-label mb-1 d-block">Unit&eacute;</label>' +
+          unitSeg('cfg-unitWater', [['L', 'L'], ['m3', 'm&sup3;']], 'L') +
+          '<div class="mb-2"></div>') +
+        section('Prix',
+          '<div class="row g-3 mb-2"><div class="col-sm-6"><label class="form-label mb-1" for="cfg-tarifWater">Prix</label>' +
+            '<div class="input-group" style="max-width:220px"><input class="form-control decimal-input" id="cfg-tarifWater" type="text" inputmode="decimal">' +
+            '<span class="input-group-text">&euro; / <span id="cfg-tarifWater-u" class="ms-1">L</span></span></div></div></div>') +
+        saveBar() +
+      '</form>';
+
+    var subm =
+      '<p class="small text-muted">Appareils qui mesurent l\'&eacute;nergie : leur consommation est d&eacute;duite des index du Linky et affich&eacute;e &agrave; part dans le tableau de bord. ' +
+        'Chaque changement est enregistr&eacute; tout de suite.</p>' +
+      '<div id="sm-list" class="mb-3"><div class="text-muted py-2">Chargement...</div></div>' +
+      section('Ajouter',
+        '<form id="form-submeter" class="row g-2 align-items-end mb-2">' +
+          '<div class="col-md-4"><label class="form-label small mb-1" for="sm-ieee">Appareil</label><select class="form-select" id="sm-ieee"></select></div>' +
+          '<div class="col-md-3"><label class="form-label small mb-1" for="sm-alias">Nom</label><input class="form-control" id="sm-alias" type="text" maxlength="31"></div>' +
+          '<div class="col-md-2"><label class="form-label small mb-1" for="sm-category">Cat&eacute;gorie</label><select class="form-select" id="sm-category">' + SUBMETER_CATEGORY_OPTIONS + '</select></div>' +
+          '<div class="col-4 col-md-1"><label class="form-label small mb-1" for="sm-color">Couleur</label><input class="form-control form-control-color w-100" id="sm-color" type="color" value="#e74c3c"></div>' +
+          '<div class="col-8 col-md-2"><button type="submit" class="btn btn-primary w-100" id="sm-add">Ajouter</button></div>' +
+        '</form>' +
+        '<div class="form-text mb-2" id="sm-why" style="display:none;"></div>', 'sm-count');
+
+    var graphs =
+      '<form id="form-graphs">' +
+        '<p class="small text-muted">Ce qui s\'ajoute aux graphiques de la page &Eacute;nergie.</p>' +
+        '<div class="row g-3">' +
+          '<div class="col-lg-4">' + section('Pr&eacute;sence',
+            '<select class="form-select mb-2" id="cfg-presence"></select>' +
+            '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-presenceGraph"><label class="form-check-label" for="cfg-presenceGraph">Afficher</label></div>' +
+            '<div class="form-text mb-2">Heures et jours avec une pr&eacute;sence surlign&eacute;s en vert (graphe Usage d\'&eacute;lectricit&eacute;).</div>') + '</div>' +
+          '<div class="col-lg-4">' + section('Temp&eacute;rature',
+            '<div class="mb-2" id="temp-sensors"></div>' +
+            '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-tempGraph"><label class="form-check-label" for="cfg-tempGraph">Afficher</label></div>' +
+            '<div class="form-text mb-2">Une courbe par sonde (vues heure et jour), quatre sondes au plus.</div>', 'temp-count') + '</div>' +
+          '<div class="col-lg-4">' + section('Prises',
+            '<div class="mb-2" id="plug-hist-list"></div>' +
+            '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-plugsGraph"><label class="form-check-label" for="cfg-plugsGraph">Afficher</label></div>' +
+            '<div class="form-text mb-2">Frise marche / arr&ecirc;t sous les graphes de puissance et d\'usage, six prises au plus. Les changements d\'&eacute;tat sont enregistr&eacute;s aussi pour les prises non affich&eacute;es.</div>', 'plug-count') + '</div>' +
+        '</div>' +
+        saveBar() +
+      '</form>';
+
     setContent(
       '<div class="container py-5">' +
         '<h4 class="mb-4">Config &Eacute;nergie</h4>' +
         '<ul class="nav nav-tabs" id="energyTab" role="tablist">' +
-          '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#linky" type="button">Linky</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#production" type="button">Production</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#gaz" type="button">Gaz</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#water" type="button">Eau</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#submeters" type="button">Sous-compteurs</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#presence" type="button">Pr&eacute;sence</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#temperature" type="button">Temp&eacute;rature</button></li>' +
-          '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#plugs-hist" type="button">Prises</button></li>' +
+          tab('linky', '&Eacute;lectricit&eacute;', true) + tab('production', 'Production') + tab('gaz', 'Gaz') +
+          tab('water', 'Eau') + tab('submeters', 'Sous-compteurs') + tab('graphs', 'Graphiques') +
         '</ul>' +
         '<div class="tab-content">' +
-
-          // === Onglet Linky ===
-          '<div class="tab-pane fade show active" id="linky">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-linky">' +
-                '<h5>Appareil</h5>' +
-                '<div class="mb-3"><label class="form-label">Appareil Linky</label><select class="form-select" id="cfg-zlinky"></select></div>' +
-                '<h5>G&eacute;n&eacute;ral</h5>' +
-                '<div class="mb-3"><label class="form-label">Surface habitable (en m&sup2;)</label><input class="form-control" id="cfg-shon" type="text"></div>' +
-                '<h5>Tarifs <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#tarifLinky">+/-</button></h5>' +
-                '<div class="collapse" id="tarifLinky">' +
-                  '<div class="alert alert-light border small py-2">Saisissez les prix <b>TTC</b> (grille de votre fournisseur : accise et CTA d&eacute;j&agrave; comprises, laissez-les &agrave; 0) ' +
-                    'ou <b>HT</b>, comme les lignes de votre facture : prix du kWh, abonnement, accise et CTA hors TVA. La box ajoute alors la TVA.</div>' +
-                  '<div class="mb-3"><label>Prix saisis</label><select class="form-select" id="cfg-tarifHT" style="max-width:360px">' +
-                    '<option value="0">TTC (TVA comprise)</option><option value="1">HT (hors TVA, comme la facture)</option></select></div>' +
-                  '<div class="mb-3" id="cfg-tvaBox"><label>TVA (%)</label><input class="form-control decimal-input" id="cfg-tarifTVA" type="text" style="max-width:120px">' +
-                    '<div class="form-text">20 % sur l\'abonnement, la consommation, l\'accise et la CTA (taux en vigueur depuis le 1er ao&ucirc;t 2025).</div></div>' +
-                  '<div class="mb-3"><label>Jour de relev&eacute; de la facture</label><input class="form-control" id="cfg-billDay" type="number" min="1" max="28" step="1" style="max-width:120px">' +
-                    '<div class="form-text">Jour du mois o&ugrave; commence votre facture (date de relev&eacute; du Linky, 1 &agrave; 28). Le mois en cours, le budget et ' +
-                    'la v&eacute;rification des factures (page &Eacute;conomies) suivent ce cycle. 1 : du 1er au dernier jour du mois.</div></div>' +
-                  '<div class="mb-3"><label>Tarif abonnement (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAbo" type="text">' +
-                    '<div class="form-text">Prix TTC de l\'abonnement, CTA comprise.</div>' +
-                    '<div class="form-text text-warning-emphasis" id="cfg-aboMissing" style="display:none">L\'abonnement n\'est pas saisi : les co&ucirc;ts sont sous-estim&eacute;s.</div></div>' +
-                  '<div class="mb-3"><label>Accise sur l\'Electricit&eacute; (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifCSPE" type="text">' +
-                    '<div class="form-text">Ancienne CSPE, ligne &laquo; Accise sur l\'&eacute;lectricit&eacute; &raquo; de la facture. Seulement avec des prix hors taxes : avec des prix TTC, laissez 0 (d&eacute;j&agrave; dans le prix du kWh).</div></div>' +
-                  '<div class="mb-3"><label>CTA (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifCTA" type="text">' +
-                    '<div class="form-text">Contribution Tarifaire d\'Acheminement, ligne &laquo; CTA &raquo; de la facture, ramen&eacute;e au mois. Seulement avec un abonnement hors taxes : avec un abonnement TTC, laissez 0 (d&eacute;j&agrave; dedans).</div></div>' +
-                  '<div class="mb-3"><label>Tarif BASE/HC/EJPHN/BBRHCJB/EASF01 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx2" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif HP/EJPHPM/BBRHPJB/EASF02 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx3" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif BBRHCJW/EASF03 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx4" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif BBRHPJW/EASF04 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx5" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif BBRHCJR/EASF05 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx6" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif BBRHPJR/EASF06 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx7" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif EASF07 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx8" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif EASF08 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx9" type="text"></div>' +
-                  '<div class="mb-3"><label>Tarif EASF09 (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifIdx10" type="text"></div>' +
-                '</div>' +
-                '<h5>D&eacute;lestage</h5>' +
-                '<p class="small text-muted mb-0">Paliers (prises, bornes, routeur, thermostats), d&eacute;clenchement et journal : <a href="#configDelestage">Config &rsaquo; D&eacute;lestage</a>.</p>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-              '<h5 class="mt-4">Historique <button class="btn btn-link btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#histBox">+/-</button></h5>' +
-              '<div class="collapse" id="histBox">' +
-                '<p class="small text-muted">Efface l\'historique de consommation (heures, jours, mois, ann&eacute;es) et la courbe de puissance de tous les compteurs, ' +
-                  'par exemple apr&egrave;s des mesures enregistr&eacute;es &agrave; une mauvaise date. La configuration est conserv&eacute;e. ' +
-                  'Pensez &agrave; faire une sauvegarde avant (Maintenance).</p>' +
-                '<button type="button" class="btn btn-outline-danger" id="hist-clear">Effacer l\'historique</button>' +
-              '</div>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Production ===
-          '<div class="tab-pane fade" id="production">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-production">' +
-                '<h5>Appareil Production</h5>' +
-                '<div class="mb-3"><label class="form-label">Appareil</label><select class="form-select" id="cfg-production"></select></div>' +
-                '<h5>Tarifs</h5>' +
-                '<div class="mb-3"><label>Abonnement production (&euro; / mois)</label><input class="form-control decimal-input" id="cfg-tarifAboProd" type="text"></div>' +
-                '<div class="mb-3"><label>Tarif rachat (&euro; / kWh)</label><input class="form-control decimal-input" id="cfg-tarifProd" type="text"></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Gaz ===
-          '<div class="tab-pane fade" id="gaz">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-gaz">' +
-                '<h5>Appareil Gaz</h5>' +
-                '<div class="mb-3"><label class="form-label">Appareil</label><select class="form-select" id="cfg-gaz"></select></div>' +
-                '<div class="mb-3"><label>Coefficient de conversion</label><input class="form-control decimal-input" id="cfg-coeffGaz" type="text" value="1"></div>' +
-                '<div class="mb-3"><label>Unit&eacute;</label><input class="form-control" id="cfg-unitGaz" type="text" maxlength="11" list="dl-unit-gaz" placeholder="m3">' +
-                  '<datalist id="dl-unit-gaz"><option value="Wh"><option value="kWh"><option value="m3"><option value="L"></datalist>' +
-                  '<div class="form-text">En <b>Wh</b> ou <b>kWh</b>, le gaz est ajout&eacute; au bilan &eacute;nerg&eacute;tique (r&eacute;partition, &eacute;tiquette, historique avec l&#39;&eacute;lectricit&eacute;).</div></div>' +
-                '<div class="mb-3" id="cfg-kwhGaz-box"><label>Conversion en kWh (kWh / <span class="cfg-gaz-u">m3</span>)</label>' +
-                  '<input class="form-control decimal-input" id="cfg-kwhGaz" type="text" placeholder="ex. 11,2">' +
-                  '<div class="form-text">Coefficient de conversion indiqu&eacute; sur votre facture de gaz. Rempli, le gaz reste affich&eacute; en ' +
-                  '<span class="cfg-gaz-u">m3</span> mais est aussi compt&eacute; en kWh dans le bilan et l&#39;historique. Vide : pas de conversion.</div></div>' +
-                '<div class="mb-3"><label>Tarif (&euro; / <span id="cfg-tarifGaz-u">unit&eacute;</span>)</label><input class="form-control decimal-input" id="cfg-tarifGaz" type="text"></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Eau ===
-          '<div class="tab-pane fade" id="water">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-water">' +
-                '<h5>Appareil Eau</h5>' +
-                '<div class="mb-3"><label class="form-label">Appareil</label><select class="form-select" id="cfg-water"></select></div>' +
-                '<div class="mb-3"><label>Coefficient</label><input class="form-control decimal-input" id="cfg-coeffWater" type="text" value="1"></div>' +
-                '<div class="mb-3"><label>Unit&eacute;</label><input class="form-control" id="cfg-unitWater" type="text" maxlength="11" list="dl-unit-water" placeholder="L">' +
-                  '<datalist id="dl-unit-water"><option value="L"><option value="m3"></datalist></div>' +
-                '<div class="mb-3"><label>Tarif (&euro; / unit&eacute;)</label><input class="form-control decimal-input" id="cfg-tarifWater" type="text"></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Sous-compteurs (/api/energy/submeters) ===
-          '<div class="tab-pane fade" id="submeters">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<h5>Sous-compteurs <small class="text-muted" id="sm-count"></small></h5>' +
-              '<div class="form-text mb-2">Appareils Zigbee mesurant l\'&eacute;nergie (cluster 0x0702) : leur consommation est d&eacute;duite des index du Linky et affich&eacute;e s&eacute;par&eacute;ment dans le tableau de bord.</div>' +
-              '<div class="table-responsive"><table class="table table-sm align-middle">' +
-                '<thead><tr><th>Nom</th><th>Appareil</th><th>Cat&eacute;gorie</th><th>Couleur</th><th>Actif</th><th></th></tr></thead>' +
-                '<tbody id="sm-list"><tr><td colspan="6" class="text-muted">Chargement...</td></tr></tbody>' +
-              '</table></div>' +
-              '<h5 class="mt-3">Ajouter un sous-compteur</h5>' +
-              '<form id="form-submeter">' +
-                '<div class="mb-3"><label class="form-label" for="sm-ieee">Appareil</label><select class="form-select" id="sm-ieee"></select></div>' +
-                '<div class="mb-3"><label class="form-label" for="sm-alias">Nom</label><input class="form-control" id="sm-alias" type="text"></div>' +
-                '<div class="mb-3"><label class="form-label" for="sm-category">Cat&eacute;gorie</label><select class="form-select" id="sm-category">' + SUBMETER_CATEGORY_OPTIONS + '</select></div>' +
-                '<div class="mb-3"><label class="form-label" for="sm-color">Couleur</label><input class="form-control form-control-color" id="sm-color" type="color" value="#e74c3c"></div>' +
-                '<div class="form-text mb-2" id="sm-full" style="display:none;">Nombre maximal de sous-compteurs atteint.</div>' +
-                '<button type="submit" class="btn btn-primary" id="sm-add">Ajouter</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Presence ===
-          '<div class="tab-pane fade" id="presence">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-presence">' +
-                '<h5>D&eacute;tection de pr&eacute;sence</h5>' +
-                '<div class="form-text mb-2">Les heures (et les jours) avec une pr&eacute;sence d&eacute;tect&eacute;e sont surlign&eacute;es en vert sur le graphe &laquo; Usage d&#39;&eacute;lectricit&eacute; &raquo; de la page &Eacute;nergie.</div>' +
-                '<div class="mb-3"><label class="form-label">Appareil</label><select class="form-select" id="cfg-presence"></select></div>' +
-                '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-presenceGraph"><label class="form-check-label" for="cfg-presenceGraph">Afficher sur le graphique</label></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Temperature ===
-          '<div class="tab-pane fade" id="temperature">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-temperature">' +
-                '<h5>Temp&eacute;rature</h5>' +
-                '<div class="form-text mb-2">La temp&eacute;rature moyenne de chaque sonde s&#39;affiche en courbe sur le graphe &laquo; Usage d&#39;&eacute;lectricit&eacute; &raquo; de la page &Eacute;nergie, une courbe par sonde (vues heure et jour). Quatre sondes au plus.</div>' +
-                '<div class="mb-3" id="temp-sensors"></div>' +
-                '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-tempGraph"><label class="form-check-label" for="cfg-tempGraph">Afficher sur le graphique</label></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
-          // === Onglet Prises (frises marche / arret) ===
-          '<div class="tab-pane fade" id="plugs-hist">' +
-            '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-              '<form id="form-plugs">' +
-                '<h5>Prises (marche / arr&ecirc;t)</h5>' +
-                '<div class="form-text mb-2">Les p&eacute;riodes o&ugrave; chaque prise est allum&eacute;e s&#39;affichent en frise sous les graphiques &laquo; Puissance apparente &raquo; (&agrave; la minute) et &laquo; Usage d&#39;&eacute;lectricit&eacute; &raquo; (vues heure et jour) de la page &Eacute;nergie. Six prises au plus. Les changements d&#39;&eacute;tat sont enregistr&eacute;s aussi pour les prises non affich&eacute;es.</div>' +
-                '<div class="mb-3" id="plug-hist-list"></div>' +
-                '<div class="form-check"><input type="checkbox" class="form-check-input" id="cfg-plugsGraph"><label class="form-check-label" for="cfg-plugsGraph">Afficher sur le graphique</label></div>' +
-                '<button type="submit" class="btn btn-primary mt-3">Enregistrer</button>' +
-              '</form>' +
-            '</div></div>' +
-          '</div>' +
-
+          pane('linky', elec, true) + pane('production', prod) + pane('gaz', gaz) +
+          pane('water', water) + pane('submeters', subm) + pane('graphs', graphs) +
         '</div>' +
       '</div>'
     );
@@ -3325,14 +3387,75 @@
     var TARIF_KEYS = ['tarifAbo','tarifCSPE','tarifCTA','tarifIdx2','tarifIdx3','tarifIdx4',
                       'tarifIdx5','tarifIdx6','tarifIdx7','tarifIdx8','tarifIdx9','tarifIdx10'];
     function dec(sel) { return String($(sel).val() || '').trim().replace(',', '.'); }
+    function badge($b, text, cls) {
+      $b.attr('class', 'badge rounded-pill fw-normal ms-1 ' + cls).text(text || '').toggle(!!text);
+    }
+
     // Prix du kWh saisis sans abonnement : couts sous-estimes (meme regle que
     // month.subscriptionMissing de /api/energy/advice)
     function aboMissing() {
       var kwh = TARIF_KEYS.some(function(k) { return /^tarifIdx/.test(k) && parseFloat(dec('#cfg-' + k)) > 0; });
       $('#cfg-aboMissing').toggle(kwh && !(parseFloat(dec('#cfg-tarifAbo')) > 0));
     }
-    $(document).off('input.abomiss').on('input.abomiss', '#tarifLinky input', aboMissing);
-    $(document).off('change.tarifht').on('change.tarifht', '#cfg-tarifHT', function() { $('#cfg-tvaBox').toggle(this.value === '1'); });
+    $(document).off('input.abomiss').on('input.abomiss', '#form-linky input.decimal-input', aboMissing);
+
+    // TTC / HT : TVA en HT seulement ; accise et CTA en HT, ou en TTC si elles
+    // ont une valeur (erreur a corriger, a ne pas masquer)
+    function htUi() {
+      var ht = $('#cfg-ht1').is(':checked');
+      var extras = parseFloat(dec('#cfg-tarifCSPE')) > 0 || parseFloat(dec('#cfg-tarifCTA')) > 0;
+      $('#cfg-htHelp').html(ht
+        ? 'Prix hors TVA, ligne par ligne comme sur la facture : la box ajoute l\'accise, la CTA et la TVA ci-dessous.'
+        : 'Prix TVA, accise et CTA comprises, comme sur la grille tarifaire de votre fournisseur.');
+      $('#cfg-htBox').toggle(ht || extras);
+      $('#cfg-tvaBox').toggle(ht);
+      $('#cfg-htBoxTitle').toggle(ht);
+      $('#cfg-ttcWarn').toggle(!ht && extras);
+    }
+    $(document).off('change.tarifht').on('change.tarifht', 'input[name="cfg-ht"]', htUi);
+    $(document).off('input.tarifht').on('input.tarifht', '#cfg-tarifCSPE, #cfg-tarifCTA', htUi);
+
+    // Index de prix : ceux du contrat lu sur le Linky, plus ceux deja remplis ;
+    // tous si le contrat est inconnu ou sur demande
+    var contract = null, showAllIdx = false;
+    function renderIdx() {
+      var c = contract && CONTRACTS[contract];
+      $('.cfg-idx').each(function() {
+        var i = Number($(this).data('idx')), named = !!(c && c.idx[i]);
+        var filled = parseFloat(dec('#cfg-tarifIdx' + i)) > 0;
+        $(this).toggle(!c || showAllIdx || named || filled);
+        $(this).find('.cfg-idx-name').text(named ? c.idx[i] : 'Index ' + (i - 1));
+        $(this).find('.cfg-idx-codes').toggle(!named);
+      });
+      $('#cfg-idxAll').text(showAllIdx ? 'Masquer les index inutilisés' : 'Afficher les 9 index (changement de contrat)').toggle(!!c);
+      badge($('#cfg-contract'), c ? 'Contrat détecté : ' + c.name : '', 'text-bg-info');
+    }
+    $(document).off('click', '#cfg-idxAll').on('click', '#cfg-idxAll', function() { showAllIdx = !showAllIdx; renderIdx(); });
+
+    // Unite en boutons : bouton actif d'apres la valeur, "Autre" sinon
+    function unitSegSync(inputId) {
+      var $in = $('#' + inputId), v = $.trim($in.val()).toLowerCase(), known = false;
+      var $seg = $('.unit-seg[data-for="' + inputId + '"]');
+      $seg.find('button').each(function() {
+        var u = String($(this).attr('data-unit')), on = u !== '' && u.toLowerCase() === v;
+        if (on) known = true;
+        $(this).toggleClass('active', on);
+      });
+      $seg.find('button[data-unit=""]').toggleClass('active', !known);
+      $in.toggle(!known);
+    }
+    $(document).off('click.unitseg').on('click.unitseg', '.unit-seg button', function() {
+      var id = $(this).closest('.unit-seg').attr('data-for'), u = String($(this).attr('data-unit')), $in = $('#' + id);
+      if (u === '') {
+        $(this).addClass('active').siblings().removeClass('active');
+        $in.val('').show().trigger('focus');
+      } else {
+        $in.val(u);
+        unitSegSync(id);
+      }
+      $in.trigger('input');
+    });
+    function unitLabel(u) { return /^m3$/i.test(u) ? 'm³' : u; }
 
     // Appareils Zigbee ET emetteurs LoRa (ZLinky LoRa), comme la LiXee-Box qui
     // liste tous ses appareils ; une radio absente ne bloque pas l'autre
@@ -3346,28 +3469,26 @@
       var ipd = ((ipr && ipr.devices) || []).map(function(d) {
         return { ieee: d.id, alias: d.alias, model: d.label || d.model, onoff: d.onoff, temperature: d.temperature };
       });
-      // Prises et relais pilotables en marche/arret (frises ci-dessous)
+      // Prises et relais pilotables en marche/arret (frises)
       var plugs = zb.filter(function(d) { return d && d.onoff; })
         .concat(ipd.filter(function(d) { return d.onoff; }));
-
-      // Frises marche / arret : memes prises que le delestage
-      $('#plug-hist-list').html(plugs.length ? '' : '<span class="text-muted">Aucune prise d&eacute;tect&eacute;e.</span>');
+      $('#plug-hist-list').html(plugs.length ? '' : '<span class="text-muted small">Aucune prise d&eacute;tect&eacute;e.</span>');
       plugs.forEach(function(d) {
         var id = 'ph-' + d.ieee;
         $('#plug-hist-list').append('<div class="form-check"><input type="checkbox" class="form-check-input plug-hist" id="' + escHtml(id) +
           '" value="' + escHtml(d.ieee) + '"><label class="form-check-label" for="' + escHtml(id) + '">' +
-          escHtml((d.alias || d.model || d.ieee) + ' (' + d.ieee + ')') + '</label></div>');
+          escHtml(d.alias || d.model || d.ieee) + ' <span class="text-muted small">' + escHtml(d.ieee) + '</span></label></div>');
       });
 
       // Temperature : seuls les appareils dotes du cluster Temperature Measurement (0x0402)
       var temps = zb.filter(function(d) { return d && d.temperature; })
         .concat(ipd.filter(function(d) { return d.temperature; }));
-      $('#temp-sensors').html(temps.length ? '' : '<span class="text-muted">Aucune sonde de temp&eacute;rature d&eacute;tect&eacute;e.</span>');
+      $('#temp-sensors').html(temps.length ? '' : '<span class="text-muted small">Aucune sonde de temp&eacute;rature d&eacute;tect&eacute;e.</span>');
       temps.forEach(function(d) {
         var id = 'ts-' + d.ieee;
         $('#temp-sensors').append('<div class="form-check"><input type="checkbox" class="form-check-input temp-sensor" id="' + escHtml(id) +
           '" value="' + escHtml(d.ieee) + '"><label class="form-check-label" for="' + escHtml(id) + '">' +
-          escHtml((d.alias || d.model || d.ieee) + ' (' + d.ieee + ')') + '</label></div>');
+          escHtml(d.alias || d.model || d.ieee) + ' <span class="text-muted small">' + escHtml(d.ieee) + '</span></label></div>');
       });
 
       // Presence : seuls les appareils dotes du cluster Occupancy (0x0406)
@@ -3391,23 +3512,29 @@
         $('#cfg-shon').val(cfg.shon || '');
         TARIF_KEYS.forEach(function(k) { $('#cfg-' + k).val(cfg[k] || ''); });
         $('#cfg-billDay').val(cfg.billDay || 1);
-        $('#cfg-tarifHT').val(cfg.tarifHT ? '1' : '0');
+        $('#cfg-budget').val(Number(cfg.OverBudgetThreshold) > 0 ? cfg.OverBudgetThreshold : '');
+        budgetAlertUi(!!cfg.OverBudget);
+        $('#cfg-ht' + (cfg.tarifHT ? '1' : '0')).prop('checked', true);
         $('#cfg-tarifTVA').val(cfg.tarifTVA != null ? String(cfg.tarifTVA).replace('.', ',') : '20');
-        $('#cfg-tvaBox').toggle(!!cfg.tarifHT);
+        htUi();
         aboMissing();
+        renderIdx();
         $('#cfg-production').val(cfg.Production || '');
         $('#cfg-tarifProd').val(cfg.tarifIdxProd || '');
         $('#cfg-tarifAboProd').val(cfg.tarifAboProd || '');
         $('#cfg-gaz').val(cfg.Gaz || '');
         $('#cfg-coeffGaz').val(cfg.coeffGaz != null ? cfg.coeffGaz : 1);
-        $('#cfg-unitGaz').val(cfg.unitGaz || '');
+        $('#cfg-unitGaz').val(cfg.unitGaz || 'm3');
         $('#cfg-tarifGaz').val(cfg.tarifGaz || '');
         $('#cfg-kwhGaz').val(Number(cfg.kwhGaz) > 0 ? cfg.kwhGaz : '');
+        unitSegSync('cfg-unitGaz');
         gazUnitUi();
         $('#cfg-water').val(cfg.Water || '');
         $('#cfg-coeffWater').val(cfg.coeffWater != null ? cfg.coeffWater : 1);
-        $('#cfg-unitWater').val(cfg.unitWater || '');
+        $('#cfg-unitWater').val(cfg.unitWater || 'L');
         $('#cfg-tarifWater').val(cfg.tarifWater || '');
+        unitSegSync('cfg-unitWater');
+        waterUnitUi();
         $('#cfg-presence').val(cfg.Presence || '');
         $('#cfg-presenceGraph').prop('checked', !!cfg.enablePresenceGraph);
         var ts = ',' + String(cfg.Temperature || '').toUpperCase().replace(/\s/g, '') + ',';
@@ -3418,8 +3545,30 @@
         $('.plug-hist').each(function() { this.checked = ph.indexOf(',' + String(this.value).toUpperCase() + ',') >= 0; });
         limitPlugHist();
         $('#cfg-plugsGraph').prop('checked', cfg.enablePlugsGraph !== false);
+        // Lien direct depuis le tableau de bord, les notifications ou Economies
+        if (routeParams.focus === 'budget') {
+          var el = document.getElementById('cfg-budget');
+          if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+        }
       });
     });
+
+    // Contrat du Linky (OPTARIF / NGTF) et mode producteur du Linky principal
+    $.getJSON('/api/energy/linky').done(function(d) {
+      var it = ((d && d.items) || []).filter(function(x) { return x && x.key === 'FF66_0'; })[0];
+      contract = d && d.configured && it ? contractOf(it.value) : null;
+      renderIdx();
+    });
+    $.getJSON('/api/energy/summary').done(function(d) {
+      if (!d || !d.configured) return;
+      badge($('#cfg-prodMode'), 'Linky principal : mode ' + (d.producer ? 'producteur' : 'consommateur'),
+            d.producer ? 'text-bg-success' : 'text-bg-light border');
+    });
+
+    function budgetAlertUi(on) {
+      $('#cfg-budgetAlert').html('Alerte de d&eacute;passement : <b>' + (on ? 'activ&eacute;e' : 'd&eacute;sactiv&eacute;e') + '</b> &middot; ' +
+                                 '<a href="#configNotifications">Config &rsaquo; Notifications</a>');
+    }
 
     // Enregistrement en JSON. Les anciens formulaires faisaient
     // $(this).serialize() sur des champs SANS attribut name, donc envoyaient
@@ -3433,14 +3582,21 @@
       TARIF_KEYS.forEach(function(k) { g[k] = dec('#cfg-' + k); });
       var bd = parseInt($('#cfg-billDay').val(), 10);
       g.billDay = bd >= 1 && bd <= 28 ? bd : 1;
-      g.tarifHT = $('#cfg-tarifHT').val() === '1' ? 1 : 0;
+      g.tarifHT = $('#cfg-ht1').is(':checked') ? 1 : 0;
       var tva = parseFloat(dec('#cfg-tarifTVA'));
       g.tarifTVA = tva >= 0 && tva <= 50 ? tva : 20;
-      // Les alertes se reglent dans Config -> Notifications
-      postJSON('/api/config/general', g).then(saved('Configuration Linky enregistr&eacute;e'), failed);
+      // Budget : cle des notifications (OverBudgetThreshold), euros entiers
+      var bs = dec('#cfg-budget'), budget = bs === '' ? 0 : Math.round(parseFloat(bs));
+      if (!(budget >= 0 && budget <= 100000)) { showAlert('Budget mensuel invalide (0 &agrave; 100000 &euro;)', 'danger'); return; }
+      postJSON('/api/config/general', g)
+        .then(function() { return postJSON('/api/config/notifications', { OverBudgetThreshold: budget }); })
+        .then(function() {
+          $('#cfg-budget').val(budget > 0 ? budget : '');
+          showAlert('Configuration &Eacute;lectricit&eacute; enregistr&eacute;e');
+        }, failed);
     });
     $(document).off('click', '#hist-clear').on('click', '#hist-clear', function() {
-      if (!confirm('Effacer tout l\'historique de consommation et la courbe de puissance ? Cette action est d\u00e9finitive.')) return;
+      if (!confirm('Effacer tout l\'historique de consommation et la courbe de puissance ? Cette action est définitive.')) return;
       postJSON('/api/energy/history/clear', { confirm: true }).then(saved('Historique effac&eacute;'), failed);
     });
     $(document).off('submit','#form-production').on('submit','#form-production', function(e) {
@@ -3452,11 +3608,16 @@
     // Gaz : unite d'energie (Wh / kWh) ou volume converti en kWh -> tarif au kWh
     function gazUnitUi() {
       var u = $.trim($('#cfg-unitGaz').val()) || 'm3', energy = /^k?wh$/i.test(u);
+      var kwh = energy || parseFloat(dec('#cfg-kwhGaz')) > 0;
       $('#cfg-kwhGaz-box').toggle(!energy);
-      $('.cfg-gaz-u').text(u);
-      $('#cfg-tarifGaz-u').text(energy || parseFloat(dec('#cfg-kwhGaz')) > 0 ? 'kWh' : u);
+      $('.cfg-gaz-u').text(unitLabel(u));
+      $('#cfg-tarifGaz-u').text(kwh ? 'kWh' : unitLabel(u));
+      var dev = !!$('#cfg-gaz').val();
+      badge($('#cfg-gazBilan'), dev ? (kwh ? 'Compté dans le bilan énergétique' : 'Hors bilan énergétique') : '',
+            kwh ? 'text-bg-success' : 'text-bg-light border');
     }
     $(document).off('input.gazu').on('input.gazu', '#cfg-unitGaz, #cfg-kwhGaz', gazUnitUi);
+    $(document).off('change.gazu').on('change.gazu', '#cfg-gaz', gazUnitUi);
     $(document).off('submit','#form-gaz').on('submit','#form-gaz', function(e) {
       e.preventDefault();
       var unit = $.trim($('#cfg-unitGaz').val()) || 'm3';
@@ -3466,6 +3627,9 @@
         kwhGaz: /^k?wh$/i.test(unit) ? 0 : (parseFloat(dec('#cfg-kwhGaz')) || 0)
       }).then(saved('Configuration Gaz enregistr&eacute;e'), failed);
     });
+    // Eau : le prix suit l'unite choisie
+    function waterUnitUi() { $('#cfg-tarifWater-u').text(unitLabel($.trim($('#cfg-unitWater').val()) || 'L')); }
+    $(document).off('input.wateru').on('input.wateru', '#cfg-unitWater', waterUnitUi);
     $(document).off('submit','#form-water').on('submit','#form-water', function(e) {
       e.preventDefault();
       postJSON('/api/config/general', {
@@ -3473,43 +3637,38 @@
         unitWater: $.trim($('#cfg-unitWater').val()) || 'L', tarifWater: dec('#cfg-tarifWater')
       }).then(saved('Configuration Eau enregistr&eacute;e'), failed);
     });
-    // Quatre sondes au plus : les autres cases sont grisees une fois la limite atteinte
+
+    // Graphiques : quatre sondes et six prises au plus, les autres cases sont
+    // grisees une fois la limite atteinte
     function limitTempSensors() {
-      var full = $('.temp-sensor:checked').length >= 4;
+      var n = $('.temp-sensor:checked').length, full = n >= 4;
       $('.temp-sensor').each(function() { this.disabled = full && !this.checked; });
+      badge($('#temp-count'), $('.temp-sensor').length ? n + ' / 4' : '', 'text-bg-light border');
     }
     $(document).off('change', '.temp-sensor').on('change', '.temp-sensor', limitTempSensors);
-    $(document).off('submit','#form-temperature').on('submit','#form-temperature', function(e) {
-      e.preventDefault();
-      postJSON('/api/config/general', {
-        Temperature: $('.temp-sensor:checked').map(function() { return this.value; }).get().slice(0, 4).join(','),
-        enableTemperatureGraph: $('#cfg-tempGraph').is(':checked')
-      }).then(saved('Configuration Temp&eacute;rature enregistr&eacute;e'), failed);
-    });
-    // Six prises au plus sur la frise
     function limitPlugHist() {
-      var full = $('.plug-hist:checked').length >= 6;
+      var n = $('.plug-hist:checked').length, full = n >= 6;
       $('.plug-hist').each(function() { this.disabled = full && !this.checked; });
+      badge($('#plug-count'), $('.plug-hist').length ? n + ' / 6' : '', 'text-bg-light border');
     }
     $(document).off('change', '.plug-hist').on('change', '.plug-hist', limitPlugHist);
-    $(document).off('submit','#form-plugs').on('submit','#form-plugs', function(e) {
-      e.preventDefault();
-      postJSON('/api/config/general', {
-        Plugs: $('.plug-hist:checked').map(function() { return this.value; }).get().slice(0, 6).join(','),
-        enablePlugsGraph: $('#cfg-plugsGraph').is(':checked')
-      }).then(saved('Configuration Prises enregistr&eacute;e'), failed);
-    });
-    $(document).off('submit','#form-presence').on('submit','#form-presence', function(e) {
+    $(document).off('submit','#form-graphs').on('submit','#form-graphs', function(e) {
       e.preventDefault();
       postJSON('/api/config/general', {
         Presence: $('#cfg-presence').val() || '',
-        enablePresenceGraph: $('#cfg-presenceGraph').is(':checked')
-      }).then(saved('Configuration Pr&eacute;sence enregistr&eacute;e'), failed);
+        enablePresenceGraph: $('#cfg-presenceGraph').is(':checked'),
+        Temperature: $('.temp-sensor:checked').map(function() { return this.value; }).get().slice(0, 4).join(','),
+        enableTemperatureGraph: $('#cfg-tempGraph').is(':checked'),
+        Plugs: $('.plug-hist:checked').map(function() { return this.value; }).get().slice(0, 6).join(','),
+        enablePlugsGraph: $('#cfg-plugsGraph').is(':checked')
+      }).then(saved('Configuration des graphiques enregistr&eacute;e'), failed);
     });
 
-    // --- Sous-compteurs : liste, activation, couleur, suppression, ajout ---
+    // --- Sous-compteurs : liste, activation, edition, suppression, ajout ---
     // Noms et IEEE construits avec .text() : ils viennent du reseau Zigbee.
     var sm = { list: [], max: 0, eligible: [], autoAlias: '' };
+    var SM_CAT = {};
+    SUBMETER_CATEGORIES.forEach(function(c) { SM_CAT[c[0]] = c[1]; });
 
     function loadSubmeters() {
       $.getJSON('/api/energy/submeters').done(function(d) {
@@ -3519,8 +3678,7 @@
         renderSubmeters();
       }).fail(function(xhr) {
         sm.list = [];
-        $('#sm-list').empty().append($('<tr></tr>').append(
-          $('<td colspan="5" class="text-danger"></td>').text(apiErrorText(xhr))));
+        $('#sm-list').empty().append($('<div class="text-danger py-2"></div>').text(apiErrorText(xhr)));
       }).always(loadEligible);
     }
 
@@ -3534,62 +3692,56 @@
     }
 
     function renderSubmeters() {
-      var $tb = $('#sm-list').empty();
-      if (!sm.list.length) {
-        $tb.append('<tr><td colspan="6" class="text-muted">Aucun sous-compteur configur&eacute;</td></tr>');
-      }
+      var $list = $('#sm-list').empty();
+      if (!sm.list.length) $list.append('<div class="text-muted py-2">Aucun sous-compteur configur&eacute;.</div>');
       sm.list.forEach(function(item) {
         item = item || {};
-        var $cat = $('<select class="form-select form-select-sm" title="Cat&eacute;gorie">' + SUBMETER_CATEGORY_OPTIONS + '</select>')
-          .val(item.category || 'other')
-          .on('change', function() { saveSubmeter(item, { category: $(this).val() }); });
-        var $color = $('<input type="color" class="form-control form-control-color" title="Couleur">')
-          .val(colorInputValue(item.color, '#95a5a6'))
-          .on('change', function() { saveSubmeter(item, { color: $(this).val() }); });
-        var $sw = $('<div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" title="Actif"></div>');
-        $sw.find('input').prop('checked', !!item.enabled)
-          .on('change', function() { saveSubmeter(item, { enabled: $(this).is(':checked') }); });
-        var $del = $('<button type="button" class="btn btn-sm btn-outline-danger">Supprimer</button>')
-          .on('click', function() {
-            if (!confirm('Supprimer le sous-compteur "' + (item.alias || item.IEEE) + '" ?')) return;
-            postJSON('/api/energy/submeters/delete', { IEEE: item.IEEE })
-              .then(saved('Sous-compteur supprim&eacute;'), failed)
-              .always(loadSubmeters);
+        var $row = $('<div class="d-flex align-items-center flex-wrap gap-2 py-2 border-bottom"></div>');
+        function view() {
+          var $sw = $('<div class="form-check form-switch mb-0" title="Actif"><input class="form-check-input" type="checkbox" aria-label="Actif"></div>');
+          $sw.find('input').prop('checked', !!item.enabled)
+            .on('change', function() { saveSubmeter(item, { enabled: $(this).is(':checked') }); });
+          var $edit = $('<button type="button" class="btn btn-sm btn-outline-primary">Modifier</button>').on('click', edit);
+          var $del = $('<button type="button" class="btn btn-sm btn-outline-danger">Supprimer</button>')
+            .on('click', function() {
+              if (!confirm('Supprimer le sous-compteur "' + (item.alias || item.IEEE) + '" ?')) return;
+              postJSON('/api/energy/submeters/delete', { IEEE: item.IEEE })
+                .then(saved('Sous-compteur supprim&eacute;'), failed)
+                .always(loadSubmeters);
+            });
+          $row.removeClass('bg-body-tertiary rounded px-2').empty().append(
+            $('<span class="rounded-circle flex-shrink-0" style="width:12px;height:12px;"></span>').css('background', colorInputValue(item.color, '#95a5a6')),
+            $('<div class="flex-grow-1" style="min-width:0;"></div>').append(
+              $('<div class="fw-semibold text-truncate"></div>').text(item.alias || item.IEEE || ''),
+              $('<div class="small text-muted"></div>').text(item.IEEE || '')),
+            $('<span class="badge text-bg-light border fw-normal"></span>').text(SM_CAT[item.category] || SM_CAT.other || ''),
+            $sw, $edit, $del);
+        }
+        // Edition sur la ligne : nom, categorie et couleur ensemble
+        function edit() {
+          var $name = $('<input type="text" class="form-control form-control-sm" maxlength="31" style="max-width:200px;" aria-label="Nom">').val(item.alias || '');
+          var $cat = $('<select class="form-select form-select-sm" style="max-width:180px;" aria-label="Cat&eacute;gorie">' + SUBMETER_CATEGORY_OPTIONS + '</select>')
+            .val(item.category || 'other');
+          var $color = $('<input type="color" class="form-control form-control-color form-control-sm" aria-label="Couleur">').val(colorInputValue(item.color, '#95a5a6'));
+          var $ok = $('<button type="button" class="btn btn-sm btn-primary">Enregistrer</button>');
+          var $cancel = $('<button type="button" class="btn btn-sm btn-outline-secondary">Annuler</button>').on('click', view);
+          function commit() {
+            var alias = String($name.val() || '').trim();
+            if (!alias) { showAlert('Indiquez un nom', 'danger'); return; }
+            saveSubmeter(item, { alias: alias, category: $cat.val() || 'other', color: $color.val() });
+          }
+          $ok.on('click', commit);
+          $name.on('keydown', function(e) {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            else if (e.key === 'Escape') view();
           });
-        // Renommage : le nom devient un champ (Entree enregistre, Echap annule)
-        var $name = $('<td></td>').text(item.alias || '');
-        var $edit = $('<button type="button" class="btn btn-sm btn-outline-primary me-1">Modifier</button>');
-        var $ok = $('<button type="button" class="btn btn-sm btn-primary me-1">Enregistrer</button>').hide();
-        var $cancel = $('<button type="button" class="btn btn-sm btn-outline-secondary me-1">Annuler</button>').hide();
-        var $input = $('<input type="text" class="form-control form-control-sm" maxlength="31">');
-        function editMode(on) {
-          $edit.toggle(!on); $del.toggle(!on); $ok.toggle(on); $cancel.toggle(on);
-          if (on) { $name.empty().append($input.val(item.alias || '')); $input.trigger('focus').trigger('select'); }
-          else $name.empty().text(item.alias || '');
+          $row.addClass('bg-body-tertiary rounded px-2').empty().append($name, $cat, $color, $ok, $cancel);
+          $name.trigger('focus').trigger('select');
         }
-        function commitName() {
-          var alias = String($input.val() || '').trim();
-          if (!alias) { showAlert('Indiquez un nom', 'danger'); return; }
-          if (alias === item.alias) { editMode(false); return; }
-          saveSubmeter(item, { alias: alias });
-        }
-        $edit.on('click', function() { editMode(true); });
-        $cancel.on('click', function() { editMode(false); });
-        $ok.on('click', commitName);
-        $input.on('keydown', function(e) {
-          if (e.key === 'Enter') { e.preventDefault(); commitName(); }
-          else if (e.key === 'Escape') editMode(false);
-        });
-        $tb.append($('<tr></tr>').append(
-          $name,
-          $('<td class="small text-muted"></td>').text(item.IEEE || ''),
-          $('<td></td>').append($cat),
-          $('<td></td>').append($color),
-          $('<td></td>').append($sw),
-          $('<td class="text-end text-nowrap"></td>').append($edit, $ok, $cancel, $del)
-        ));
+        view();
+        $list.append($row);
       });
-      $('#sm-count').text(sm.max ? '(' + sm.list.length + ' / ' + sm.max + ')' : '');
+      badge($('#sm-count'), sm.max ? sm.list.length + ' / ' + sm.max : '', 'text-bg-light border');
     }
 
     function loadEligible() {
@@ -3612,8 +3764,10 @@
         $sel.append($('<option></option>').val(e.IEEE).text(name).attr('data-alias', e.alias || ''));
       });
       var full = sm.max > 0 && sm.list.length >= sm.max;
-      $('#sm-full').toggle(full);
-      $('#sm-add').prop('disabled', !avail.length || full);
+      var why = full ? 'Nombre maximal de sous-compteurs atteint (' + sm.max + ').'
+              : (!avail.length ? 'Aucun autre appareil mesurant l\'énergie n\'est disponible.' : '');
+      $('#sm-why').text(why).toggle(!!why);
+      $('#sm-add').prop('disabled', !!why);
       fillSubmeterAlias();
     }
 
