@@ -7,6 +7,7 @@
 #include "web_files.h"
 #include "web_energy.h"
 #include "web_rules.h"
+#include "rules.h"
 #include "web_zigbee.h"
 #include "web_maint.h"
 #include "web_tunnel.h"
@@ -1777,6 +1778,32 @@ static esp_err_t api_save_config_horloge_handler(httpd_req_t *req)
         else if (cJSON_IsNumber(item))
             snprintf(g->timezone, sizeof(g->timezone), "%d", item->valueint);
     }
+    // Position : nombres (ou textes "48,85"), vide pour l'effacer
+    cJSON *la = cJSON_GetObjectItem(doc, "latitude"), *lo = cJSON_GetObjectItem(doc, "longitude");
+    if (la || lo) {
+        double lat = NAN, lon = NAN;
+        bool empty = true;
+        for (int i = 0; i < 2; i++) {
+            cJSON *it = i ? lo : la;
+            double v = NAN;
+            if (cJSON_IsNumber(it)) v = it->valuedouble;
+            else if (cJSON_IsString(it) && it->valuestring[0]) {
+                char tmp[24], *end;
+                strlcpy(tmp, it->valuestring, sizeof(tmp));
+                for (char *p = tmp; *p; p++) if (*p == ',') *p = '.';
+                v = strtod(tmp, &end);
+                if (end == tmp || *end) v = INFINITY;
+            }
+            if (!isnan(v)) empty = false;
+            if (i) lon = v; else lat = v;
+        }
+        if (!empty && (!isfinite(lat) || !isfinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180)) {
+            cJSON_Delete(doc);
+            return send_bad_request(req, "Position : latitude entre -90 et 90, longitude entre -180 et 180");
+        }
+        g->latitude = empty ? NAN : (float)lat;
+        g->longitude = empty ? NAN : (float)lon;
+    }
 
     cJSON_Delete(doc);
     esp_err_t err = cfg_save_general();
@@ -2158,6 +2185,17 @@ static esp_err_t api_config_horloge_get_handler(httpd_req_t *req)
     // Heure REELLE de l'appareil, et non epoch_time de la configuration, qui
     // n'est jamais remise a jour.
     cJSON_AddNumberToObject(root, "epoch", (double)ntp_sync_get_epoch());
+    // Position de la box et soleil du jour (conditions "sun" des regles)
+    if (isfinite(g->latitude) && isfinite(g->longitude)) {
+        cJSON_AddNumberToObject(root, "latitude",  round(g->latitude * 1e5) / 1e5);
+        cJSON_AddNumberToObject(root, "longitude", round(g->longitude * 1e5) / 1e5);
+        int rise = -1, set = -1;
+        if (rules_sun_today(&rise, &set)) {
+            char hm[16];
+            if (rise >= 0) { snprintf(hm, sizeof(hm), "%02d:%02d", (rise / 60) % 24, rise % 60); cJSON_AddStringToObject(root, "sunrise", hm); }
+            if (set >= 0)  { snprintf(hm, sizeof(hm), "%02d:%02d", (set / 60) % 24, set % 60);  cJSON_AddStringToObject(root, "sunset", hm); }
+        }
+    }
     char dt[32];
     if (ntp_sync_get_formatted_datetime(dt, sizeof(dt)) == ESP_OK) {
         cJSON_AddStringToObject(root, "datetime", dt);

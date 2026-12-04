@@ -549,7 +549,11 @@ static esp_err_t publish_discovery_impl(const zigate_device_t *dev, uint64_t iee
                  (unsigned)s->cluster, al);
         cJSON_AddStringToObject(root, "state_topic", topic);
         bool num = strcmp(s->type, "numeric") == 0 || strcmp(s->type, "float") == 0;
-        if (num && s->coefficient != 1.0f) {
+        if (strcmp(s->type, "time") == 0) {
+            // Minutes depuis minuit (lever du soleil...) : HH:MM pour Home Assistant
+            snprintf(buf, sizeof(buf), "{%% set m = (value_json.%s | float * %g) | round | int %%}"
+                     "{{ '%%02d:%%02d' %% (m // 60, m %% 60) }}", key, (double)s->coefficient);
+        } else if (num && s->coefficient != 1.0f) {
             snprintf(buf, sizeof(buf), "{{ value_json.%s | float * %g }}", key, (double)s->coefficient);
         } else {
             snprintf(buf, sizeof(buf), "{{ value_json.%s }}", key);

@@ -105,7 +105,7 @@
   var COND_TYPES = [
     ['device', 'Appareil'], ['device_compare', 'Comparer 2 appareils'],
     ['energy', 'Énergie (compteur)'], ['time', 'Heure précise'],
-    ['time_range', 'Plage horaire'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
+    ['time_range', 'Plage horaire'], ['sun', 'Soleil (lever, coucher)'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']
   ];
   var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
@@ -243,6 +243,14 @@
     var coef = (s && s.coefficient) ? s.coefficient : 1;
     var unit = (s && usable(s.unit)) ? s.unit : '';
     var t = s && s.type ? String(s.type) : '';
+    if (t === 'time') {
+      // Minutes depuis minuit (lever du soleil...) : HH:MM, seuil saisi de meme
+      var mn = parseInt(raw, 16);
+      if (!isNaN(mn)) {
+        mn = Math.round(mn * coef);
+        return { value: ('0' + Math.floor(mn / 60)).slice(-2) + ':' + ('0' + (mn % 60)).slice(-2), unit: '' };
+      }
+    }
     var isNum = t === 'numeric' || t === 'float' || (t === '' && /^[0-9A-Fa-f]+$/.test(String(raw)));
     if (isNum) {
       var n = parseInt(raw, 16);
@@ -266,6 +274,27 @@
   function lbl(t) { return '<label class="form-label small">' + t + '</label>'; }
   function col(n, inner, cls) { return '<div class="col-md-' + n + (cls ? ' ' + cls : '') + '">' + inner + '</div>'; }
   function row(inner) { return '<div class="row g-2">' + inner + '</div>'; }
+  // Heure reelle d'une condition Soleil aujourd'hui (lever/coucher + decalage)
+  function sunHint(card) {
+    var h = card.find('.c-sunhint');
+    if (!h.length) return;
+    var s = S.sun;
+    if (!s) { h.text(''); return; }
+    if (s.latitude === undefined || s.latitude === null) {
+      h.html('<span class="text-warning">Position de la box non réglée : la condition ne se déclenchera pas. ' +
+             '<a href="#configHorloge">Régler dans Système &rsaquo; Horloge</a></span>');
+      return;
+    }
+    var ev = card.find('.c-sun').val(), name = ev === 'rise' ? 'lever' : 'coucher', base = ev === 'rise' ? s.sunrise : s.sunset;
+    if (!base) { h.html('<span class="text-muted">Pas de ' + name + ' du soleil aujourd\'hui.</span>'); return; }
+    var off = parseInt(card.find('.c-sunoff').val(), 10) || 0, p = String(base).split(':');
+    var m = parseInt(p[0], 10) * 60 + parseInt(p[1], 10) + off;
+    var at = (m < 0 || m >= 1440) ? 'hors de la journée, la condition ne sera pas vraie'
+                                  : ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+    h.html('<span class="text-success">Aujourd\'hui : ' + at + ' (' + name + ' ' + esc(base) +
+           (off ? (off > 0 ? ' + ' : ' − ') + Math.abs(off) + ' min' : '') + ')</span>');
+  }
+
   function selectHtml(cls, list, sel, extra) {
     var h = '<select class="form-select form-select-sm ' + cls + '"' + (extra || '') + '>';
     list.forEach(function(o) {
@@ -406,6 +435,16 @@
         w.html(row(col(4, lbl('Heure') + '<input type="time" class="form-control form-control-sm c-time" value="' + esc(v || '08:00') + '" required>') +
           col(4, lbl('Opérateur') + selectHtml('c-op', [['==', '= (égal)'], ['!=', '&ne; (différent)'], ['<', '&lt; (avant)'], ['<=', '&le;'], ['>', '&gt; (après)'], ['>=', '&ge;']], op || '=='))));
         break;
+      case 'sun': {
+        var off = d.value2 !== undefined && d.value2 !== null && d.value2 !== '' ? String(d.value2) : '0';
+        w.html(row(col(3, lbl('Événement') + selectHtml('c-sun', [['set', 'Coucher'], ['rise', 'Lever']], v || 'set')) +
+          col(2, lbl('Décalage (min)') + '<input type="number" class="form-control form-control-sm c-sunoff" step="1" min="-720" max="720" value="' + esc(off) + '">') +
+          col(3, lbl('Opérateur') + selectHtml('c-op', [['==', '= (au moment)'], ['>=', '&ge; (à partir de)'], ['<', '&lt; (avant)'],
+                                                       ['>', '&gt; (après)'], ['<=', '&le;'], ['!=', '&ne;']], op || '=='))) +
+          '<div class="small mt-1 c-sunhint"></div><div class="form-text mt-0">Décalage négatif = avant l\'événement (−15 : un quart d\'heure avant).</div>');
+        sunHint(card);
+        break;
+      }
       case 'time_range':
         w.html(row(col(3, lbl('De') + '<input type="time" class="form-control form-control-sm c-start" value="' + esc(v || '08:00') + '" required>') +
           col(3, lbl('À') + '<input type="time" class="form-control form-control-sm c-end" value="' + esc(d.value2 || '18:00') + '" required>') +
@@ -536,6 +575,7 @@
     switch (type) {
       case 'time': c.value = card.find('.c-time').val(); break;
       case 'time_range': c.value = card.find('.c-start').val(); c.value2 = card.find('.c-end').val(); break;
+      case 'sun': c.value = card.find('.c-sun').val(); c.value2 = String(parseInt(card.find('.c-sunoff').val(), 10) || 0); break;
       case 'weekday':
         c.value = card.find('.c-wd:checked').map(function() { return this.value; }).get().join(',');
         break;
@@ -859,6 +899,11 @@
         return 'la grandeur <b>' + esc(m ? m.l : c.metric) + '</b> ' + opText(c.operator) + ' <b>' + v + (m && m.u ? ' ' + esc(m.u) : '') + '</b>';
       }
       case 'time': return timeOpText(c.operator, c.value || '?');
+      case 'sun': {
+        var so = parseInt(c.value2, 10) || 0;
+        return timeOpText(c.operator, (c.value === 'rise' ? 'lever' : 'coucher') + ' du soleil' +
+                          (so ? (so > 0 ? ' +' : ' −') + Math.abs(so) + ' min' : ''));
+      }
       case 'time_range':
         return c.operator === 'not_in' ? 'l\'heure est en dehors de <b>' + esc(c.value) + ' - ' + esc(c.value2) + '</b>'
                                        : 'l\'heure est entre <b>' + esc(c.value) + '</b> et <b>' + esc(c.value2) + '</b>';
@@ -1004,6 +1049,7 @@
     });
     f.on('change', '.c-sub', function() { onSubfield($(this).closest('.condition-item')); });
     f.on('change', '.c-metric', function() { onMetric($(this).closest('.condition-item')); });
+    f.on('change input', '.c-sun, .c-sunoff', function() { sunHint($(this).closest('.condition-item')); });
 
     f.on('change', '.a-type', function() {
       var card = $(this).closest('.action-item');
@@ -1068,6 +1114,11 @@
       A.setContent('<div class="container p-4"><div class="alert alert-warning">Nom de règle manquant. <a href="#configRules">Retour à la liste</a></div></div>');
       return;
     }
+    // Lever et coucher du jour (Systeme > Horloge) : aide des conditions Soleil, sans bloquer l'editeur
+    $.getJSON('/api/config/horloge').done(function(h) {
+      S.sun = h || {};
+      $('.condition-item').each(function() { sunHint($(this)); });
+    });
     var pDev = $.getJSON('/api/rules/devices');
     // Les groupes d'actions ne doivent jamais bloquer l'editeur
     var pGrp = $.Deferred();

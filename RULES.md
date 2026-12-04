@@ -136,6 +136,25 @@ Heure == 07:30   → pile à 7h30 (recommandé avec mode événement ou répét�
 
 ---
 
+### 3.3 bis Soleil (`sun`)
+
+Vrai par rapport au lever ou au coucher du soleil du jour, avec un décalage en minutes. Le calcul se fait dans la box (algorithme du Nautical Almanac, à une ou deux minutes près), sans internet, à partir de la **position de la box** saisie dans Système > Horloge. Sans position, la condition n'est jamais vraie.
+
+| Champ | Valeur |
+|---|---|
+| `value` | `rise` (lever) ou `set` (coucher) |
+| `value2` | décalage en minutes : `30` (après), `-15` (avant), `0` |
+| `operator` | comme `time` : `==` à la minute, `>=` à partir de, `<` avant... |
+
+**Exemples :**
+```
+{"type":"sun","value":"set","value2":"30","operator":"=="}    → 30 min après le coucher
+{"type":"sun","value":"rise","value2":"-15","operator":">="}  → à partir d'un quart d'heure avant le lever
+```
+Une heure cible hors de la journée (coucher + 8 h passé minuit) n'est pas vraie ce jour-là.
+
+---
+
 ### 3.4 Plage horaire (`time_range`)
 
 Vérifie si l'heure courante est dans une plage définie.

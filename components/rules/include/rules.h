@@ -164,6 +164,11 @@ rules_res_t rules_raw_set(const char *text, size_t len, char *err, size_t errlen
  */
 char *rules_devices_json(void);
 
+/** Lever et coucher du soleil du jour (minutes locales depuis minuit, -1 si le
+ *  soleil ne se leve ou ne se couche pas), a la position de la box. false si la
+ *  position n'est pas reglee ou l'heure inconnue. */
+bool rules_sun_today(int *rise_min, int *set_min);
+
 #ifdef __cplusplus
 }
 #endif

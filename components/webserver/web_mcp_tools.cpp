@@ -1657,6 +1657,8 @@ static const mcp_tool_t TOOLS[] = {
       "coefficient du modèle appliqué ; cluster et attribut en décimal, voir get_rule_catalog ; voie N ≥ 2 : "
       "attribute + N × 65536) ; device_compare {IEEE, cluster, attribute, operator, IEEE2, cluster2, attribute2} ; "
       "time {operator, value \"HH:MM\"} ; time_range {operator in|not_in, value \"22:00\", value2 \"06:00\"} ; "
+      "sun {operator, value \"rise\" (lever) ou \"set\" (coucher), value2 décalage en minutes \"30\" ou \"-15\"} "
+      "(calculé à la position de Système > Horloge) ; "
       "weekday {operator in|not_in, value \"1,2,3,4,5\" (1 lundi … 7 dimanche)} ; date {operator, value "
       "\"JJ/MM\" ou \"JJ/MM/AAAA\"} ; datetime {operator, value \"JJ/MM/AAAA HH:MM\"} ; day (jour du mois) ; "
       "month (1-12) ; energy {metric, operator, value} avec metric : power_va, inj_va, phase1-3, voltage1-3, "

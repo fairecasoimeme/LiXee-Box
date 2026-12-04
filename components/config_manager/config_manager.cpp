@@ -284,6 +284,8 @@ esp_err_t cfg_init(void)
     g_general.delestage_restore_pct = 80;
     strlcpy(g_general.ntp_server, "pool.ntp.org", sizeof(g_general.ntp_server));
     strlcpy(g_general.timezone, "CET-1CEST,M3.5.0,M10.5.0/3", sizeof(g_general.timezone));
+    g_general.latitude = NAN;
+    g_general.longitude = NAN;
     strlcpy(g_general.unit_gaz, "m3", sizeof(g_general.unit_gaz));
     strlcpy(g_general.unit_water, "L", sizeof(g_general.unit_water));
 
@@ -350,6 +352,8 @@ esp_err_t cfg_load_general(void)
     json_get_str(doc, "timezone",  g_general.timezone,   sizeof(g_general.timezone),   "CET-1CEST,M3.5.0,M10.5.0/3");
     g_general.time_offset = json_get_int(doc, "timeoffset", 1);
     g_general.epoch_time  = json_get_long(doc, "epoch", 0);
+    g_general.latitude    = json_get_float(doc, "latitude", NAN);
+    g_general.longitude   = json_get_float(doc, "longitude", NAN);
 
     // Tarifs (tarifIdx1..tarifIdx10)
     {
@@ -617,6 +621,13 @@ static esp_err_t save_general_unlocked(void)
     put_str(doc, "timezone",   g_general.timezone);
     put_num(doc, "timeoffset", g_general.time_offset);
     put_num(doc, "epoch",      (double)g_general.epoch_time);
+    if (isfinite(g_general.latitude) && isfinite(g_general.longitude)) {
+        put_num(doc, "latitude",  g_general.latitude);
+        put_num(doc, "longitude", g_general.longitude);
+    } else {
+        cJSON_DeleteItemFromObjectCaseSensitive(doc, "latitude");
+        cJSON_DeleteItemFromObjectCaseSensitive(doc, "longitude");
+    }
 
     // Tarifs
     {

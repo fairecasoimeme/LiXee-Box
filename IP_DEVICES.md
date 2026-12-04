@@ -81,6 +81,7 @@ Même format que `data/tp/*.json`, pour que `device_data_load_template()`, la fi
 - **`json`** : chemin dans la réponse, points pour les objets et `[n]` pour les tableaux. `*` sert de joker pour un niveau (`StatusSNS.*.Temperature`, quand le nom du capteur varie : AM2301, DS18B20...).
 - **`scale`** : multiplicateur avant rangement, pour garder des entiers comme le ZCL. `coefficient` reste celui de l'affichage, comme dans les templates Zigbee.
 - **`offset`** : ajouté à la valeur lue, avant `scale` : rangé = (lu + offset) × scale. Exemple : une température en dixièmes de kelvin (Zendure `hyperTmp`) avec `"offset": -2731` et `"coefficient": 0.1` s'affiche en °C. Une mesure modifiable renvoie à l'appareil rangé / scale − offset.
+- **`"type": "time"`** : une heure en texte (`"2026-12-04T08:26"` ISO, ou `"08:26"`) est rangée en minutes depuis minuit et affichée `08:26`. Une durée en secondes avec `"scale": 0.016667` s'affiche de même en heures:minutes. Dans les règles, le seuil se saisit `08:30`.
 - **`default`** : valeur de l'appareil prise quand le chemin manque dans une réponse lue (avec `offset` et `scale` appliqués). Sans `default`, une mesure absente garde sa dernière valeur.
 - **`map`** : texte → nombre (`"ON"`/`"OFF"`, `true`/`false`).
 - **Les actions reprennent les numéros de commande des templates Zigbee** (146 = On/Off, comme `16.json`...). Une règle, le délestage ou Matter qui demandent « Off » trouvent donc la même action, et seule l'exécution change (HTTP au lieu de radio).

@@ -46,14 +46,14 @@ static const char *TAG = "RULES";
 // ----------------------------------------------------------------------------
 
 typedef struct {
-    char    type[RULES_TYPE_LEN];   // device, device_compare, time, time_range, weekday,
+    char    type[RULES_TYPE_LEN];   // device, device_compare, time, time_range, sun, weekday,
                                     // date, datetime, day, month, energy (extension)
     char    IEEE[RULES_IEEE_LEN];
     int32_t cluster;
     int32_t attribute;
     char    op[8];
     char    value[48];
-    char    value2[16];             // time_range : heure de fin
+    char    value2[16];             // time_range : heure de fin ; sun : decalage en minutes
     char    logic[4];               // AND / OR
     char    subfield[24];           // champ de bits de STGE (issue #31)
     char    metric[20];             // type "energy" : grandeur suivie
@@ -807,6 +807,15 @@ static bool user_number(const char *s, double *out)
     if (!s) return false;
     while (*s == ' ') s++;
     if (!*s) return false;
+    // Heure HH:MM (etat de type "time", en minutes depuis minuit)
+    if (isdigit((unsigned char)s[0])) {
+        int hh = 0, mm = 0, n = 0;
+        if (sscanf(s, "%2d:%2d%n", &hh, &mm, &n) == 2 && n > 0 && mm < 60) {
+            const char *e = s + n;
+            while (*e == ' ') e++;
+            if (!*e) { *out = hh * 60 + mm; return true; }
+        }
+    }
     char *end;
     if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
         *out = (double)strtoull(s + 2, &end, 16);
@@ -897,6 +906,96 @@ static bool in_weekday_list(const char *list, int day)
     return false;
 }
 
+// ----------------------------------------------------------------------------
+// Lever et coucher du soleil (condition "sun") : algorithme du Nautical Almanac
+// (US Naval Observatory), precis a une ou deux minutes, sans internet, a partir
+// de la position de la box (Systeme > Horloge).
+// ----------------------------------------------------------------------------
+
+static double deg_norm(double v, double m) { v = fmod(v, m); return v < 0 ? v + m : v; }
+
+/** Heure UTC (heures decimales) du lever ou du coucher pour le jour n de l'annee ;
+ *  false si le soleil ne se leve pas ou ne se couche pas ce jour-la. */
+static bool sun_utc_hours(int yday1, double lat, double lon, bool rise, double *ut)
+{
+    const double R = M_PI / 180.0;
+    double lng_h = lon / 15.0;
+    double t = yday1 + ((rise ? 6.0 : 18.0) - lng_h) / 24.0;
+    double M = 0.9856 * t - 3.289;
+    double L = deg_norm(M + 1.916 * sin(M * R) + 0.020 * sin(2 * M * R) + 282.634, 360.0);
+    double RA = deg_norm(atan(0.91764 * tan(L * R)) / R, 360.0);
+    RA += floor(L / 90.0) * 90.0 - floor(RA / 90.0) * 90.0;
+    RA /= 15.0;
+    double sin_dec = 0.39782 * sin(L * R);
+    double cos_dec = cos(asin(sin_dec));
+    double cos_h = (cos(90.833 * R) - sin_dec * sin(lat * R)) / (cos_dec * cos(lat * R));
+    if (cos_h > 1.0 || cos_h < -1.0) return false;
+    double H = (rise ? 360.0 - acos(cos_h) / R : acos(cos_h) / R) / 15.0;
+    double T = H + RA - 0.06571 * t - 6.622;
+    *ut = deg_norm(T - lng_h, 24.0);
+    return true;
+}
+
+/** Jours depuis le 01/01/1970 d'une date civile (algorithme de H. Hinnant). */
+static int64_t days_from_civil(int y, int m, int d)
+{
+    y -= m <= 2;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t yoe = y - era * 400;
+    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+/** Minutes locales du lever (rise) ou du coucher pour la date locale *day ; -1 si absent. */
+static int sun_local_minutes(const struct tm *day, double lat, double lon, bool rise)
+{
+    double ut;
+    if (!sun_utc_hours(day->tm_yday + 1, lat, lon, rise, &ut)) return -1;
+    int64_t base = days_from_civil(day->tm_year + 1900, day->tm_mon + 1, day->tm_mday) * 86400;
+    time_t ts = (time_t)(base + (int64_t)lround(ut * 3600.0) + 30);   // + 30 s : minute arrondie
+    // L'heure UTC tombe parfois la veille ou le lendemain du jour local : recaler
+    for (int i = 0; i < 2; i++) {
+        struct tm lt;
+        localtime_r(&ts, &lt);
+        if (lt.tm_yday == day->tm_yday && lt.tm_year == day->tm_year) return lt.tm_hour * 60 + lt.tm_min;
+        bool later = lt.tm_year > day->tm_year || (lt.tm_year == day->tm_year && lt.tm_yday > day->tm_yday);
+        ts += later ? -86400 : 86400;
+    }
+    return -1;
+}
+
+/** Lever et coucher du jour local *day ; false sans position. Calcul garde pour la journee. */
+static bool sun_minutes(const struct tm *day, int *rise, int *set)
+{
+    static int s_key = -1, s_rise = -1, s_set = -1;
+    static float s_lat = NAN, s_lon = NAN;
+    const cfg_general_t *g = cfg_get_general();
+    if (!g || !isfinite(g->latitude) || !isfinite(g->longitude)) return false;
+    int key = day->tm_year * 400 + day->tm_yday;
+    if (key != s_key || g->latitude != s_lat || g->longitude != s_lon) {
+        s_rise = sun_local_minutes(day, g->latitude, g->longitude, true);
+        s_set = sun_local_minutes(day, g->latitude, g->longitude, false);
+        s_key = key;
+        s_lat = g->latitude;
+        s_lon = g->longitude;
+    }
+    *rise = s_rise;
+    *set = s_set;
+    return true;
+}
+
+bool rules_sun_today(int *rise_min, int *set_min)
+{
+    struct tm t;
+    if (!rules_local_time(&t)) return false;
+    int r, s;
+    if (!sun_minutes(&t, &r, &s)) return false;
+    if (rise_min) *rise_min = r;
+    if (set_min) *set_min = s;
+    return true;
+}
+
 static bool eval_time_cond(const rule_cond_t *c, const eval_ctx_t *x)
 {
     const struct tm *t = &x->tm;
@@ -907,6 +1006,16 @@ static bool eval_time_cond(const rule_cond_t *c, const eval_ctx_t *x)
     if (!strcmp(type, "time")) {
         int m = parse_hhmm(c->value);
         return m >= 0 && cmp_num(op, cur_min, m);
+    }
+    if (!strcmp(type, "sun")) {
+        // value : "rise" (lever) ou "set" (coucher) ; value2 : decalage en minutes (+30, -15)
+        int rise, set;
+        if (!sun_minutes(t, &rise, &set)) return false;
+        int base = !strcmp(c->value, "rise") ? rise : (!strcmp(c->value, "set") ? set : -1);
+        if (base < 0) return false;
+        int m = base + atoi(c->value2);
+        if (m < 0 || m >= 24 * 60) return false;
+        return cmp_num(op, cur_min, m);
     }
     if (!strcmp(type, "time_range")) {
         int s = parse_hhmm(c->value), e = parse_hhmm(c->value2);
@@ -953,7 +1062,7 @@ static bool eval_time_cond(const rule_cond_t *c, const eval_ctx_t *x)
 
 static bool is_time_type(const char *type)
 {
-    return !strcmp(type, "time") || !strcmp(type, "time_range") || !strcmp(type, "weekday") ||
+    return !strcmp(type, "time") || !strcmp(type, "time_range") || !strcmp(type, "sun") || !strcmp(type, "weekday") ||
            !strcmp(type, "date") || !strcmp(type, "datetime") || !strcmp(type, "day") ||
            !strcmp(type, "month");
 }
@@ -1181,6 +1290,20 @@ static void build_conditions_text(const rule_t *r, eval_ctx_t *x, char *out, siz
             if (is_text) snprintf(line, sizeof(line), "%s: %s", ENERGY_METRICS[k].label, text);
             else snprintf(line, sizeof(line), "%s: %.10g%s%s", ENERGY_METRICS[k].label, num,
                           ENERGY_METRICS[k].unit[0] ? " " : "", ENERGY_METRICS[k].unit);
+        } else if (!strcmp(c->type, "sun")) {
+            // Soleil : coucher +30 min (17:25)
+            struct tm t;
+            int rise = -1, set = -1, off = atoi(c->value2);
+            bool is_rise = !strcmp(c->value, "rise");
+            int at = -1;
+            if (rules_local_time(&t) && sun_minutes(&t, &rise, &set)) {
+                int b = is_rise ? rise : set;
+                if (b >= 0 && b + off >= 0 && b + off < 24 * 60) at = b + off;
+            }
+            char when[16] = "";
+            if (at >= 0) snprintf(when, sizeof(when), " (%02d:%02d)", (at / 60) % 24, at % 60);
+            snprintf(line, sizeof(line), "Soleil : %s%s%d min%s", is_rise ? "lever" : "coucher",
+                     off < 0 ? " " : " +", off, when);
         } else if (strcmp(c->type, "device") != 0 && strcmp(c->type, "device_compare") != 0) {
             if (!c->type[0]) continue;
             snprintf(line, sizeof(line), "%s: %s", c->type, c->value);

@@ -3915,6 +3915,17 @@
               '<button type="button" class="btn btn-outline-secondary" id="btn-settime-now">Heure du navigateur</button></div>' +
               '<div class="form-text">Utile sans acc&egrave;s Internet : NTP reprend la main d&egrave;s qu\'il r&eacute;pond.</div></div>' +
 
+            // Position de la box : lever et coucher du soleil des regles
+            '<hr><div class="fw-bold mb-1">Position de la box</div>' +
+            '<div class="form-text mt-0 mb-2">Sert au lever et au coucher du soleil des r&egrave;gles (condition &laquo;&nbsp;Soleil&nbsp;&raquo;), ' +
+              'calcul&eacute;s dans la box, sans internet. Deux d&eacute;cimales suffisent (&agrave; 1 km pr&egrave;s).</div>' +
+            '<div class="row g-2 align-items-end mb-2">' +
+              '<div class="col-sm-4"><label class="form-label" for="cfg-lat">Latitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lat" placeholder="48.85"></div>' +
+              '<div class="col-sm-4"><label class="form-label" for="cfg-lon">Longitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lon" placeholder="2.35"></div>' +
+              '<div class="col-sm-4"><button type="button" class="btn btn-outline-secondary w-100" id="btn-pos-pkg">Reprendre du paquet M&eacute;t&eacute;o</button></div>' +
+            '</div>' +
+            '<div id="clock-sun" class="small mb-3"></div>' +
+
             '<div class="d-flex justify-content-end"><button type="submit" class="btn btn-warning btn-lg">Enregistrer</button></div>' +
           '</form>' +
           '<div id="clock-reboot" class="mt-3" style="display:none;"><div class="spinner-border spinner-border-sm"></div> Red&eacute;marrage...</div>' +
@@ -3927,6 +3938,21 @@
       $('#cfg-ntp').val(cfg.ntpserver || 'pool.ntp.org');
       $('#cfg-timeoffset').val(cfg.timeoffset != null ? cfg.timeoffset : 0);
       $('#cfg-timezone').val(cfg.timezone != null ? cfg.timezone : 1);
+      $('#cfg-lat').val(cfg.latitude != null ? cfg.latitude : '');
+      $('#cfg-lon').val(cfg.longitude != null ? cfg.longitude : '');
+      var sun;
+      if (cfg.latitude == null) {
+        sun = '<span class="text-muted">Position non r&eacute;gl&eacute;e : les conditions &laquo;&nbsp;Soleil&nbsp;&raquo; des r&egrave;gles ne se d&eacute;clenchent pas.</span>';
+      } else if (cfg.sunrise && cfg.sunset) {
+        var hm = function(s) { var p = String(s).split(':'); return parseInt(p[0], 10) * 60 + parseInt(p[1], 10); };
+        var dl = hm(cfg.sunset) - hm(cfg.sunrise);
+        sun = 'Aujourd&#39;hui : lever <b>' + escHtml(cfg.sunrise) + '</b> &middot; coucher <b>' + escHtml(cfg.sunset) + '</b>' +
+              (dl > 0 ? ' &middot; dur&eacute;e du jour ' + Math.floor(dl / 60) + ' h ' + ('0' + (dl % 60)).slice(-2) : '');
+      } else {
+        sun = 'Aujourd&#39;hui : ' + (cfg.sunrise ? 'lever ' + escHtml(cfg.sunrise) : 'pas de lever') + ' &middot; ' +
+              (cfg.sunset ? 'coucher ' + escHtml(cfg.sunset) : 'pas de coucher') + ' (jour ou nuit polaire)';
+      }
+      $('#clock-sun').html(sun);
       if (cfg.epoch) { $('#cfg-epoch').val(cfg.epoch); }
       if (cfg.datetime) { $('#clock-current').text(cfg.datetime); }
       function fmtEpoch(e) {
@@ -3962,6 +3988,19 @@
       setDeviceTime(Math.floor(d.getTime() / 1000));
     });
     $('#btn-settime-now').on('click', function() { setDeviceTime(Math.floor(Date.now() / 1000)); });
+    // Position deja saisie dans un paquet (Meteo, Qualite de l'air, Prevision solaire...)
+    $('#btn-pos-pkg').on('click', function() {
+      $.getJSON('/api/packages', function(r) {
+        var pk = ((r && r.packages) || []).filter(function(p) {
+          return p.installed && p.values && p.values.lat && p.values.lon;
+        });
+        pk.sort(function(a, b) { return (a.id === 'meteo' ? 0 : 1) - (b.id === 'meteo' ? 0 : 1); });
+        if (!pk.length) { showAlert('Aucun paquet install&eacute; ne donne de position (M&eacute;t&eacute;o, Qualit&eacute; de l&#39;air...)', 'warning'); return; }
+        $('#cfg-lat').val(pk[0].values.lat);
+        $('#cfg-lon').val(pk[0].values.lon);
+        showAlert('Position reprise du paquet ' + escHtml(pk[0].name || pk[0].id) + ' : enregistrez pour l&#39;appliquer.');
+      }).fail(function(xhr) { showAlert(apiErrorMsg(xhr), 'danger'); });
+    });
 
     // Save
     $('#clock-form').on('submit', function(e) {
@@ -3977,7 +4016,9 @@
         data: JSON.stringify({
           ntpserver: $('#cfg-ntp').val().trim(),
           timeoffset: parseInt($('#cfg-timeoffset').val(), 10) || 0,
-          timezone: $('#cfg-timezone').val().trim()
+          timezone: $('#cfg-timezone').val().trim(),
+          latitude: $('#cfg-lat').val().trim(),
+          longitude: $('#cfg-lon').val().trim()
         }),
         success: function() {
           showAlert('Horloge enregistr&eacute;e et appliqu&eacute;e.');

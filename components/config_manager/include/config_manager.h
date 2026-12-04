@@ -154,6 +154,8 @@ typedef struct {
     int  time_offset;
     long epoch_time;
     char timezone[50];
+    float latitude;             // position de la box (lever/coucher du soleil), NAN = non reglee
+    float longitude;
 
     // Tarifs energie (10 index + abo + taxes)
     char tarif_idx[10][10];     // tarifIdx1..tarifIdx10

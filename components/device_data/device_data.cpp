@@ -1880,6 +1880,18 @@ size_t device_data_format_value(uint16_t cluster_id, uint16_t attr_id, const cha
     bool t_float   = tmpl_type && strcmp(tmpl_type, "float") == 0;
     bool t_numeric = tmpl_type && strcmp(tmpl_type, "numeric") == 0;
 
+    // Heure : minutes (coefficient applique) affichees HH:MM, ou H:MM pour une duree
+    if (tmpl_type && strcmp(tmpl_type, "time") == 0 && hexok) {
+        int64_t iv = 0;
+        if (device_data_hex_to_int64(hex, zcl_type, cluster_id, attr_id, &iv)) {
+            double m = (double)iv * (double)(coefficient != 0.0f ? coefficient : 1.0f);
+            if (!isfinite(m)) { strlcpy(out, "-", out_len); return 1; }
+            long t = lround(fabs(m));
+            int r = snprintf(out, out_len, "%s%02ld:%02ld", m < 0 ? "-" : "", t / 60, t % 60);
+            return r < 0 ? 0 : ((size_t)r < out_len ? (size_t)r : out_len - 1);
+        }
+    }
+
     if ((t_float || t_numeric) && hexok) {
         double v;
         bool decimals = t_float || coefficient != 1.0f;

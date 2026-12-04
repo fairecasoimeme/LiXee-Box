@@ -457,6 +457,21 @@ static const cJSON *jpath(const cJSON *node, const char *path)
     return next ? jpath(next, rest) : NULL;
 }
 
+/** Heure lue en texte : "2026-12-04T08:26" (ISO, heure locale) ou "08:26",
+ *  rendue en minutes depuis minuit (affichee HH:MM par le type "time"). */
+static bool clock_minutes(const char *v, double *out)
+{
+    const char *h = v;
+    if (strlen(v) >= 16 && v[4] == '-' && v[7] == '-' && v[10] == 'T') h = v + 11;
+    if (!isdigit((unsigned char)h[0]) || !isdigit((unsigned char)h[1]) || h[2] != ':' ||
+        !isdigit((unsigned char)h[3]) || !isdigit((unsigned char)h[4])) return false;
+    if (h == v && h[5] && h[5] != ':') return false;
+    int hh = (h[0] - '0') * 10 + (h[1] - '0'), mm = (h[3] - '0') * 10 + (h[4] - '0');
+    if (hh > 23 || mm > 59) return false;
+    *out = hh * 60 + mm;
+    return true;
+}
+
 /** Valeur d'un etat ; false si absente ou illisible. */
 static bool status_value(const mstatus_t *s, const cJSON *v, int32_t *out)
 {
@@ -468,8 +483,10 @@ static bool status_value(const mstatus_t *s, const cJSON *v, int32_t *out)
             if (!strcasecmp(v->valuestring, s->mtxt[i])) { *out = s->mval[i]; return true; }
         }
         char *end;
-        d = strtod(v->valuestring, &end);
-        if (end == v->valuestring) return false;
+        if (!clock_minutes(v->valuestring, &d)) {
+            d = strtod(v->valuestring, &end);
+            if (end == v->valuestring) return false;
+        }
     } else return false;
     if (s->is_bool) { *out = d != 0 ? 1 : 0; return true; }
     double x = (d + s->offset) * s->scale;
