@@ -80,6 +80,7 @@ Même format que `data/tp/*.json`, pour que `device_data_load_template()`, la fi
 
 - **`json`** : chemin dans la réponse, points pour les objets et `[n]` pour les tableaux. `*` sert de joker pour un niveau (`StatusSNS.*.Temperature`, quand le nom du capteur varie : AM2301, DS18B20...).
 - **`scale`** : multiplicateur avant rangement, pour garder des entiers comme le ZCL. `coefficient` reste celui de l'affichage, comme dans les templates Zigbee.
+- **`offset`** : ajouté à la valeur lue, avant `scale` : rangé = (lu + offset) × scale. Exemple : une température en dixièmes de kelvin (Zendure `hyperTmp`) avec `"offset": -2731` et `"coefficient": 0.1` s'affiche en °C. Une mesure modifiable renvoie à l'appareil rangé / scale − offset.
 - **`map`** : texte → nombre (`"ON"`/`"OFF"`, `true`/`false`).
 - **Les actions reprennent les numéros de commande des templates Zigbee** (146 = On/Off, comme `16.json`...). Une règle, le délestage ou Matter qui demandent « Off » trouvent donc la même action, et seule l'exécution change (HTTP au lieu de radio).
 
@@ -315,7 +316,7 @@ WiFi et redémarrage demandent le droit **Modification des réglages**, accordé
 
 ## 17. Valeurs réglables (28/11/2026)
 
-Une mesure d'un modèle devient modifiable avec `"writable": true` et `"set"` : URL avec `{value}`, la valeur de l'appareil (valeur brute rangée / `scale`). La fiche affiche alors le champ et le bouton « Écrire » : `POST /api/zigbee/write` reconnaît un appareil IP et passe par `ip_devices_write()` (mise en file, envoi par la tâche `ipdev`, puis relevé). « Lire » relève l'appareil (`/api/zigbee/read`). L'outil MCP `save_ip_model` connaît ces champs ; `save_ip_model` vérifie la longueur de `set`.
+Une mesure d'un modèle devient modifiable avec `"writable": true` et `"set"` : URL avec `{value}`, la valeur de l'appareil (valeur brute rangée / `scale` − `offset`). La fiche affiche alors le champ et le bouton « Écrire » : `POST /api/zigbee/write` reconnaît un appareil IP et passe par `ip_devices_write()` (mise en file, envoi par la tâche `ipdev`, puis relevé). « Lire » relève l'appareil (`/api/zigbee/read`). L'outil MCP `save_ip_model` connaît ces champs ; `save_ip_model` vérifie la longueur de `set`.
 
 Modèle go-e : **courant de charge** (`amp`), **forçage** (`frc` 0 auto, 1 arrêt, 2 marche) et **phases** (`psm` 0 auto, 1 monophasé, 2 triphasé, ajouté au relevé) sont réglables. Testé contre le faux go-e : écritures par la route et par le bouton de la fiche, valeurs relues ; refus d'une mesure non réglable et d'une valeur non numérique.
 

@@ -124,6 +124,7 @@ typedef struct {
     int8_t   src;               // index de l'URL de releve ("src"), -1 : n'importe laquelle
     char     path[PATH_LEN];
     double   scale;
+    double   offset;            // ajoute a la valeur lue avant scale (ex. -2731 : dixiemes de kelvin -> de degre)
     bool     is_bool;
     int      nmap;
     char     mtxt[MAP_MAX][12];
@@ -333,6 +334,7 @@ static void add_models(const char *path, const char *pkg)
             s->attr = (uint16_t)jnum(p, "attribut", 0);
             strlcpy(s->path, path->valuestring, sizeof(s->path));
             s->scale = jnum(p, "scale", 1);
+            s->offset = jnum(p, "offset", 0);
             // "src" (et non "poll", lu par device_data pour la scrutation Zigbee) :
             // reponse a lire quand plusieurs URL donnent les memes noms (voies EM1)
             s->src = (int8_t)jnum(p, "src", -1);
@@ -465,7 +467,7 @@ static bool status_value(const mstatus_t *s, const cJSON *v, int32_t *out)
         if (end == v->valuestring) return false;
     } else return false;
     if (s->is_bool) { *out = d != 0 ? 1 : 0; return true; }
-    double x = d * s->scale;
+    double x = (d + s->offset) * s->scale;
     if (!isfinite(x) || x > 2147483647.0 || x < -2147483648.0) return false;
     *out = (int32_t)lround(x);
     return true;
@@ -1201,8 +1203,8 @@ static void run_write(const job_t *j)
     const model_t *m = find_model(r.model);
     if (!m || j->command < 0 || j->command >= m->nst || !m->st[j->command].set[0]) return;
     const mstatus_t *s = &m->st[j->command];
-    // Valeur de l'appareil : brute / scale (entier si possible)
-    double v = s->scale != 0 ? (double)j->value / s->scale : (double)j->value;
+    // Valeur de l'appareil : brute / scale - offset (entier si possible)
+    double v = (s->scale != 0 ? (double)j->value / s->scale : (double)j->value) - s->offset;
     char num[24];
     if (fabs(v - lround(v)) < 1e-9) snprintf(num, sizeof(num), "%ld", lround(v));
     else snprintf(num, sizeof(num), "%g", v);

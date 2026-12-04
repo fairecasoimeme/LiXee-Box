@@ -170,7 +170,7 @@ void ip_devices_set_ocpp_driver(ipdev_drv_fetch_t fetch, ipdev_drv_action_t acti
 /**
  * Ecriture d'une mesure modifiable ("set" du modele : URL avec {value}) :
  * raw = valeur brute rangee (celle que la fiche envoie, apres division par le
- * coefficient) ; la valeur de l'appareil est raw / scale. Mise en file : ESP_OK
+ * coefficient) ; la valeur de l'appareil est raw / scale - offset. Mise en file : ESP_OK
  * si acceptee, l'appareil est relu apres l'envoi.
  */
 esp_err_t ip_devices_write(uint64_t ieee, uint16_t cluster, uint16_t attr, const char *raw, char *err, size_t err_len);
