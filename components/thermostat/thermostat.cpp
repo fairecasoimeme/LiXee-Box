@@ -1145,10 +1145,15 @@ int thermostat_save_zone(int id, const cJSON *j)
     j_num(j, "setpoint", &t->setpoint);
     j_num(j, "frostTemp", &t->frost_temp);
     j_num(j, "unoccupiedTemp", &t->unoccupied_temp);
-    t->unoccupied_temp = t->unoccupied_temp < 0.0f ? 0.0f : (t->unoccupied_temp > 40.0f ? 40.0f : t->unoccupied_temp);
+    // Bornes alignees sur AbsMinHeatSetpointLimit/AbsMaxHeatSetpointLimit (Matter,
+    // 7-30 degC) : au-dela, le controleur affiche une valeur differente de la
+    // consigne reellement visee (relecture PR #62).
+    t->unoccupied_temp = t->unoccupied_temp < 7.0f ? 7.0f : (t->unoccupied_temp > 30.0f ? 30.0f : t->unoccupied_temp);
     j_bool(j, "unoccupiedEnabled", &t->unoccupied_enabled);
     j_num(j, "unoccupiedCoolTemp", &t->unoccupied_cool_temp);
-    t->unoccupied_cool_temp = t->unoccupied_cool_temp < 0.0f ? 0.0f : (t->unoccupied_cool_temp > 40.0f ? 40.0f : t->unoccupied_cool_temp);
+    // Bornes alignees sur AbsMinCoolSetpointLimit/AbsMaxCoolSetpointLimit (Matter,
+    // 16-32 degC), meme raison (relecture PR #62).
+    t->unoccupied_cool_temp = t->unoccupied_cool_temp < 16.0f ? 16.0f : (t->unoccupied_cool_temp > 32.0f ? 32.0f : t->unoccupied_cool_temp);
     int cycle = 0;
     j_int(j, "tpiCycleSec", &cycle);
     if (cycle >= 60) t->tpi_cycle_s = cycle;
@@ -1195,7 +1200,9 @@ static bool set_setpoint_locked(zone_t *t, float value)
 static bool set_unoccupied_locked(zone_t *t, float value)
 {
     if (!isfinite(value)) value = t->unoccupied_temp;
-    t->unoccupied_temp = value < 0.0f ? 0.0f : (value > 40.0f ? 40.0f : value);
+    // Bornes Matter (AbsMinHeatSetpointLimit/AbsMaxHeatSetpointLimit, 7-30 degC),
+    // memes bornes que thermostat_save_zone (relecture PR #62).
+    t->unoccupied_temp = value < 7.0f ? 7.0f : (value > 30.0f ? 30.0f : value);
     return save_locked();
 }
 
@@ -1205,7 +1212,9 @@ static bool set_unoccupied_locked(zone_t *t, float value)
 static bool set_unoccupied_cool_locked(zone_t *t, float value)
 {
     if (!isfinite(value)) value = t->unoccupied_cool_temp;
-    t->unoccupied_cool_temp = value < 0.0f ? 0.0f : (value > 40.0f ? 40.0f : value);
+    // Bornes Matter (AbsMinCoolSetpointLimit/AbsMaxCoolSetpointLimit, 16-32 degC),
+    // memes bornes que thermostat_save_zone (relecture PR #62).
+    t->unoccupied_cool_temp = value < 16.0f ? 16.0f : (value > 32.0f ? 32.0f : value);
     return save_locked();
 }
 
