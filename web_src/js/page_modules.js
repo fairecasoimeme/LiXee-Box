@@ -33,6 +33,9 @@
     { k: 'router', name: 'Routeur solaire',    icon: '#router',     page: '#router',      desc: 'Prises et relais allumés sur le surplus solaire', beta: true }
   ];
 
+  // Liste des modules pour Systeme > Etat du systeme (nombre de modules actifs)
+  A.MODULE_KEYS = MODS.map(function(m) { return m.k; });
+
   var last = null;
   var busy = false;
 
@@ -45,8 +48,6 @@
     }
     return '<span class="mod-ic">' + html + '</span>';
   }
-
-  function kb(n) { return n >= 1048576 ? (Math.round(n / 104857.6) / 10).toLocaleString('fr-FR') + ' Mo' : Math.round(n / 1024) + ' Ko'; }
 
   function badge(cls, txt) { return '<span class="badge ' + cls + '">' + txt + '</span>'; }
 
@@ -69,11 +70,6 @@
   function render() {
     var d = last;
     if (!d) return;
-    var on = 0;
-    MODS.forEach(function(m) { if ((d.modules[m.k] || {}).on) on++; });
-    $('#mods-ram').text(kb(d.internalFree));
-    $('#mods-psram').text(kb(d.psramFree));
-    $('#mods-count').text(on + ' / ' + MODS.length);
 
     var h = '';
     HW.forEach(function(x) {
@@ -148,15 +144,6 @@
         '<h4 class="mb-2">Modules</h4>' +
         '<p class="text-muted small mb-4">Activez seulement ce dont vous avez besoin : un module inactif ne démarre rien, ' +
           'n\'occupe pas de mémoire et ses menus sont masqués. Ses réglages et ses appareils sont conservés.</p>' +
-
-        '<div class="row g-3 mb-3">' +
-          '<div class="col-6 col-md-4"><div class="p-3 rounded bg-body-tertiary"><div class="small text-muted">Mémoire interne libre</div>' +
-            '<div class="fs-4" id="mods-ram">…</div></div></div>' +
-          '<div class="col-6 col-md-4"><div class="p-3 rounded bg-body-tertiary"><div class="small text-muted">PSRAM libre</div>' +
-            '<div class="fs-4" id="mods-psram">…</div></div></div>' +
-          '<div class="col-6 col-md-4"><div class="p-3 rounded bg-body-tertiary"><div class="small text-muted">Modules actifs</div>' +
-            '<div class="fs-4" id="mods-count">…</div></div></div>' +
-        '</div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body pb-1">' +
           '<h5 class="card-title mb-0">Matériel détecté <small class="text-muted fw-normal">automatique</small></h5></div>' +

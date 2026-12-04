@@ -4787,8 +4787,18 @@
       html += '<tr><td><strong>RSSI</strong></td><td id="sys-rssi">' + (data.rssi || '--') + ' dBm</td></tr>';
       if (data.ip) html += '<tr><td><strong>IP</strong></td><td>' + data.ip + '</td></tr>';
       if (data.mac) html += '<tr><td><strong>MAC WiFi</strong></td><td>' + data.mac + '</td></tr>';
+      html += '<tr id="sys-mods-row" style="display:none;"><td><strong>Modules actifs</strong></td><td id="sys-mods"></td></tr>';
       html += '</table>';
       $('#sys-info').html(html);
+      // Modules actifs (liste de Systeme > Modules, page_modules.js)
+      var keys = window.LixeeApp.MODULE_KEYS;
+      if (keys && keys.length) {
+        $.getJSON('/api/modules', function(m) {
+          var mods = (m && m.modules) || {}, on = keys.filter(function(k) { return mods[k] && mods[k].on; }).length;
+          $('#sys-mods').html(on + ' / ' + keys.length + ' &middot; <a href="#configModules">g&eacute;rer</a>');
+          $('#sys-mods-row').show();
+        });
+      }
     }).fail(function() {
       $('#sys-info').html('<div class="alert alert-danger">Erreur de connexion.</div>');
     });

@@ -260,15 +260,12 @@ static time_t box_alert_time(const char *s)
 static esp_err_t advice_handler(httpd_req_t *req)
 {
     // ?part=weather : meteo et risque de coupure seuls, pour le bandeau du tarif (rafraichi chaque minute)
-    char q[96], part[16];
+    char q[48], part[16];
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
         httpd_query_key_value(q, "part", part, sizeof(part)) == ESP_OK && !strcmp(part, "weather")) {
         return send_json_owned(req, energy_advice_weather_json());
     }
-    // ?zl= : autre ZLinky choisi dans la page Economies (comme le tableau de bord)
-    view_begin(req);
     char *js = energy_advice_json();
-    energy_service_view_end();
     cJSON *root = js ? cJSON_Parse(js) : NULL;
     free(js);
     if (!root) return send_json_owned(req, strdup("{}"));
@@ -607,9 +604,8 @@ static esp_err_t bill_handler(httpd_req_t *req)
     char f[12], t[12];
     query_param(req, "from", f, sizeof(f), "0");
     query_param(req, "to", t, sizeof(t), "0");
-    // ?zl= : autre ZLinky choisi dans la page Economies
-    if (!strcmp(f, "0")) VIEW_JSON(req, energy_bill_info_json());   // sans dates : date possible
-    VIEW_JSON(req, energy_bill_json((uint32_t)strtoul(f, NULL, 10), (uint32_t)strtoul(t, NULL, 10)));
+    if (!strcmp(f, "0")) return send_json_owned(req, energy_bill_info_json());   // sans dates : date possible
+    return send_json_owned(req, energy_bill_json((uint32_t)strtoul(f, NULL, 10), (uint32_t)strtoul(t, NULL, 10)));
 }
 
 // GET /api/energy/history/days : jours archives (calendrier)
