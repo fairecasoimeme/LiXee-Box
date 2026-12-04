@@ -591,7 +591,7 @@
                   '<div class="small text-end mt-1" id="energy-budget-link" style="display:none;">' +
                     '<a href="#configEnergy?focus=budget">Ligne Budget : modifier le budget mensuel</a></div></div>' +
                 helpLink('popupHelpElectricity') +
-                '<a href="' + energyUrl('/api/energy/chart/export?time=' + t) + '" download class="position-absolute bottom-0 end-0 p-2 text-muted" title="Exporter en CSV">' + ENERGY_CSV_ICON + '</a>' +
+                '<a href="' + energyUrl('/api/energy/chart/export?time=' + t) + '" download class="position-absolute bottom-0 end-0 p-2 text-muted usage-export" title="Exporter en CSV">' + ENERGY_CSV_ICON + '</a>' +
               '</div>' +
             '</div>' +
           '</div>' +
@@ -1804,6 +1804,78 @@
       if (ch) { try { ch.update('none'); } catch (e) {} }
     });
   }
+
+  // Export CSV du graphe d'usage : le CSV de la box (consommation et couts),
+  // complete ici des temperatures, de la presence et des prises du graphe
+  // (vues heure et jour), comme l'export de la page Historique
+  function usageExtraCols() {
+    var ch = energyCharts.energy, labels = (ch && ch.data && ch.data.labels) || [];
+    var cols = [];
+    var tp = tempState.period;
+    if ((tp === 'hour' || tp === 'day') && ch && ch.lixeeTemp) {
+      tempState.sensors.forEach(function(s, k) {
+        if (!s) return;
+        var vals = labels.map(function(l, i) {
+          var v = tp === 'hour' ? arr(s.hour)[i] : ((s.day || {})[String(l)] || {}).avg;
+          var n = Number(v);
+          return (v == null || !isFinite(n)) ? '' : n.toFixed(1).replace('.', ',');
+        });
+        if (vals.some(function(v) { return v !== ''; })) cols.push({ head: String(s.name || s.ieee || ('Sonde ' + (k + 1))) + ' (°C)', vals: vals });
+      });
+    }
+    var pp = presenceState.period;
+    if (pp === 'hour' || pp === 'day') {
+      cols.push({ head: 'Présence', vals: labels.map(function(l, i) {
+        if (pp === 'hour') return presenceState.hour.length === 24 && i < 24 ? String(presenceState.hour[i] === 1 ? 1 : 0) : '';
+        var dy = parseInt(String(l).split('/')[0], 10);
+        return isNaN(dy) ? '' : String(presenceState.day[dy] === 1 ? 1 : 0);
+      }) });
+    }
+    var up = usagePlugsState.period;
+    if ((up === 'hour' || up === 'day') && ch && ch.lixeePlugs) {
+      arr(usagePlugsState.plugs).forEach(function(p) {
+        var name = String(p.name || p.ieee || ''), from = usagePlugFrom(p, labels), mins = [], sws = [];
+        labels.forEach(function(l, i) {
+          if (i < from) { mins.push(''); sws.push(''); return; }
+          var e = up === 'hour' ? { m: arr(p.m)[i], n: arr(p.n)[i] } : ((p.day || {})[String(l)] || {});
+          mins.push(String(Math.round(num(e.m))));
+          sws.push(String(num(e.n)));
+        });
+        cols.push({ head: name + ' (min allumées)', vals: mins });
+        cols.push({ head: name + ' (commutations)', vals: sws });
+      });
+    }
+    return { labels: labels.map(String), cols: cols };
+  }
+  $(document).off('click.usagecsv').on('click.usagecsv', 'a.usage-export', function(e) {
+    var x = usageExtraCols();
+    if (!x.cols.length) return;                     // rien a ajouter : telechargement direct
+    e.preventDefault();
+    var href = this.href;
+    fetch(href, { credentials: 'same-origin' }).then(function(r) {
+      if (!r.ok) throw new Error(r.status);
+      var cd = r.headers.get('Content-Disposition') || '', m = /filename="([^"]+)"/.exec(cd);
+      return r.text().then(function(t) { return { text: t, name: m ? m[1] : 'usage_electricite.csv' }; });
+    }).then(function(res) {
+      var text = res.text.replace(/^﻿/, ''), lines = text.split(/\r?\n/);
+      while (lines.length && lines[lines.length - 1] === '') lines.pop();
+      if (lines.length < 2 || !/;/.test(lines[0])) { window.location.href = href; return; }
+      lines[0] += ';' + x.cols.map(function(c) { return c.head.replace(/;/g, ','); }).join(';');
+      for (var r = 1; r < lines.length; r++) {
+        // Creneau du graphe : meme libelle, sinon meme rang
+        var lab = lines[r].split(';')[0], i = x.labels.indexOf(lab);
+        if (i < 0) i = r - 1;
+        lines[r] += ';' + x.cols.map(function(c) { return i < c.vals.length ? c.vals[i] : ''; }).join(';');
+      }
+      var blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = res.name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }).catch(function() { window.location.href = href; });
+  });
 
   function loadMainEnergyChart(time, gen) {
     var elec = null;

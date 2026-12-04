@@ -103,7 +103,7 @@
   ];
 
   var COND_TYPES = [
-    ['device', 'Appareil Zigbee'], ['device_compare', 'Comparer 2 appareils'],
+    ['device', 'Appareil'], ['device_compare', 'Comparer 2 appareils'],
     ['energy', 'Énergie (compteur)'], ['time', 'Heure précise'],
     ['time_range', 'Plage horaire'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']

@@ -355,10 +355,20 @@
         : '<span class="text-warning-emphasis">Aucun budget : </span><a href="#configEnergy?focus=budget">le saisir dans Config &rsaquo; &Eacute;nergie</a>');
       cnSync();
       var cur = cfg.FreezeSensorIEEE || '';
-      $.getJSON('/api/zigbee/devices', function(devs) {
+      // Capteurs : appareils Zigbee, et appareils IP qui mesurent une
+      // temperature (Meteo, Shelly, Tasmota...) : l'alerte lit 0402/0000 de
+      // n'importe quel appareil. Une liste absente ne bloque pas l'autre.
+      function devList(url) {
+        var dfd = $.Deferred();
+        $.getJSON(url).done(function(r) { dfd.resolve(r); }).fail(function() { dfd.resolve(null); });
+        return dfd.promise();
+      }
+      $.when(devList('/api/zigbee/devices'), devList('/api/ip/devices')).done(function(zb, ipr) {
         var sel = $('#cn-FreezeSensorIEEE');
         var found = false;
-        (devs || []).forEach(function(d) {
+        var ip = ((ipr && ipr.devices) || []).filter(function(d) { return d.temperature; })
+          .map(function(d) { return { ieee: d.id, alias: d.alias, model: d.label || d.model }; });
+        (zb || []).concat(ip).forEach(function(d) {
           var name = d.alias || d.model || d.ieee;
           sel.append($('<option>').val(d.ieee).text(name + ' (' + d.ieee + ')'));
           if (String(d.ieee).toUpperCase() === cur.toUpperCase()) found = true;
@@ -366,9 +376,6 @@
         if (cur && !found) sel.append($('<option>').val(cur).text(cur + ' (absent)'));
         sel.val(cur);
         if (sel.val() !== cur) sel.find('option').filter(function() { return this.value.toUpperCase() === cur.toUpperCase(); }).prop('selected', true);
-        sensorReady = true;
-      }).fail(function() {
-        if (cur) $('#cn-FreezeSensorIEEE').append($('<option>').val(cur).text(cur)).val(cur);
         sensorReady = true;
       });
     }).fail(function(xhr) { App.showAlert(errText(xhr), 'danger'); });
