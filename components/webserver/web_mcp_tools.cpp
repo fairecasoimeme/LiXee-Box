@@ -1738,7 +1738,7 @@ static const mcp_tool_t TOOLS[] = {
       "Même format que get_ip_model : {\"http\": {label, vendor, auth (none|basic|digest|tasmota), poll [URL relevées], "
       "detect [{url, path} : chemins qui doivent exister pour reconnaître l'appareil], mac {url, path} ou, sans MAC "
       "dans l'API, serial {url, path} (numéro de série), name {url, path}}, \"status\": [{name (49 car. max), "
-      "cluster (hexa), attribut (décimal), json (chemin : a.b[0].c, * = tout enfant), offset (ajouté à la valeur lue, avant "
+      "cluster (hexa), attribut (décimal), json (chemin : a.b[0].c, * = tout enfant), default (valeur si le chemin manque), offset (ajouté à la valeur lue, avant "
       "scale), scale (multiplicateur avant rangement), coefficient (affichage), unit, type (numeric|float), visible: 1, map {texte: nombre}, "
       "et pour une valeur réglable : writable: true et set (URL avec {value}, valeur de l'appareil)}], "
       "\"action\": [{name, command, endpoint: 1, value, http (URL ; {value} y est remplacé par la valeur demandée)}]}. "

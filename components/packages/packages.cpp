@@ -540,6 +540,19 @@ static esp_err_t install_doc(const cJSON *pkg, const char *source, bool verified
     return e;
 }
 
+/** Attribution d'un service : {name, url}, lien https affiche avec le paquet. */
+static bool valid_attribution(const cJSON *a)
+{
+    const char *n = jstr(a, "name"), *u = jstr(a, "url");
+    if (!cJSON_IsObject(a) || !n || !u || !n[0] || strlen(n) > 40 || strlen(u) > 120) return false;
+    if (strncmp(u, "https://", 8) || !u[8]) return false;
+    for (const char *c = n; *c; c++) if ((unsigned char)*c < 0x20 || *c == '<' || *c == '>') return false;
+    for (const char *c = u; *c; c++) {
+        if ((unsigned char)*c <= 0x20 || *c == '"' || *c == '\'' || *c == '<' || *c == '>' || *c == '\\') return false;
+    }
+    return true;
+}
+
 static bool valid_page(const char *p)
 {
     if (!p || p[0] != '#' || !p[1] || strlen(p) > 32) return false;
@@ -555,6 +568,11 @@ static esp_err_t install_doc_locked(const cJSON *pkg, const char *source, bool v
     if (!name || !ver) { strlcpy(msg, "Paquet incomplet : name et version attendus", len); return ESP_ERR_INVALID_ARG; }
     if (cJSON_GetObjectItem(pkg, "page") && !valid_page(jstr(pkg, "page"))) {
         strlcpy(msg, "page : #nom d'une page de la box attendu", len);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const cJSON *attr = cJSON_GetObjectItem(pkg, "attribution");
+    if (attr && !valid_attribution(attr)) {
+        strlcpy(msg, "attribution : {name, url https} attendu", len);
         return ESP_ERR_INVALID_ARG;
     }
     const char *minfw = jstr(pkg, "minFirmware");
@@ -955,7 +973,7 @@ static void add_meta(cJSON *o, const cJSON *src)
         const char *v = jstr(src, KEYS[i]);
         if (v && !cJSON_GetObjectItem(o, KEYS[i])) cJSON_AddStringToObject(o, KEYS[i], v);
     }
-    static const char *const OBJ[] = { "permissions", "requires", "settings" };
+    static const char *const OBJ[] = { "permissions", "requires", "settings", "attribution" };
     for (size_t i = 0; i < sizeof(OBJ) / sizeof(OBJ[0]); i++) {
         const cJSON *v = cJSON_GetObjectItem(src, OBJ[i]);
         if (v && !cJSON_GetObjectItem(o, OBJ[i])) cJSON_AddItemToObject(o, OBJ[i], cJSON_Duplicate(v, true));

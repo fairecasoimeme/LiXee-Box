@@ -6,7 +6,7 @@ Page **Config > Modules**, section **Paquets**. Un paquet est un fichier JSON, s
 
 - **Modèles d'appareils IP** : même format que `tp/ip.json`. Ils sont lus par `ip_devices` depuis `/littlefs/pkg/<id>.models.json`, et la fiche de l'appareil prend son template dans ce fichier (`device_data_load_template` accepte un chemin absolu).
 - **Services Internet** : un modèle avec `http.base` (`https://hôte`). L'URL relevée est `base + chemin`, avec les certificats du bundle (comme la mise à jour). L'appareil virtuel est créé à l'installation (`devices`), avec une clé dérivée de `<id>:<modèle>`. Ses valeurs suivent le chemin des appareils IP : fiche, règles, historique, MQTT, Matter, assistants IA.
-- **Réglages** : saisis à l'installation, utilisés dans les URL (`{clé}`, encodés). `{date}` et `{date+1}` sont fournis par la box. Les secrets (`type: secret`) sont rangés sous `pass_<clé>`, jamais renvoyés par l'API.
+- **Réglages** : saisis à l'installation, utilisés dans les URL (`{clé}`, encodés). `{date}`, `{date+N}`, `{hour}` (0 à 23) et `{hh}`, `{hh+N}` (00 à 23, heure suivante modulo 24) sont fournis par la box, dans les URL et les chemins JSON. Une mesure peut porter `"default"` : valeur prise quand son chemin manque dans une réponse lue (par exemple la nuit, absente d'une prévision). `"attribution": {"name", "url"}` (https) affiche un lien vers la source des données avec le paquet. Les secrets (`type: secret`) sont rangés sous `pass_<clé>`, jamais renvoyés par l'API.
 - **Pilote intégré** : `requires.driver` (`freebox` aujourd'hui). Installer le paquet allume le pilote, le désinstaller l'éteint.
 
 ## 2. Origine et confiance

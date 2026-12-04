@@ -125,6 +125,8 @@ typedef struct {
     char     path[PATH_LEN];
     double   scale;
     double   offset;            // ajoute a la valeur lue avant scale (ex. -2731 : dixiemes de kelvin -> de degre)
+    bool     has_def;           // "default" : valeur de l'appareil quand le chemin manque (reponse lue)
+    double   def;
     bool     is_bool;
     int      nmap;
     char     mtxt[MAP_MAX][12];
@@ -335,6 +337,9 @@ static void add_models(const char *path, const char *pkg)
             strlcpy(s->path, path->valuestring, sizeof(s->path));
             s->scale = jnum(p, "scale", 1);
             s->offset = jnum(p, "offset", 0);
+            const cJSON *df = cJSON_GetObjectItem(p, "default");
+            s->has_def = cJSON_IsNumber(df);
+            s->def = s->has_def ? df->valuedouble : 0;
             // "src" (et non "poll", lu par device_data pour la scrutation Zigbee) :
             // reponse a lire quand plusieurs URL donnent les memes noms (voies EM1)
             s->src = (int8_t)jnum(p, "src", -1);
@@ -560,7 +565,10 @@ static ipdev_drv_action_t s_ocpp_action;
  * heure locale), sinon reglage du paquet (encode pour l'URL). Une variable
  * inconnue reste telle quelle.
  */
-/** Variable de temps : {date}, {date+N} (AAAA-MM-JJ, heure locale), {hour} (0 a 23). */
+/**
+ * Variable de temps : {date}, {date+N} (AAAA-MM-JJ, heure locale), {hour} (0 a 23),
+ * {hh}, {hh+N} (00 a 23, sur deux chiffres ; +N : heure suivante, modulo 24).
+ */
 static bool time_var(const char *name, char *val, size_t len)
 {
     time_t t = time(NULL);
@@ -568,6 +576,14 @@ static bool time_var(const char *name, char *val, size_t len)
     if (!strcmp(name, "hour")) {
         localtime_r(&t, &tm);
         snprintf(val, len, "%d", tm.tm_hour);
+        return true;
+    }
+    if (name[0] == 'h' && name[1] == 'h') {
+        int add = 0;
+        if (name[2] == '+' && name[3] >= '1' && name[3] <= '9' && !name[4]) add = name[3] - '0';
+        else if (name[2]) return false;
+        localtime_r(&t, &tm);
+        snprintf(val, len, "%02d", (tm.tm_hour + add) % 24);
         return true;
     }
     if (strncmp(name, "date", 4)) return false;
@@ -1099,6 +1115,14 @@ static void poll_device(uint64_t ieee)
             if (v && status_value(&m->st[s], v, &vals[s])) got[s] = true;
         }
         cJSON_Delete(root);
+    }
+    // Chemin absent d'une reponse lue : valeur "default" du modele (ex. puissance
+    // prevue la nuit, heure absente de la prevision)
+    for (int s = 0; ok && s < m->nst; s++) {
+        if (got[s] || !m->st[s].has_def) continue;
+        cJSON *n = cJSON_CreateNumber(m->st[s].def);
+        if (n && status_value(&m->st[s], n, &vals[s])) got[s] = true;
+        cJSON_Delete(n);
     }
     free(buf);
 

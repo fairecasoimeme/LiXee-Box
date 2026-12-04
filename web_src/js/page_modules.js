@@ -209,6 +209,12 @@
 
   var pk = null, pkFilter = 'all', pkTimer = null, pkCur = null, pkAutoRefresh = false;
 
+  // Attribution d'un service (ex. Forecast.Solar) : lien https seulement
+  function pkSource(p) {
+    var a = p.attribution || {};
+    if (!a.name || !/^https:\/\/[A-Za-z0-9.-]+(\/[^\s"'<>\\]*)?$/.test(a.url || '')) return '';
+    return ' Données : <a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' + esc(a.name) + '</a>.';
+  }
   function pkIcon(p) { return '<span class="mod-ic">' + (PKG_ICONS[p.icon] || PKG_ICONS.box) + '</span>'; }
 
   function ago(epoch) {
@@ -248,7 +254,7 @@
     var h = '';
     list.forEach(function(p) {
       var ver = p.installed ? p.version : p.available;
-      var info = esc(p.description || '');
+      var info = esc(p.description || '') + pkSource(p);
       if (p.installed && p.devices) info += ' · <span class="text-body">' + p.devices + ' appareil' + (p.devices > 1 ? 's' : '') + '</span>';
       var btn = p.installed ? (p.toVerified ? 'Remplacer' : p.update ? 'Mettre à jour' : 'Régler') : 'Installer';
       h += '<li class="list-group-item d-flex flex-wrap align-items-center gap-3">' + pkIcon(p) +
@@ -352,7 +358,7 @@
     var b = '';
     if (swap) b += '<div class="alert alert-success py-2 small mb-2">Ce paquet a été installé depuis un fichier. La version ' + esc(p.update) +
       ' vérifiée par LiXee le remplace ; ses appareils et leur historique sont conservés.</div>';
-    if (p.description) b += '<p class="small mb-2">' + esc(p.description) + '</p>';
+    if (p.description) b += '<p class="small mb-2">' + esc(p.description) + pkSource(p) + '</p>';
     if (!installed || upd || fileDoc) {
       b += '<div class="small text-muted mb-1">Ce paquet pourra :</div><ul class="small mb-3 ps-3">' +
         permLines(p).map(function(x) { return '<li>' + x + '</li>'; }).join('') + '</ul>';
