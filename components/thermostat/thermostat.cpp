@@ -61,6 +61,7 @@ typedef struct {
     char  action_cool[40];               // action "refroidit" (clim reversible)
     char  action_off[40];                // action au repos
     char  presence[20];                  // capteur de presence 0406 (optionnel)
+    int   presence_window_s;             // delai sans mouvement avant absence (PRESENCE_WINDOW_S par defaut)
     char  open[THERMO_MAX_OPEN][20];     // contacts d'ouverture IAS 0500 (optionnels)
     int   open_count;
     bool  enabled;
@@ -72,6 +73,10 @@ typedef struct {
     matter_preset_t custom_presets[MATTER_PRESET_MAX_CUSTOM];   // presets perso Matter (issue #80)
     int   custom_preset_count;
     uint8_t active_custom_handle;        // 0 : Confort/Hors-gel actif (voir frost_mode)
+    float unoccupied_temp;               // consigne d'absence (UnoccupiedHeatingSetpoint Matter, feature OCC)
+    bool  unoccupied_enabled;            // active la regulation sur unoccupied_temp (sinon coupure, defaut historique)
+    float unoccupied_cool_temp;          // consigne d'absence en froid (UnoccupiedCoolingSetpoint Matter,
+                                          // feature OCC -- utilisee par reg_setpoint(), issue #78)
     int   tpi_cycle_s;
     float kp, ki;
     int   min_on_s, min_off_s;
@@ -105,7 +110,8 @@ typedef struct {
     uint8_t m_feat;
     bool    m_pushed;
     bool    m_valid;
-    int32_t m_temp, m_sp, m_mode, m_run;
+    bool    m_occ;
+    int32_t m_temp, m_sp, m_usp, m_cool_usp, m_mode, m_run;
 } zone_t;
 
 static zone_t *s_z;
@@ -203,6 +209,9 @@ static void zone_defaults(zone_t *t)
     t->setpoint = 19.0f;
     t->frost_temp = 7.0f;
     t->setpoint_saved = 19.0f;
+    t->unoccupied_temp = 16.0f;
+    t->unoccupied_cool_temp = 26.0f;      // meme defaut que le cluster Matter (feature::occupancy)
+    t->presence_window_s = PRESENCE_WINDOW_S;
     t->tpi_cycle_s = 900;
     t->kp = 0.8f;
     t->ki = 0.1f;
@@ -258,7 +267,7 @@ static bool zone_occupied(const zone_t *t)
     bool occ = false;
     portENTER_CRITICAL(&s_pres_mux);
     for (int i = 0; i < PRESENCE_SLOTS; i++) {
-        if (s_pres[i].ieee == ieee) { occ = (now - s_pres[i].last_s) < PRESENCE_WINDOW_S; break; }
+        if (s_pres[i].ieee == ieee) { occ = (now - s_pres[i].last_s) < t->presence_window_s; break; }
     }
     portEXIT_CRITICAL(&s_pres_mux);
     return occ;
@@ -509,14 +518,16 @@ static void apply_output(zone_t *t, bool desired, int64_t now)
     }
 }
 
-/** Consigne de regulation : consigne, reduite pendant un delestage. */
+/** Consigne de regulation : consigne (ou consigne d'absence), reduite pendant un delestage. */
 static float reg_setpoint(const zone_t *t)
 {
-    if (!t->shed) return t->setpoint;
+    bool unocc_relax = t->unoccupied_enabled && !t->occupied && !t->frost_mode;
+    float base = unocc_relax ? (t->heating ? t->unoccupied_temp : t->unoccupied_cool_temp) : t->setpoint;
+    if (!t->shed) return base;
     if (t->shed == 3) return t->heating ? t->frost_temp : 40.0f;          // froid : arret
     float d = t->shed == 2 ? 2.0f : 1.0f;
-    if (!t->heating) return t->setpoint + d;
-    float sp = t->setpoint - d;
+    if (!t->heating) return base + d;
+    float sp = base - d;
     return sp < t->frost_temp ? t->frost_temp : sp;
 }
 
@@ -551,7 +562,16 @@ static void regulation_tick(void)
             t->integral = 0.0f;
         } else {
             bool frost = t->heating && tc < t->frost_temp;
-            bool inhibit = (t->window_open || !t->occupied || !t->sched_active) && !frost;
+            // Absence : coupure franche par defaut (comportement historique, conserve pour
+            // les installations existantes). Option par zone (unoccupied_enabled, desactivee
+            // par defaut) : bascule sur une consigne reduite (unoccupied_temp en chauffage,
+            // unoccupied_cool_temp en froid -- UnoccupiedHeatingSetpoint / UnoccupiedCoolingSetpoint
+            // Matter) plutot qu'une coupure, dans les deux modes -- meme interrupteur
+            // (relecture PR #62). Le hors-gel reste prioritaire : pas de relax tant que
+            // frost_mode est actif (concept chauffage uniquement, sans equivalent en froid).
+            // reg_setpoint() applique cette meme regle (et la reduction de delestage par-dessus).
+            bool unocc_relax = t->unoccupied_enabled && !t->occupied && !t->frost_mode;
+            bool inhibit = (t->window_open || !t->sched_active || (!t->occupied && !unocc_relax)) && !frost;
             if (frost) {
                 desired = true;
             } else if (t->force_mode == 1) {
@@ -676,12 +696,16 @@ static bool save_locked(void)
             cJSON_AddItemToArray(cp, po);
         }
         cJSON_AddNumberToObject(o, "activeCustomHandle", t->active_custom_handle);
+        cJSON_AddNumberToObject(o, "unoccupiedTemp", r3(t->unoccupied_temp));
+        cJSON_AddBoolToObject(o, "unoccupiedEnabled", t->unoccupied_enabled);
+        cJSON_AddNumberToObject(o, "unoccupiedCoolTemp", r3(t->unoccupied_cool_temp));
         cJSON_AddNumberToObject(o, "tpiCycleSec", t->tpi_cycle_s);
         cJSON_AddNumberToObject(o, "tpiKp", r3(t->kp));
         cJSON_AddNumberToObject(o, "tpiKi", r3(t->ki));
         cJSON_AddNumberToObject(o, "minOnSec", t->min_on_s);
         cJSON_AddNumberToObject(o, "minOffSec", t->min_off_s);
         cJSON_AddNumberToObject(o, "sensorTimeoutSec", t->sensor_timeout_s);
+        cJSON_AddNumberToObject(o, "presenceWindowSec", t->presence_window_s);
         cJSON_AddNumberToObject(o, "operMode", t->oper_mode);
         cJSON_AddStringToObject(o, "schedule", t->schedule);
         cJSON_AddStringToObject(o, "tariffPeriods", t->tariff_periods);
@@ -780,6 +804,9 @@ static void load_config(void)
                 found = (t->custom_presets[k].handle == t->active_custom_handle);
             if (!found) t->active_custom_handle = 0;
         }
+        j_num(o, "unoccupiedTemp", &t->unoccupied_temp);
+        j_bool(o, "unoccupiedEnabled", &t->unoccupied_enabled);
+        j_num(o, "unoccupiedCoolTemp", &t->unoccupied_cool_temp);
         j_int(o, "tpiCycleSec", &t->tpi_cycle_s);
         j_num(o, "tpiKp", &t->kp);
         j_num(o, "tpiKi", &t->ki);
@@ -787,6 +814,7 @@ static void load_config(void)
         j_int(o, "minOffSec", &t->min_off_s);
         j_int(o, "sensorTimeoutSec", &t->sensor_timeout_s);
         if (t->sensor_timeout_s == SENSOR_TIMEOUT_OLD_DEFAULT) t->sensor_timeout_s = SENSOR_TIMEOUT_DEFAULT_SEC;
+        j_int(o, "presenceWindowSec", &t->presence_window_s);
         j_int(o, "operMode", &t->oper_mode);
         j_str(o, "schedule", t->schedule, sizeof(t->schedule));
         j_str(o, "tariffPeriods", t->tariff_periods, sizeof(t->tariff_periods));
@@ -839,6 +867,7 @@ char *thermostat_status_json(void)
         cJSON_AddNumberToObject(o, "heating", t->heating ? 1 : 0);
         cJSON_AddNumberToObject(o, "setpoint", round1(t->setpoint));
         cJSON_AddNumberToObject(o, "frostTemp", round1(t->frost_temp));
+        cJSON_AddNumberToObject(o, "unoccupiedTemp", round1(t->unoccupied_temp));
         if (t->sensor_valid) cJSON_AddNumberToObject(o, "temp", round1(t->current_temp));
         else cJSON_AddNullToObject(o, "temp");
         cJSON_AddNumberToObject(o, "sensorValid", t->sensor_valid ? 1 : 0);
@@ -882,6 +911,9 @@ char *thermostat_config_json(void)
         cJSON_AddBoolToObject(o, "heating", t->heating);
         cJSON_AddNumberToObject(o, "setpoint", round1(t->setpoint));
         cJSON_AddNumberToObject(o, "frostTemp", round1(t->frost_temp));
+        cJSON_AddNumberToObject(o, "unoccupiedTemp", round1(t->unoccupied_temp));
+        cJSON_AddBoolToObject(o, "unoccupiedEnabled", t->unoccupied_enabled);
+        cJSON_AddNumberToObject(o, "unoccupiedCoolTemp", round1(t->unoccupied_cool_temp));
         cJSON_AddStringToObject(o, "sensorIEEE", t->sensor);
         device_label(t->sensor, lbl, sizeof(lbl));
         cJSON_AddStringToObject(o, "sensorLabel", lbl);
@@ -907,6 +939,7 @@ char *thermostat_config_json(void)
         cJSON_AddNumberToObject(o, "minOnSec", t->min_on_s);
         cJSON_AddNumberToObject(o, "minOffSec", t->min_off_s);
         cJSON_AddNumberToObject(o, "sensorTimeoutSec", t->sensor_timeout_s);
+        cJSON_AddNumberToObject(o, "presenceWindowSec", t->presence_window_s);
         cJSON_AddNumberToObject(o, "matterEndpoint", t->m_created ? t->matter_ep : -1);
         char uid[20];
         snprintf(uid, sizeof(uid), "%016llX", (unsigned long long)(MATTER_UID_BASE | t->uid));
@@ -933,6 +966,9 @@ char *thermostat_config_json(void)
     cJSON_AddBoolToObject(def, "heating", d.heating);
     cJSON_AddNumberToObject(def, "setpoint", d.setpoint);
     cJSON_AddNumberToObject(def, "frostTemp", d.frost_temp);
+    cJSON_AddNumberToObject(def, "unoccupiedTemp", d.unoccupied_temp);
+    cJSON_AddBoolToObject(def, "unoccupiedEnabled", d.unoccupied_enabled);
+    cJSON_AddNumberToObject(def, "unoccupiedCoolTemp", d.unoccupied_cool_temp);
     cJSON_AddNumberToObject(def, "operMode", 0);
     cJSON_AddNumberToObject(def, "tpiCycleSec", d.tpi_cycle_s);
     cJSON_AddNumberToObject(def, "tpiKp", r3(d.kp));
@@ -940,6 +976,7 @@ char *thermostat_config_json(void)
     cJSON_AddNumberToObject(def, "minOnSec", d.min_on_s);
     cJSON_AddNumberToObject(def, "minOffSec", d.min_off_s);
     cJSON_AddNumberToObject(def, "sensorTimeoutSec", d.sensor_timeout_s);
+    cJSON_AddNumberToObject(def, "presenceWindowSec", d.presence_window_s);
     return json_out(root);
 }
 
@@ -1107,6 +1144,16 @@ int thermostat_save_zone(int id, const cJSON *j)
     j_bool(j, "heating", &t->heating);
     j_num(j, "setpoint", &t->setpoint);
     j_num(j, "frostTemp", &t->frost_temp);
+    j_num(j, "unoccupiedTemp", &t->unoccupied_temp);
+    // Bornes alignees sur AbsMinHeatSetpointLimit/AbsMaxHeatSetpointLimit (Matter,
+    // 7-30 degC) : au-dela, le controleur affiche une valeur differente de la
+    // consigne reellement visee (relecture PR #62).
+    t->unoccupied_temp = t->unoccupied_temp < 7.0f ? 7.0f : (t->unoccupied_temp > 30.0f ? 30.0f : t->unoccupied_temp);
+    j_bool(j, "unoccupiedEnabled", &t->unoccupied_enabled);
+    j_num(j, "unoccupiedCoolTemp", &t->unoccupied_cool_temp);
+    // Bornes alignees sur AbsMinCoolSetpointLimit/AbsMaxCoolSetpointLimit (Matter,
+    // 16-32 degC), meme raison (relecture PR #62).
+    t->unoccupied_cool_temp = t->unoccupied_cool_temp < 16.0f ? 16.0f : (t->unoccupied_cool_temp > 32.0f ? 32.0f : t->unoccupied_cool_temp);
     int cycle = 0;
     j_int(j, "tpiCycleSec", &cycle);
     if (cycle >= 60) t->tpi_cycle_s = cycle;
@@ -1119,6 +1166,9 @@ int thermostat_save_zone(int id, const cJSON *j)
     int timeout = 0;
     j_int(j, "sensorTimeoutSec", &timeout);
     if (timeout >= 60) t->sensor_timeout_s = timeout;
+    int pwin = 0;
+    j_int(j, "presenceWindowSec", &pwin);
+    if (pwin >= 60 && pwin <= 86400) t->presence_window_s = pwin;
     j_int(j, "operMode", &t->oper_mode);
     if (t->oper_mode < 0 || t->oper_mode > 2) t->oper_mode = 0;
     t->schedule[0] = '\0';
@@ -1144,6 +1194,27 @@ static bool set_setpoint_locked(zone_t *t, float value)
     t->active_custom_handle = 0;                  // ...et d'un preset personnalise (issue #80)
     t->integral = 0.0f;
     t->cycle_start_ms = 0;
+    return save_locked();
+}
+
+static bool set_unoccupied_locked(zone_t *t, float value)
+{
+    if (!isfinite(value)) value = t->unoccupied_temp;
+    // Bornes Matter (AbsMinHeatSetpointLimit/AbsMaxHeatSetpointLimit, 7-30 degC),
+    // memes bornes que thermostat_save_zone (relecture PR #62).
+    t->unoccupied_temp = value < 7.0f ? 7.0f : (value > 30.0f ? 30.0f : value);
+    return save_locked();
+}
+
+// UnoccupiedCoolingSetpoint Matter : consigne d'absence en froid, utilisee
+// par reg_setpoint() au meme titre que unoccupied_temp en chauffage
+// (relecture PR #62 / issue #78).
+static bool set_unoccupied_cool_locked(zone_t *t, float value)
+{
+    if (!isfinite(value)) value = t->unoccupied_cool_temp;
+    // Bornes Matter (AbsMinCoolSetpointLimit/AbsMaxCoolSetpointLimit, 16-32 degC),
+    // memes bornes que thermostat_save_zone (relecture PR #62).
+    t->unoccupied_cool_temp = value < 16.0f ? 16.0f : (value > 32.0f ? 32.0f : value);
     return save_locked();
 }
 
@@ -1248,7 +1319,8 @@ static esp_err_t matter_write_cb(int ep, uint32_t cluster, uint32_t attr, int32_
     bool ours = false;
     for (int i = 0; i < THERMO_MAX_ZONES && !ours; i++) ours = (ep > 1 && s_vep[i] == ep);
     if (!ours) return ESP_ERR_NOT_FOUND;
-    if (cluster == 0x0201 && !is_null && (attr == 0x0011 || attr == 0x0012 || attr == 0x001C)) {
+    if (cluster == 0x0201 && !is_null &&
+        (attr == 0x0011 || attr == 0x0012 || attr == 0x0014 || attr == 0x0018 || attr == 0x001C)) {
         thermo_msg_t m = { MSG_WRITE, ep, attr, value };
         if (s_q) xQueueSend(s_q, &m, 0);
     }
@@ -1291,14 +1363,18 @@ static esp_err_t matter_preset_commit_cb(int ep)
 
 /**
  * Types d'appareil Matter de la zone : bit 0 chauffage, bit 1 froid, bit 2
- * LTNE (pas de capteur de temperature assigne, issue #109). Determine aussi
- * quand l'endpoint Matter doit etre recree (matter_sync_zone, m_feat).
+ * LTNE (pas de capteur de temperature assigne, issue #109), bit 3 feature OCC
+ * (capteur de presence assigne ET option "consigne reduite" activee --
+ * sinon l'attribut UnoccupiedHeatingSetpoint serait ecrivable sans le moindre
+ * effet sur la regulation, relecture PR #62). Determine aussi quand
+ * l'endpoint Matter doit etre recree (matter_sync_zone, m_feat).
  */
 static uint8_t zone_features(const zone_t *t)
 {
     bool rev = t->action_heat[0] && t->action_cool[0];
     uint8_t f = (uint8_t)((t->heating || rev ? 1 : 0) | (!t->heating || rev ? 2 : 0));
     if (!t->sensor[0]) f |= 4;
+    if (t->presence[0] && t->unoccupied_enabled) f |= 8;
     return f;
 }
 
@@ -1340,6 +1416,7 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
         p->presets = feat & 1;        // Confort/Hors-gel (issue #51) : chauffage uniquement
         p->virtual_zone = true;       // zone virtuelle (pas un vrai thermostat Zigbee, issue #78)
         p->ltne = (feat & 4) != 0;    // pas de capteur assigne (issue #109)
+        p->occ = (feat & 8) != 0;
         p->link_count = 1;
         p->links[0].target = ML_TH_RUNNING;          // cree ThermostatRunningState
         int ep = matter_bridge_add_virtual_endpoint(MATTER_UID_BASE | t->uid, p, t->name,
@@ -1356,6 +1433,8 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
     int ep = t->matter_ep;
     int32_t temp = t->sensor_valid ? (int32_t)lroundf(t->current_temp * 100.0f) : 0;
     int32_t sp = (int32_t)lroundf(t->setpoint * 100.0f);
+    int32_t usp = (int32_t)lroundf(t->unoccupied_temp * 100.0f);
+    int32_t cool_usp = (int32_t)lroundf(t->unoccupied_cool_temp * 100.0f);
     int32_t mode = !t->enabled ? 0 : (t->heating ? 4 : 3);
     int32_t run = (t->enabled && t->actual_on) ? (t->heating ? 0x1 : 0x2) : 0;
     bool force = !t->m_pushed;
@@ -1365,6 +1444,16 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
     if (force || t->m_sp != sp) {
         if (feat & 1) matter_bridge_set_number(ep, 0x0201, 0x0012, clamp32(sp, 700, 3000), false);
         if (feat & 2) matter_bridge_set_number(ep, 0x0201, 0x0011, clamp32(sp, 1600, 3200), false);
+    }
+    if ((feat & 8) && (feat & 1) && (force || t->m_usp != usp)) {
+        matter_bridge_set_number(ep, 0x0201, 0x0014, clamp32(usp, 700, 3000), false);
+    }
+    // UnoccupiedCoolingSetpoint : attribut cree par la feature Occupancy des
+    // qu'une zone a le froid + l'option "consigne reduite" active (feat & 8,
+    // pas feat & 4 qui est LTNE -- bug corrige en relecture PR #62) ; consulte
+    // par reg_setpoint() en l'absence de presence (issue #78).
+    if ((feat & 8) && (feat & 2) && (force || t->m_cool_usp != cool_usp)) {
+        matter_bridge_set_number(ep, 0x0201, 0x0018, clamp32(cool_usp, 1600, 3200), false);
     }
     if (force || t->m_mode != mode) matter_bridge_set_number(ep, 0x0201, 0x001C, mode, false);
     if (force || t->m_run != run) matter_bridge_set_number(ep, 0x0201, 0x0029, run, false);
@@ -1384,10 +1473,16 @@ static void matter_sync_zone(zone_t *t, bool *dirty)
         matter_bridge_set_thermostat_presets(ep, comfort_sp, frost_sp, t->frost_mode,
             t->custom_presets, t->custom_preset_count, t->active_custom_handle);
     }
+    if ((feat & 8) && (force || t->m_occ != t->occupied)) {
+        matter_bridge_set_number(ep, 0x0201, 0x0002, t->occupied ? 1 : 0, false);
+    }
     t->m_valid = t->sensor_valid;
     t->m_temp = temp;
     t->m_sp = sp;
+    t->m_usp = usp;
+    t->m_cool_usp = cool_usp;
     t->m_mode = mode;
+    t->m_occ = t->occupied;
     t->m_run = run;
     t->m_pushed = true;
 }
@@ -1415,6 +1510,10 @@ static void matter_apply_write(const thermo_msg_t *m)
     if (m->attr == 0x0012 || m->attr == 0x0011) {
         // Consigne du mode en cours (une zone n'a qu'une consigne)
         if ((m->attr == 0x0012) == t->heating) set_setpoint_locked(t, m->value / 100.0f);
+    } else if (m->attr == 0x0014) {
+        if (t->heating) set_unoccupied_locked(t, m->value / 100.0f);
+    } else if (m->attr == 0x0018) {
+        if (!t->heating) set_unoccupied_cool_locked(t, m->value / 100.0f);
     } else if (m->attr == 0x001C) {
         if (m->value == 0) {
             if (t->enabled) set_enabled_locked(t, false);
