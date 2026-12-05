@@ -1248,3 +1248,19 @@ bool power_stats_next_change(char *out, size_t len)
     snprintf(out, len, "%02d:%02d", best / 60, best % 60);
     return true;
 }
+
+int power_stats_transitions(int16_t *out, int max_count)
+{
+    if (!s_days || s_trCount < 2) return 0;
+    lock();
+    int n = s_trCount < max_count ? s_trCount : max_count;
+    for (int i = 0; i < n; i++) out[i] = s_tr[i];
+    unlock();
+    for (int i = 1; i < n; i++) {                         // tri a insertion, n <= PS_MAX_TRANSITIONS
+        int16_t v = out[i];
+        int j = i - 1;
+        while (j >= 0 && out[j] > v) { out[j + 1] = out[j]; j--; }
+        out[j + 1] = v;
+    }
+    return n;
+}
