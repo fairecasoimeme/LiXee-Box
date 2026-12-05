@@ -4143,7 +4143,7 @@
         },
         error: function(xhr) {
           var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Erreur';
-          showAlert(msg, 'danger');
+          showAlert(escHtml(msg), 'danger');
         }
       });
     });
@@ -4649,7 +4649,7 @@
         $.ajax({ url: '/api/files/write?' + uq, method: 'POST', contentType: 'text/plain', data: JSON.stringify(user, null, 2) })
           .done(function() {
             hasChanges = false;
-            showAlert('Modèle ' + model + ' personnalisé (tpu/' + dst + ')');
+            showAlert('Modèle ' + escHtml(model) + ' personnalisé (tpu/' + escHtml(dst) + ')');
             location.hash = '#files?' + uq;
           })
           .fail(function(xhr) { alert('Erreur: ' + apiErrorText(xhr)); });

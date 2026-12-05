@@ -963,9 +963,17 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
                     zigate_device_t *kd = zigate_devices_find_by_short(short_addr);
                     if (kd && zigate_device_keep_endpoints(kd, &pkt->payload[idx], n_eps)) zigate_devices_save();
                 }
+#define ZB_EP_DISCOVER_MAX 16
+                // Plafond : un appareil qui annoncerait des centaines d'endpoints
+                // bloquerait la tache ZiGate (300 ms par demande)
+                if (n_eps > ZB_EP_DISCOVER_MAX) {
+                    ESP_LOGW(TAG, "0x%04X annonce %d endpoints : seuls les %d premiers sont decouverts",
+                             short_addr, n_eps, ZB_EP_DISCOVER_MAX);
+                    n_eps = ZB_EP_DISCOVER_MAX;
+                }
                 desc_begin(short_addr, (uint8_t)n_eps);
                 // Pour chaque endpoint, demander le Simple Descriptor
-                for (int i = 0; i < ep_count && (idx + i) < pkt->length; i++) {
+                for (int i = 0; i < n_eps; i++) {
                     uint8_t ep = pkt->payload[idx + i];
                     ESP_LOGI(TAG, "  Endpoint %d: %d", i, ep);
                     // Petit delai entre chaque requete

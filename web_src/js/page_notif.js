@@ -42,7 +42,11 @@
         var st = parseInt(i >= 0 ? t.substring(0, i) : '0', 10);
         var msg = i >= 0 ? t.substring(i + 1) : t;
         // 3 : appareil trouve (appairage), message HTML de la Box ramene a son texte
-        if (st === 3) { window.deviceFound = true; msg = $('<div>').html(msg).text() || 'Appareil trouvé'; }
+        // DOMParser : n'execute ni script ni onerror (un .html() jQuery, si)
+        if (st === 3) {
+          window.deviceFound = true;
+          msg = new DOMParser().parseFromString(msg, 'text/html').body.textContent || 'Appareil trouvé';
+        }
         App.showAlert(esc(msg), st === 1 ? 'danger' : (st === 2 ? 'info' : 'success'));
       });
   }

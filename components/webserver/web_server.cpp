@@ -424,6 +424,63 @@ static void url_decode(char *s)
 }
 
 /**
+ * Requete locale (hors tunnel). Les navigateurs recents disent d'ou vient la
+ * requete (Sec-Fetch-Site) : une page d'un autre site ne passe jamais, meme en
+ * GET (<img>, fetch no-cors, sans Origin ni Referer), sauf la navigation vers
+ * l'accueil depuis un lien. Le proxy de LiXee-Assist (origine de bouclage)
+ * passe. Sans Sec-Fetch-Site (client API, LiXee-Assist, ancien navigateur) :
+ * controle d'origine des modifications (csrf_ok).
+ */
+static bool local_fetch_ok(httpd_req_t *req)
+{
+    char sfs[24], src[256];
+    esp_err_t e = httpd_req_get_hdr_value_str(req, "Sec-Fetch-Site", sfs, sizeof(sfs));
+    if (e == ESP_ERR_NOT_FOUND) return csrf_ok(req);
+    if (e != ESP_OK) return false;
+    if (strcasecmp(sfs, "same-origin") == 0 || strcasecmp(sfs, "none") == 0) return csrf_ok(req);
+    esp_err_t o = httpd_req_get_hdr_value_str(req, "Origin", src, sizeof(src));
+    if (o == ESP_ERR_NOT_FOUND) o = httpd_req_get_hdr_value_str(req, "Referer", src, sizeof(src));
+    if (o == ESP_OK && url_is_loopback(src)) return true;
+    if (req->method != HTTP_GET && req->method != HTTP_HEAD) return false;
+    char mode[24];
+    if (httpd_req_get_hdr_value_str(req, "Sec-Fetch-Mode", mode, sizeof(mode)) != ESP_OK ||
+        strcasecmp(mode, "navigate") != 0) {
+        return false;
+    }
+    size_t n = strcspn(req->uri, "?#");
+    return (n == 1 && req->uri[0] == '/') || (n == 11 && strncmp(req->uri, "/index.html", 11) == 0);
+}
+
+static uint32_t basic_wait_s(void);
+static void basic_failed(void);
+static void basic_guard_reset(void);
+
+/**
+ * Rebinding DNS : sans mot de passe, un site dont le nom est ensuite resolu
+ * vers le pont serait vu par le navigateur comme "meme origine" que lui. Sans
+ * protection HTTP, seuls sont admis les Host qu'un tel site ne peut pas
+ * presenter : adresse IP, nom sans point (LIXEEBOX-xxxx, localhost) ou .local.
+ * Un nom de domaine (reverse proxy, DNS local) demande un mot de passe.
+ */
+static bool host_ok(httpd_req_t *req)
+{
+    char host[96];
+    esp_err_t e = httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host));
+    if (e == ESP_ERR_NOT_FOUND) return true;           // HTTP/1.0 : pas un navigateur
+    if (e != ESP_OK || !host[0]) return false;
+    if (host[0] == '[') return true;                   // IPv6 litterale
+    char *colon = strchr(host, ':');
+    if (colon) *colon = '\0';
+    size_t n = strlen(host);
+    if (n && host[n - 1] == '.') host[--n] = '\0';
+    if (!strchr(host, '.')) return n > 0;              // nom sans point
+    bool ipv4 = true;
+    for (const char *c = host; *c; c++) if (!isdigit((unsigned char)*c) && *c != '.') ipv4 = false;
+    if (ipv4) return true;
+    return n > 6 && strcasecmp(host + n - 6, ".local") == 0;
+}
+
+/**
  * @return true si la requete peut poursuivre. Sinon la reponse (401, 403 ou
  *         redirection vers /login) a deja ete emise par cette fonction.
  */
@@ -438,6 +495,7 @@ static void set_frame_headers(httpd_req_t *req)
 {
     httpd_resp_set_hdr(req, "X-Frame-Options", "SAMEORIGIN");
     httpd_resp_set_hdr(req, "Content-Security-Policy", "frame-ancestors 'self'");
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
 }
 
 static bool auth_check(httpd_req_t *req)
@@ -459,7 +517,15 @@ static bool auth_check(httpd_req_t *req)
         // Sans protection HTTP, une page tierce ouverte sur le reseau local
         // pouvait encore poster vers le pont (WiFi efface, reboot...) : l'origine
         // est controlee dans tous les cas (requetes sans Origin ni Referer admises)
-        if (!via_tunnel && !csrf_ok(req)) {
+        if (!via_tunnel && !host_ok(req)) {
+            ESP_LOGW(TAG, "Requete refusee (nom d'hote sans mot de passe) sur %s", req->uri);
+            httpd_resp_set_status(req, "421 Misdirected Request");
+            httpd_resp_set_type(req, "text/plain; charset=utf-8");
+            httpd_resp_sendstr(req, "Acces par un nom de domaine : definissez d'abord un mot de passe "
+                                    "(Systeme > Securite), ou utilisez l'adresse IP de la box.");
+            return false;
+        }
+        if (!via_tunnel && !local_fetch_ok(req)) {
             ESP_LOGW(TAG, "Requete refusee (origine etrangere) sur %s", req->uri);
             httpd_resp_set_status(req, "403 Forbidden");
             httpd_resp_sendstr(req, "Forbidden");
@@ -470,7 +536,23 @@ static bool auth_check(httpd_req_t *req)
 
     const cfg_general_t *gen = cfg_get_general();
     bool by_session = session_find(req) >= 0;
-    bool by_basic = !by_session && !via_tunnel && basic_auth_ok(req, gen->user_http, gen->pass_http);
+    bool by_basic = false;
+    if (!by_session && !via_tunnel && httpd_req_get_hdr_value_len(req, "Authorization")) {
+        // Basic : memes freins que /login (essais en serie depuis le reseau local)
+        uint32_t wait = basic_wait_s();
+        if (wait) {
+            char ra[12];
+            snprintf(ra, sizeof(ra), "%u", (unsigned)wait);
+            httpd_resp_set_status(req, "429 Too Many Requests");
+            httpd_resp_set_hdr(req, "Retry-After", ra);
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(req, "{\"error\":\"too_many_attempts\"}");
+            return false;
+        }
+        by_basic = basic_auth_ok(req, gen->user_http, gen->pass_http);
+        if (by_basic) basic_guard_reset();
+        else basic_failed();
+    }
     if (!by_session && !by_basic) {
         // Raison et client dans le journal : sans cela, le premier appel normal
         // d'un client qui va se connecter ne se distingue pas d'un mot de passe
@@ -513,7 +595,7 @@ static bool auth_check(httpd_req_t *req)
     // Origine controlee pour la session ET pour Basic (comme checkCsrf de la
     // LiXee-Box) : un navigateur rejoue seul des identifiants Basic memorises.
     // Sans Origin ni Referer (client non navigateur), la requete passe.
-    if ((by_session || by_basic) && !via_tunnel && !csrf_ok(req)) {
+    if ((by_session || by_basic) && !via_tunnel && !local_fetch_ok(req)) {
         ESP_LOGW(TAG, "Requete refusee (origine etrangere) sur %s", req->uri);
         httpd_resp_set_status(req, "403 Forbidden");
         httpd_resp_sendstr(req, "Forbidden");
@@ -726,6 +808,36 @@ static void login_succeeded(httpd_req_t *req)
     g->until_us = 0;
 }
 
+// Basic (clients API, LiXee-Assist) : compteur a part, pour qu'un client reste
+// sur un ancien mot de passe ne bloque pas la page de connexion du proprietaire
+static login_guard_t s_basic_guard;
+
+static uint32_t basic_wait_s(void)
+{
+    int64_t now = esp_timer_get_time();
+    login_guard_t *g = &s_basic_guard;
+    if (g->fails && now - g->last_us > LOGIN_FORGET_US) { g->fails = 0; g->until_us = 0; }
+    return g->until_us > now ? (uint32_t)((g->until_us - now + 999999) / 1000000) : 0;
+}
+
+static void basic_failed(void)
+{
+    login_guard_t *g = &s_basic_guard;
+    int64_t now = esp_timer_get_time();
+    g->fails++;
+    g->last_us = now;
+    uint32_t d = 1;
+    if (g->fails > LOGIN_FREE_FAILS) {
+        uint32_t k = g->fails - LOGIN_FREE_FAILS;
+        d = k >= 10 ? LOGIN_MAX_DELAY_S : (1u << k);
+        if (d > LOGIN_MAX_DELAY_S) d = LOGIN_MAX_DELAY_S;
+    }
+    g->until_us = now + (int64_t)d * 1000000;
+    ESP_LOGW(TAG, "Echec Basic (%u de suite) : prochain essai dans %u s", (unsigned)g->fails, (unsigned)d);
+}
+
+static void basic_guard_reset(void) { s_basic_guard.fails = 0; s_basic_guard.until_us = 0; }
+
 // Memes freins pour la page d'autorisation OAuth (web_mcp_oauth.cpp)
 uint32_t web_login_wait_s(httpd_req_t *req) { return login_wait_s(req); }
 void web_login_failed(httpd_req_t *req) { login_failed(req); }
@@ -857,10 +969,26 @@ static esp_err_t login_post_handler(httpd_req_t *req)
 }
 
 /** Pre-requete CORS : 204, sans authentification (aucune donnee renvoyee). */
+/** Access-Control-Allow-Origin pour une origine de bouclage seulement (proxy de LiXee-Assist). */
+static void cors_loopback(httpd_req_t *req)
+{
+    static char origin[96];                         // tache HTTP seule
+    if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) == ESP_OK && url_is_loopback(origin)) {
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", origin);
+        httpd_resp_set_hdr(req, "Vary", "Origin");
+    }
+}
+
 static esp_err_t options_handler(httpd_req_t *req)
 {
     httpd_resp_set_status(req, "204 No Content");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    // Routes publiques des assistants IA (MCP Inspector, clients OAuth web) :
+    // toute origine, elles s'authentifient par jeton. Le reste : bouclage seul.
+    if (!strncmp(req->uri, "/mcp", 4) || !strncmp(req->uri, "/oauth", 6) || !strncmp(req->uri, "/.well-known", 12)) {
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    } else {
+        cors_loopback(req);
+    }
     httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     // MCP-Protocol-Version et Mcp-Session-Id : client MCP d'une page web (MCP Inspector)
     httpd_resp_set_hdr(req, "Access-Control-Allow-Headers",
@@ -1051,9 +1179,10 @@ static void chunked_body_end(httpd_req_t *req, bool chunked)
 /** Authentifie puis delegue au handler reel. */
 static esp_err_t auth_dispatch(httpd_req_t *req)
 {
-    // Acces a l'API depuis une autre origine (comme la LiXee-Box) : sans
-    // identifiants, un navigateur n'envoyant pas de cookie ni de Basic avec "*"
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    // Lecture depuis une autre origine : seulement le proxy local de LiXee-Assist.
+    // Un "*" laissait toute page ouverte sur le reseau local lire le pont sans
+    // mot de passe (sauvegarde, jeton du tunnel, code d'appairage Matter).
+    cors_loopback(req);
     set_frame_headers(req);
     if (!auth_check(req)) return ESP_OK;   // 401 deja envoye
 

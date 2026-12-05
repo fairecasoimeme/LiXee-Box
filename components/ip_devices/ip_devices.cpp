@@ -534,6 +534,10 @@ static esp_err_t http_get(const char *ip, uint16_t port, const char *path, auth_
                           const char *user, const char *pass, char *buf, size_t cap, int *status)
 {
     char url[256];
+    // Chemin local obligatoire : "@hote/x" ferait de l'IP un nom d'utilisateur et
+    // enverrait la requete (et les identifiants) vers un autre serveur
+    if (!path || path[0] != '/') return ESP_ERR_INVALID_ARG;
+    for (const char *c = path; *c; c++) if ((unsigned char)*c < 0x20) return ESP_ERR_INVALID_ARG;
     int n = snprintf(url, sizeof(url), "http://%s:%u%s", ip, (unsigned)(port ? port : 80), path);
     if (auth == AUTH_TASMOTA && user && user[0] && n > 0 && n < (int)sizeof(url)) {
         char u[64], p[96];
