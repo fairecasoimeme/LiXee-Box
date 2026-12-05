@@ -2119,6 +2119,7 @@ extern "C" void app_main(void)
                 mqtt_manager_publish_advice(lv.weather, lv.cut_risk, lv.base_load_w);
             }
             matter_device_manager_tariff_price_tick();   // prix en attente de l'heure
+            matter_device_manager_tariff_calendar_tick(); // calendrier HC/HP (issue #140)
             lora_save_state(false);
             zigate_devices_save_seen(false);
 

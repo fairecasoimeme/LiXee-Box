@@ -55,6 +55,14 @@ bool power_stats_cut_state(int *filt, int *now);
 /** Prochain changement de tarif observe "HH:MM" ; false si inconnu (Base, pas assez d'observations). */
 bool power_stats_next_change(char *out, size_t len);
 
+/**
+ * Horaires de bascule HC/HP appris (minutes depuis minuit, tries), pour
+ * construire un calendrier tarifaire complet (cluster Matter Commodity
+ * Tariff, issue #140). 0 copie si moins de 2 bascules observees (meme regle
+ * que power_stats_next_change) ; max_count >= 8 pour tout recevoir.
+ */
+int power_stats_transitions(int16_t *out, int max_count);
+
 #ifdef __cplusplus
 }
 #endif

@@ -177,6 +177,12 @@ void energy_tariff_ntarf_received(uint64_t ieee, int ntarf);
 /** Periodes de l'abonnement : Base {256}, HC/HP et EJP {256,258}, Tempo {256..266}. */
 int energy_tariff_periods(uint16_t *out, int max);
 
+/** Vrai si l'abonnement est HC/HP (famille 1, pas Base/EJP/Tempo), pour le cluster Matter Commodity Tariff (issue #140). */
+bool energy_tariff_is_hchp(void);
+
+/** Prix au kWh d'un index tarifaire (256 HC, 258 HP...), 0 si non saisi. */
+double energy_tariff_price_for_index(uint16_t attr);
+
 /** Libelle d'une periode selon l'abonnement ("Heures Creuses", "HP Blanc"...), "P<id>" sinon. */
 void energy_tariff_label(uint16_t attr, char *out, size_t len);
 char *energy_linky_json(void);

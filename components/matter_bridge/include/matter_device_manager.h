@@ -137,6 +137,15 @@ void matter_device_manager_refresh_tariff_price(void);
 void matter_device_manager_tariff_price_tick(void);
 
 /**
+ * A appeler periodiquement (meme cadence, ~60 s) : republie le calendrier
+ * tarifaire (CommodityTariff, issue #140) sur les EP Linky si les horaires
+ * HC/HP appris ou les prix ont change, puis fait avancer CurrentDayEntry/
+ * NextDayEntry de toutes les instances (matter_bridge_tariff_time_sync_tick).
+ * Sans effet hors abonnement HC/HP (energy_tariff_is_hchp()).
+ */
+void matter_device_manager_tariff_calendar_tick(void);
+
+/**
  * Sauvegarde les mappings en NVS
  */
 esp_err_t matter_device_manager_save(void);
