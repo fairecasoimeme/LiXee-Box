@@ -97,6 +97,16 @@ CONFIG_ESP_MATTER_ENABLE_DATA_MODEL=y
 CONFIG_ENABLE_CHIP_SHELL=n
 CONFIG_CHIP_TASK_STACK_SIZE=8192
 
+# Sans cette option, chip::System::Clock::GetClock_RealTime() renvoie toujours
+# une erreur (CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE), meme si l'horloge systeme
+# (time(), synchronisee par le NTP de la box) est valide : ne declenche pas de
+# client SNTP propre a CHIP, dit juste au SDK de faire confiance a
+# gettimeofday(). Sans elle, CommodityTariff (issue #140) ne peut jamais
+# calculer CurrentDay/CurrentDayEntry (Instance::UpdateCurrentAttrs() echoue
+# avec CHIP_ERROR_INVALID_TIME des le premier appel, confirme sur materiel reel
+# par une trace de debug temporaire, 2026-12-05).
+CONFIG_ENABLE_SNTP_TIME_SYNC=y
+
 # Endpoints dynamiques : racine (0) + agregateur (1) + 32 appareils pontes
 # (CONFIG_MATTER_BRIDGE_MAX_DEVICES). La valeur par defaut d'esp-matter (16)
 # limitait le pont a 14 appareils.
