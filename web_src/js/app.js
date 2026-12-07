@@ -2796,6 +2796,7 @@
         contentType: 'application/json',
         data: JSON.stringify(payload),
         success: function() {
+          refreshModules();                          // menu MQTT selon l'interrupteur
           $('#mqtt-pass').val('');
           showAlert('MQTT enregistr&eacute; et appliqu&eacute; (reconnexion au broker).');
         },
@@ -3015,14 +3016,15 @@
         if (a.bridged) return a.ep - b.ep;
         return String(a.alias || a.model || '').localeCompare(String(b.alias || b.model || ''));
       });
-      var html = '<div class="table-responsive"><table class="table table-sm mb-0 align-middle"><thead><tr><th>Nom</th><th>Mod&egrave;le</th><th>IEEE</th><th>Radio</th><th>Endpoint</th><th>Actif</th><th>Dans Matter</th></tr></thead><tbody>';
+      var html = '<div class="table-responsive"><table class="table table-sm mb-0 align-middle"><thead><tr><th>Dans Matter</th><th>Nom</th><th>Mod&egrave;le</th><th class="d-none d-lg-table-cell">IEEE</th><th class="d-none d-lg-table-cell">Radio</th><th>Endpoint</th><th class="d-none d-lg-table-cell">Actif</th></tr></thead><tbody>';
       list.forEach(function(d) {
-        html += '<tr' + (d.excluded ? ' class="text-muted"' : '') + '><td>' + escHtml(d.alias || '--') + '</td><td>' + escHtml(d.model || '--') + '</td><td><small>' + escHtml(d.ieee) + '</small></td>' +
-                '<td>' + (d.radio === 'lora' ? 'LoRa' : (d.radio === 'virtual' ? 'Virtuel' : (d.radio === 'ip' ? 'IP' : 'Zigbee'))) + '</td>' +
-                '<td>' + (d.bridged ? d.ep + (d.ways && d.ways.length ? ', ' + d.ways.join(', ') : '') : '&mdash;') + '</td>' +
-                '<td>' + (d.active ? '<span class="badge bg-success">Oui</span>' : '<span class="badge bg-secondary">Non</span>') + '</td>' +
+        html += '<tr' + (d.excluded ? ' class="text-muted"' : '') + '>' +
                 '<td><div class="form-check form-switch m-0"><input class="form-check-input mt-expose" type="checkbox" role="switch" style="cursor:pointer;"' +
-                  ' data-key="' + escHtml(d.key) + '"' + (d.excluded ? '' : ' checked') + ' title="Publier dans Matter / retirer de Matter"></div></td></tr>';
+                  ' data-key="' + escHtml(d.key) + '"' + (d.excluded ? '' : ' checked') + ' title="Publier dans Matter / retirer de Matter"></div></td>' +
+                '<td>' + escHtml(d.alias || '--') + '</td><td>' + escHtml(d.model || '--') + '</td><td class="d-none d-lg-table-cell"><small>' + escHtml(d.ieee) + '</small></td>' +
+                '<td class="d-none d-lg-table-cell">' + (d.radio === 'lora' ? 'LoRa' : (d.radio === 'virtual' ? 'Virtuel' : (d.radio === 'ip' ? 'IP' : 'Zigbee'))) + '</td>' +
+                '<td>' + (d.bridged ? d.ep + (d.ways && d.ways.length ? ', ' + d.ways.join(', ') : '') : '&mdash;') + '</td>' +
+                '<td class="d-none d-lg-table-cell">' + (d.active ? '<span class="badge bg-success">Oui</span>' : '<span class="badge bg-secondary">Non</span>') + '</td></tr>';
       });
       html += '</tbody></table></div>' +
               '<div class="form-text mt-2">D&eacute;cochez &laquo; Dans Matter &raquo; pour retirer un appareil de Matter (il dispara&icirc;t de Home Assistant) ; recochez pour le remettre, sur le m&ecirc;me endpoint.</div>';

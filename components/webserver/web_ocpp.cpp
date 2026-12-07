@@ -48,6 +48,11 @@ static bool ws_alive(void *hd, int fd)
     return httpd_ws_get_fd_info((httpd_handle_t)hd, fd) == HTTPD_WS_CLIENT_WEBSOCKET;
 }
 
+static void ws_close(void *hd, int fd)
+{
+    httpd_sess_trigger_close((httpd_handle_t)hd, fd);
+}
+
 static void peer_ip(int fd, char *out, size_t len)
 {
     struct sockaddr_storage a = {};
@@ -184,7 +189,7 @@ static esp_err_t api_post(httpd_req_t *req)
 
 void web_ocpp_register(httpd_handle_t server)
 {
-    ocpp_set_transport(ws_send, ws_alive);
+    ocpp_set_transport(ws_send, ws_alive, ws_close);
 
     // Point d'acces des bornes : enregistre sans la session de la box
     httpd_uri_t ws = {};

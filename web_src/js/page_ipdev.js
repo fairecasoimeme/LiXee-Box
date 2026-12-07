@@ -188,8 +188,10 @@
   }
 
   function row(label, value, style, id) {
-    return '<tr><td style="color:#6c757d;font-weight:500;">' + label + '</td>' +
-      '<td' + (id ? ' id="' + id + '"' : '') + ' style="font-family:Courier New,monospace;text-align:right;' + (style || '') + '">' + value + '</td></tr>';
+    // Libelle coupe seulement entre deux mots ; valeur longue coupee ou il
+    // faut (adresse, modele...) pour rester dans la fiche
+    return '<tr><td style="color:#6c757d;font-weight:500;overflow-wrap:normal;padding-right:6px;">' + label + '</td>' +
+      '<td' + (id ? ' id="' + id + '"' : '') + ' style="font-family:Courier New,monospace;text-align:right;overflow-wrap:anywhere;' + (style || '') + '">' + value + '</td></tr>';
   }
 
   function ageStyle(d) { return !d.online || d.age < 0 ? 'color:#c0392b;' : 'color:#27ae60;'; }
@@ -236,10 +238,10 @@
       var m = modelOf(d.model) || {}, svc = !!m.service, fiche = '#device?ieee=' + encodeURIComponent(d.id);
       var id = String(d.id).toUpperCase();
       html += '<div class="col-12 col-sm-6 col-md-4 col-lg-3"><div class="card h-100 border-0 shadow-sm" style="border-radius:12px;">' +
-        '<div class="card-header bg-white border-0" style="font-weight:600;font-size:14px;">' +
+        '<div class="card-header bg-white border-0 text-break" style="font-weight:600;font-size:14px;">' +
           '<a href="' + fiche + '" style="color:#222;text-decoration:none;">' + cardIcon(d) + esc(d.alias || d.label) + '</a>' +
         // Corps en colonne : barre de boutons poussee en bas, alignee d'une fiche a l'autre
-        '</div><div class="card-body d-flex flex-column" style="padding:12px 16px;"><table style="width:100%;font-size:12px;">' +
+        '</div><div class="card-body d-flex flex-column" style="padding:12px 16px;min-width:0;overflow-wrap:anywhere;"><table style="width:100%;font-size:12px;">' +
         (m.vendor ? row('Fabricant', esc(m.vendor)) : '') +
         row('Mod&egrave;le', esc(d.label || d.model)) +
         (svc ? row('Service', esc(d.ip)) + (m.pkg ? row('Paquet', esc(m.pkg)) : '')
@@ -532,7 +534,8 @@
     $.getJSON('/api/ip/devices').then(function(d) { $('#ipc-enabled').prop('checked', !!d.enabled); });
     $('#ipc-enabled').on('change', function() {
       var on = this.checked;
-      A.postJSON('/api/ip/enable', { enabled: on }).then(function() {
+      A.postJSON('/api/modules', { module: 'ip', on: on }).then(function() {
+        A.refreshModules();
         msg('#ipc-msg', 'success', on ? 'Module actif.' : 'Module arrêté : les appareils ne sont plus relevés.');
       }, function(xhr) { msg('#ipc-msg', 'danger', errMsg(xhr, 'Changement impossible')); });
     });

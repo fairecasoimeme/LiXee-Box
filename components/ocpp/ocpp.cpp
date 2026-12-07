@@ -82,6 +82,7 @@ static bool              s_enabled;
 static SemaphoreHandle_t s_mx;
 static ocpp_send_fn      s_send;
 static ocpp_alive_fn     s_alive;
+static ocpp_close_fn     s_close;
 static int               s_tx_seq;
 
 static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); }
@@ -474,10 +475,28 @@ static void handle_result(cp_t *c, const char *uid, const cJSON *p, bool error)
 // Transport
 // ----------------------------------------------------------------------------
 
-void ocpp_set_transport(ocpp_send_fn send, ocpp_alive_fn alive)
+void ocpp_set_transport(ocpp_send_fn send, ocpp_alive_fn alive, ocpp_close_fn close)
 {
     s_send = send;
     s_alive = alive;
+    s_close = close;
+}
+
+// Passerelle en service : module OCPP actif et module Appareils IP actif (les
+// bornes sont des appareils IP ; couper IP arrete OCPP sans perdre le reglage)
+static bool active(void)
+{
+    return s_enabled && ip_devices_enabled();
+}
+
+// Connexion de la borne coupee par la box
+static void drop_locked(cp_t *c, const char *why)
+{
+    ESP_LOGW(TAG, "%s : connexion fermee (%s)", c->id, why);
+    if (s_close) s_close(c->hd, c->fd);
+    c->fd = -1;
+    c->status_code = ST_DISCONNECTED;
+    c->has_power = false;
 }
 
 static bool auth_ok(const cp_t *c, const char *auth)
@@ -496,7 +515,7 @@ static bool auth_ok(const cp_t *c, const char *auth)
 
 bool ocpp_ws_open(void *hd, int fd, const char *cpid, const char *ip, const char *auth, char *why, size_t len)
 {
-    if (!s_mx || !s_enabled) { strlcpy(why, "module OCPP arrete", len); return false; }
+    if (!s_mx || !active()) { strlcpy(why, "module OCPP arrete", len); return false; }
     if (!valid_id(cpid)) { strlcpy(why, "identifiant invalide", len); return false; }
     lock();
     bool ok = false;
@@ -504,9 +523,18 @@ bool ocpp_ws_open(void *hd, int fd, const char *cpid, const char *ip, const char
         strlcpy(why, "borne refusee", len);
     } else {
         cp_t *c = by_id(cpid);
+        // Borne deja connectee : un second WebSocket sur le meme identifiant
+        // la remplace seulement s'il donne le mot de passe, ou, sans mot de
+        // passe, s'il vient de la meme adresse (borne qui redemarre avant
+        // que l'ancienne liaison soit vue perdue). Sinon un autre poste du
+        // reseau local prendrait la place d'une borne approuvee.
+        bool live = c && c->fd >= 0 && (!s_alive || s_alive(c->hd, c->fd));
         if (c && !auth_ok(c, auth)) {
             strlcpy(why, "mot de passe OCPP invalide", len);
+        } else if (live && !c->pass[0] && strcmp(c->ip, ip ? ip : "")) {
+            snprintf(why, len, "deja connectee depuis %s", c->ip);
         } else {
+            if (live) drop_locked(c, "nouvelle connexion de la borne");
             if (!c) {
                 for (int i = 0; i < OCPP_MAX_CP && !c; i++) if (!s_cp[i].used) c = &s_cp[i];
                 if (c) {
@@ -542,7 +570,7 @@ void ocpp_ws_rx(int fd, const char *text, size_t len)
     if (!s_mx) return;
     cJSON *a = cJSON_ParseWithLength(text, len);
     lock();
-    cp_t *c = by_fd(fd);
+    cp_t *c = active() ? by_fd(fd) : NULL;            // module arrete : fermee par la tache
     if (c && cJSON_IsArray(a)) {
         c->last_rx_us = now_us();
         const cJSON *t0 = cJSON_GetArrayItem(a, 0), *t1 = cJSON_GetArrayItem(a, 1);
@@ -669,6 +697,11 @@ static void ocpp_task(void *arg)
         for (int i = 0; i < OCPP_MAX_CP; i++) {
             cp_t *c = &s_cp[i];
             if (!c->used || c->fd < 0) continue;
+            if (!active()) {                         // module OCPP ou Appareils IP coupe
+                drop_locked(c, "module arrete");
+                if (!c->approved) c->used = false;
+                continue;
+            }
             if (s_alive && !s_alive(c->hd, c->fd)) {
                 ESP_LOGW(TAG, "%s : liaison perdue", c->id);
                 c->fd = -1;
@@ -707,6 +740,7 @@ static void ocpp_task(void *arg)
 esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len)
 {
     if (!s_mx) { strlcpy(msg, "module OCPP absent", len); return ESP_ERR_INVALID_STATE; }
+    if (!active()) { strlcpy(msg, "module Bornes OCPP arrêté", len); return ESP_ERR_INVALID_STATE; }
     lock();
     cp_t *c = id ? by_id(id) : NULL;
     esp_err_t e = ESP_OK;
@@ -758,7 +792,7 @@ esp_err_t ocpp_init(void)
     return ESP_OK;
 }
 
-bool ocpp_enabled(void) { return s_enabled; }
+bool ocpp_enabled(void) { return active(); }
 
 esp_err_t ocpp_set_enabled(bool on)
 {

@@ -556,7 +556,7 @@
 
     $('#wp-form').on('submit', function(e) {
       e.preventDefault();
-      save().then(function() { $('#wp-pass').val(''); App.showAlert('Configuration WebPush enregistr&eacute;e'); },
+      save().then(function() { App.refreshModules(); $('#wp-pass').val(''); App.showAlert('Configuration WebPush enregistr&eacute;e'); },
                   function(xhr) { App.showAlert(errText(xhr), 'danger'); });
     });
     $('#wp-test').on('click', function() {

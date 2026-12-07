@@ -664,7 +664,7 @@ static char *tool_system_status(const cJSON *args, char *err, size_t err_len)
 }
 
 // ----------------------------------------------------------------------------
-// Modules et paquets (Config > Modules)
+// Modules et paquets (Système > Modules)
 // ----------------------------------------------------------------------------
 
 static const struct { const char *key, *name, *what; } MODULES[] = {
@@ -737,7 +737,7 @@ static cJSON *package_summary(const cJSON *p)
         cJSON_AddItemToArray(sa, x);
     }
     if (package_needs_secret(p))
-        cJSON_AddStringToObject(o, "installBy", "utilisateur (Config > Modules) : demande une clé");
+        cJSON_AddStringToObject(o, "installBy", "utilisateur (Système > Modules) : demande une clé");
     return o;
 }
 
@@ -798,7 +798,7 @@ static char *tool_install_package(const cJSON *args, char *err, size_t err_len)
     // Paquet a cle : jamais par l'assistant, ni installation ni mise a jour ;
     // l'utilisateur s'en charge sur la page
     if (package_needs_secret(p)) {
-        snprintf(err, err_len, "Ce paquet demande une clé : l'utilisateur l'installe ou le met à jour depuis Config > Modules");
+        snprintf(err, err_len, "Ce paquet demande une clé : l'utilisateur l'installe ou le met à jour depuis Système > Modules");
         cJSON_Delete(doc);
         return NULL;
     }
@@ -1578,9 +1578,10 @@ static const mcp_tool_t TOOLS[] = {
       "possibles (candidates).",
       NO_ARGS, false, tool_solar_router },
     { "set_solar_router", "Régler le routeur solaire",
-      "Active ou met en veille le routeur (enabled) et/ou modifie ses réglages (config : mêmes champs que "
+      "Arrête le routeur (enabled: false) et/ou modifie ses réglages (config : mêmes champs que "
       "get_solar_router : margin, onDelay, offDelay, manualPause, dayEnd, charger {ieee, enabled}, loads "
-      "[{ieee, name, power, minOn, minOff, from, to, goal, hc}] ; loads remplace toute la liste). Résumer le "
+      "[{ieee, name, power, minOn, minOff, from, to, goal, hc}] ; loads remplace toute la liste). Le routeur "
+      "doit être actif : seul l'utilisateur l'active ou le réactive, depuis Système > Modules. Résumer le "
       "changement à l'utilisateur avant de l'appliquer.",
       "{\"type\":\"object\",\"properties\":{"
       "\"enabled\":{\"type\":\"boolean\"},"
@@ -1778,7 +1779,7 @@ static const mcp_tool_t TOOLS[] = {
     { "install_package", "Installer un paquet",
       "Installe ou met à jour un paquet du catalogue LiXee (voir list_modules) et renvoie les appareils créés. "
       "Active le module Appareils IP s'il le faut. Refusé pour un paquet qui demande une clé (installation et mise à jour) : "
-      "l'utilisateur s'en charge depuis Config > Modules. Avant l'appel, dire à l'utilisateur ce que "
+      "l'utilisateur s'en charge depuis Système > Modules. Avant l'appel, dire à l'utilisateur ce que "
       "le paquet apporte et quels sites Internet il contacte (permissions).",
       "{\"type\":\"object\",\"properties\":{"
       "\"id\":{\"type\":\"string\",\"description\":\"Identifiant du paquet (list_modules)\"},"

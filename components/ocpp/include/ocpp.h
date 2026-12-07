@@ -36,7 +36,9 @@ esp_err_t ocpp_set_enabled(bool on);
 typedef esp_err_t (*ocpp_send_fn)(void *hd, int fd, const char *text);
 /** La connexion est-elle encore un WebSocket ouvert ? */
 typedef bool (*ocpp_alive_fn)(void *hd, int fd);
-void ocpp_set_transport(ocpp_send_fn send, ocpp_alive_fn alive);
+/** Ferme la connexion (borne remplacee, module arrete). */
+typedef void (*ocpp_close_fn)(void *hd, int fd);
+void ocpp_set_transport(ocpp_send_fn send, ocpp_alive_fn alive, ocpp_close_fn close);
 
 /**
  * Nouvelle connexion de la borne cpid (adresse ip). auth : valeur de

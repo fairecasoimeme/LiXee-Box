@@ -471,7 +471,7 @@
         // Deja a jour : le bouton reinstalle la version publiee (issue #60),
         // plus ancienne que l'installee sur une version de developpement
         if (cmp === 0) $('#up-auto-btn').text('Réinstaller').data('ask', 'Réinstaller la version actuelle ?');
-        else $('#up-auto-btn').text('Rétrograder vers la ' + tag).data('ask', 'Rétrograder vers la ' + tag + ', plus ancienne que la version installée (' + current + ') ?');
+        else $('#up-auto-btn').removeClass('btn-primary').addClass('btn-outline-warning').text('Rétrograder vers la ' + tag).data('ask', 'Rétrograder vers la ' + tag + ', plus ancienne que la version installée (' + current + ') ?');
       } else if (tag) {
         box.append($('<div class="alert alert-info small mt-2 mb-0">').text('Nouvelle version disponible : ' + tag + ' (installée : ' + current + ').'));
       }

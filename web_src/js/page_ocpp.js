@@ -73,6 +73,12 @@
         tile('Compteur', c.energy != null ? num(c.energy / 1000, 1) + ' kWh' : '–') +
       '</div>';
     }
+    // Borne approuvee sans mot de passe : un autre poste du reseau local peut
+    // se presenter sous son identifiant tant qu'elle est deconnectee
+    var nopass = c.hasPass ? '' :
+      '<div class="small text-warning-emphasis mb-2">Sans mot de passe OCPP, un autre appareil du réseau local peut se ' +
+        'présenter sous l\'identifiant de cette borne quand elle est déconnectée. Réglez un mot de passe ici (Régler) ' +
+        'et le même dans la borne.</div>';
     var lim = c.limit != null ? c.limit : (c.offered != null ? Math.round(c.offered) : 16);
     var ctrl = c.connected ?
       '<div class="d-flex flex-wrap align-items-center gap-2">' +
@@ -105,7 +111,7 @@
         '<button type="button" class="btn btn-sm btn-outline-danger oc-act ms-auto" data-a="delete" data-id="' + id + '">Retirer la borne</button>' +
       '</div></div>' : '';
 
-    return '<div class="card mb-3"><div class="card-body">' + head + tiles + ctrl + panel + '</div></div>';
+    return '<div class="card mb-3"><div class="card-body">' + head + nopass + tiles + ctrl + panel + '</div></div>';
   }
 
   function render() {

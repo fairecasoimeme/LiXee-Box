@@ -297,7 +297,7 @@
   function saveConfig(payload) {
     $('#mcp-enable, #mcp-tunnel').prop('disabled', true);
     A.postJSON('/api/mcp/config', payload)
-      .done(function(d) { if (onPage()) render(d); })
+      .done(function(d) { A.refreshModules(); if (onPage()) render(d); })
       .fail(function(xhr) {
         A.showAlert(esc(A.apiErrorText(xhr)), 'danger');
         refresh();

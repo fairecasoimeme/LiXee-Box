@@ -1072,7 +1072,7 @@
   }
 
   function renderFluid(o) {
-    var $card = $('#' + o.id + '-card'), $st = $('#' + o.id + '-stats'), $cv = $('#' + o.id);
+    var $card = $('#' + o.id + '-card'), $st = $('#' + o.id + '-stats'), $cv = $('#' + o.id + '-wrap');
     if (S[o.chart]) { try { S[o.chart].destroy(); } catch (e) {} S[o.chart] = null; }
     if (!o.show) { $card.hide(); return; }
     $card.show();
