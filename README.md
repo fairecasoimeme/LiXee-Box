@@ -84,7 +84,7 @@ L'appareil peut être configuré via un site web local
 - Réception d'objets **LoRa 2.4 GHz** en plus du Zigbee, le premier étant le **ZLinky LoRa**
 - Un objet LoRa est traité comme un appareil Zigbee : pages Énergie, historiques, export CSV, MQTT et règles fonctionnent à l'identique
 - Appairage chiffré **AES-128**, jusqu'à 4 émetteurs
-- Page **Réseau → LoRa** avec la qualité de réception (**RSSI / SNR / PDR**)
+- Page **Appareils → LoRa** avec la qualité de réception (**RSSI / SNR / PDR**)
 
 ### 🔗 Pont Matter (à partir de la v3.0)
 - La LiXee-Box devient un **pont Matter** (« bridge ») : jusqu'à **32 appareils** publiés
@@ -192,7 +192,7 @@ Répéter l'opération 3 fois et la LiXee-Box sera réinitialisée
 Le Bluetooth ne s'ouvre de lui-même que sur une box **jamais configurée**. Une box déjà configurée dont le WiFi ne répond pas (box Internet en panne, plus lente à redémarrer après une coupure de courant) réessaie son WiFi en continu, sans ouvrir le Bluetooth : avant, n'importe qui à portée pouvait alors lui imposer son propre WiFi.
 
 Pour changer de WiFi :
-- **WiFi encore joignable**, ou **Ethernet** : page **Réseau** de l'interface web ;
+- **WiFi encore joignable**, ou **Ethernet** : page **Système → Réseau** de l'interface web ;
 - **WiFi injoignable** : la **remise à zéro** ci-dessus (3 branchements), puis LiXee-Assist ;
 - **LiXee-Box Pro** : **appui long de 5 secondes** sur le bouton. La box redémarre avec le Bluetooth ouvert **10 minutes** pour LiXee-Assist ; la configuration (Ethernet, sécurité HTTP) n'est pas touchée.
 
@@ -203,12 +203,12 @@ Si le nouveau WiFi ne permet pas de se connecter, la box revient automatiquement
 Une LiXee-Box en **v2.x** (Arduino) passe en v3 **sans ordinateur**, par sa page de mise à jour.
 
 ### Avant de commencer
-- Faites une **sauvegarde** : **A propos → Sauvegarde**. Elle sert si vous voulez un jour revenir en v2.x.
+- Faites une **sauvegarde** : **Système → Sauvegarde**. Elle sert si vous voulez un jour revenir en v2.x.
 - Faites la mise à jour depuis le **réseau local** (adresse IP de la box), plutôt que par l'accès distant (tunnel).
 - La box doit avoir environ **4,5 Mo libres** pendant l'installation : le paquet (3,6 Mo) et les fichiers qu'il installe cohabitent un moment. La v2.x ne vérifie pas cette place lors d'un envoi manuel : une box très chargée (nombreuses sauvegardes, historiques, journaux de debug) peut se retrouver en v3 avec une interface incomplète.
 
 ### Mise à jour
-- **Manuelle** : téléchargez le fichier `update.tar` de la [release v3](https://github.com/fairecasoimeme/LiXee-Box/releases), puis **A propos → Mise à jour** et envoyez-le
+- **Manuelle** : téléchargez le fichier `update.tar` de la [release v3](https://github.com/fairecasoimeme/LiXee-Box/releases), puis **Système → Mise à jour** et envoyez-le
 - **Automatique** : la box propose la v3 dès qu'elle est publiée comme dernière version
 
 La box redémarre sur la v3. Le premier démarrage dure un peu plus longtemps : il convertit les données. Ne la débranchez pas pendant ce temps.
@@ -234,7 +234,7 @@ Uniquement **par ordinateur** : flashez la v2.x complète (voir la [procédure d
 
 ### A partir de l'interface Web
 
-Cliquer sur "A propos" puis "Mise à jour"
+Aller dans **Système → Mise à jour**
 
 ![Mise à Jour du Firmware](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Update.png)
 
@@ -242,7 +242,7 @@ L'interface de mise à jour vous permet de maintenir votre LiXee-Box à jour ave
 
 #### Templates personnels (à partir de la v3.3)
 
-Une mise à jour remplace les **templates livrés** (dossier `tp/`) : une modification faite directement dans l'un d'eux est perdue. Les templates livrés sont donc en **lecture seule** dans l'interface. Pour modifier un modèle, ouvrez son template dans **Outils → Templates** (mode développeur), choisissez le modèle et cliquez sur **Personnaliser** : il est copié dans les **templates personnels** (dossier `tpu/`), où vous le modifiez. Les mises à jour ne touchent jamais ce dossier.
+Une mise à jour remplace les **templates livrés** (dossier `tp/`) : une modification faite directement dans l'un d'eux est perdue. Les templates livrés sont donc en **lecture seule** dans l'interface. Pour modifier un modèle, ouvrez son template dans **Système → Outils → Templates** (mode développeur), choisissez le modèle et cliquez sur **Personnaliser** : il est copié dans les **templates personnels** (dossier `tpu/`), où vous le modifiez. Les mises à jour ne touchent jamais ce dossier.
 
 - Un modèle personnel remplace celui du fichier livré de **même nom**, modèle par modèle : les autres modèles du fichier continuent de profiter des corrections des nouvelles versions
 - Les nouveaux templates (création, import) vont directement dans les templates personnels
@@ -369,7 +369,7 @@ Chaque appareil Matter est construit à partir des états de son template :
 ## 📱 Interface Utilisateur
 
 ### Jumelage d'Appareils
-À partir de l'interface, aller dans le menu **Réseau → Zigbee**, onglet **Appareils**, puis appuyer sur le bouton **Ajouter**. Pour un objet LoRa, l'assistant est dans **Réseau → LoRa**.
+À partir de l'interface, aller dans le menu **Appareils → Zigbee**, onglet **Appareils**, puis appuyer sur le bouton **Ajouter**. Pour un objet LoRa, l'assistant est dans **Appareils → LoRa** (bouton **Ajouter**).
 
 Sur une box qui n'a encore **aucun appareil**, la page d'accueil ouvre directement l'assistant d'appairage : LoRa si la box a le module LoRa, Zigbee sinon.
 
@@ -393,7 +393,7 @@ Les volets dont le template propose l'action **Position** affichent un **curseur
 ![Curseur de position d'un volet](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Volet_Position.png)
 
 #### État radio des appareils (à partir de la v2.23)
-Quand le dernier envoi vers un appareil a échoué, une **icône discrète** apparaît dans **Réseau → Zigbee** et sur la page **Appareils**. Survolez-la pour voir la cause et la date du dernier contact :
+Quand le dernier envoi vers un appareil a échoué, une **icône discrète** apparaît dans **Appareils → Zigbee** et sur la page **Appareils → Synthèse**. Survolez-la pour voir la cause et la date du dernier contact :
 - **D4** : appareil injoignable, souvent dû à une route cassée (appareil éteint, déplacé ou hors de portée)
 - **E9** : l'appareil n'a pas accusé réception
 - autre code : échec de transmission
@@ -445,8 +445,8 @@ Chaque sous-compteur peut avoir un coefficient de conversion personnalisé (déf
 
 ###### Configuration
 
-* Accédez à la page **Config** --> **Énergie**
-* Dans la section **Sous-compteurs**, cliquez sur **Ajouter**
+* Accédez à la page **Config → Énergie**
+* Dans l'onglet **Sous-compteurs**, cliquez sur **Ajouter**
 * Sélectionnez le device Zigbee disposant de la mesure de consommation
 * Définissez un alias (nom) pour identifier facilement le sous-compteur
 * Choisissez une couleur pour la visualisation dans les graphiques
@@ -498,10 +498,10 @@ L'historique de présence est conservé avec la même granularité que les donn�
 
 ##### Configuration
 
-1. Accédez à la page **Config** --> **Énergie**
-2. Dans l'onglet **Présence**,
+1. Accédez à la page **Config → Énergie**
+2. Dans l'onglet **Graphiques**, section **Présence** :
 3. Sélectionnez le capteur Zigbee à utiliser pour la détection
-4. Activez la fonctionnalité
+4. Cochez **Afficher** et enregistrez
 
 ##### Visualisation
 
@@ -524,16 +524,16 @@ La box relève chaque minute la dernière température connue de chaque sonde et
 
 ##### Configuration
 
-1. Accédez à la page **Config** --> **Énergie**
-2. Dans l'onglet **Température**, cochez les sondes à afficher (4 au plus)
-3. Laissez **Afficher sur le graphique** coché et enregistrez
+1. Accédez à la page **Config → Énergie**
+2. Dans l'onglet **Graphiques**, section **Température**, cochez les sondes à afficher (4 au plus)
+3. Laissez **Afficher** coché et enregistrez
 
 ##### Compatibilité
 Tout device Zigbee reportant le cluster **Temperature Measurement (0x0402)**, attribut **0x0000**. Les sondes LoRa ne sont pas encore prises en charge.
 
 #### Historique détaillé (à partir de la v3.3)
 
-Le bouton **Historique** en haut du tableau de bord **Mesures** --> **Energie** (ou l'icône d'agrandissement, deux flèches, à droite du titre du graphe d'usage) donne accès à tout l'historique enregistré par la box, alors que le tableau de bord reste sur les 24 dernières heures, les 30 derniers jours, les 12 derniers mois et les années.
+Le bouton **Historique** en haut du tableau de bord (**Énergie → Tableau de bord**) (ou l'icône d'agrandissement, deux flèches, à droite du titre du graphe d'usage) donne accès à tout l'historique enregistré par la box, alors que le tableau de bord reste sur les 24 dernières heures, les 30 derniers jours, les 12 derniers mois et les années.
 
 * **Granularités** : heure (un jour), jour (un mois), semaine (12 semaines), mois (une année), année (10 ans).
 * **Navigation** : flèches ‹ › pour la période précédente ou suivante, bouton **Aujourd'hui**, calendrier pour choisir un jour (les jours sans données sont grisés), et **période libre** du … au … (31 jours au plus en vue heure).
@@ -568,7 +568,7 @@ Ces conditions sont nécessaires pour que votre Linky soit en mode **Producteur*
 ![Graphe producteur](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/Lixee-box_producteur.PNG)
 ![Jauge_producteur](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/Lixee-box_puissance_electricite.PNG)
 
-Il suffit donc de paramétrer dans **Config** --> **Energie** puis sélectionner dans l'onglet **Production** le ZLinky qui est mode production.  
+Il suffit donc de paramétrer dans **Config → Énergie** puis sélectionner dans l'onglet **Production** le ZLinky qui est mode production.  
   
 PS : Dans certaines configurations, il y a 2x Linky dont 1x Linky dédié à la production. Il faudra alors brancher et jumeler un autre ZLinky que celui dédié à la consommation
 
@@ -599,9 +599,9 @@ La LiXee-Box reçoit des objets **LoRa 2.4 GHz** en plus du Zigbee. Le premier e
 - Trames **chiffrées AES-128** avec contrôle d'intégrité, jusqu'à **4 émetteurs**
 
 ### Appairage
-1. Allez dans **Réseau → LoRa** et lancez l'assistant d'appairage
+1. Allez dans **Appareils → LoRa** et lancez l'assistant d'appairage
 2. Aucune manipulation particulière n'est nécessaire sur le ZLinky LoRa
-3. Le spreading factor et le canal sont négociés automatiquement ; ils restent réglables dans **Config → LoRa**
+3. Le spreading factor et le canal sont négociés automatiquement ; ils restent réglables dans **Appareils → LoRa → Config**
 
 ### Suivi
 - Fiche de chaque appareil avec la qualité de réception : **RSSI**, **SNR** et taux de réception (**PDR**)
@@ -619,10 +619,10 @@ Le ZLinky LoRa est alimenté par le compteur Linky, qui ne fournit que peu d'én
 **Solution** : mettez le ZLinky LoRa à jour avec le firmware **ZLinky_LoRa_1.1.5+a01d757** ou plus récent. Il attend d'avoir rechargé sa réserve avant de confirmer et adapte sa puissance d'émission à la qualité radio : l'appairage aboutit en **SF11**, sans rien changer sur la box.
 
 **Contournement**, en dernier recours, si le ZLinky LoRa ne peut pas être mis à jour :
-1. Allez dans **Réseau → LoRa → Config**
+1. Allez dans **Appareils → LoRa → Config**
 2. Choisissez **SF10** dans **Spreading Factor**, puis cliquez sur **Appliquer**
 3. Réinitialisez le ZLinky LoRa : **appui de 5 secondes** sur son bouton (indispensable après un appairage raté)
-4. Relancez l'assistant d'appairage (**Réseau → LoRa**) : l'appairage va jusqu'au bout
+4. Relancez l'assistant d'appairage (**Appareils → LoRa**) : l'appairage va jusqu'au bout
 
 Laissez ensuite le réglage en **SF10** : un changement de SF ne s'applique qu'au prochain appairage, et repasser en SF11 imposerait de ré-appairer le ZLinky. La portée en SF10 est un peu plus courte qu'en SF11 ; vérifiez la qualité de réception (**RSSI / SNR / PDR**) sur la fiche de l'appareil.
 
@@ -638,9 +638,9 @@ La LiXee-Box établit une connexion WebSocket sortante vers le serveur [`remote.
 
 ### Activation
 
-> **Prérequis (à partir de la v2.23)** : l'accès sécurisé doit être activé **avec un identifiant et un mot de passe** (**Config** → **Securité**). Sans cela, le tunnel ne peut pas être activé ; s'il l'était déjà, il reste **suspendu** jusqu'à ce que l'accès sécurisé soit configuré. Une box dont l'accès sécurisé était activé sans identifiant ni mot de passe le voit désactivé automatiquement au démarrage.
+> **Prérequis (à partir de la v2.23)** : l'accès sécurisé doit être activé **avec un identifiant et un mot de passe** (**Système → Sécurité**). Sans cela, le tunnel ne peut pas être activé ; s'il l'était déjà, il reste **suspendu** jusqu'à ce que l'accès sécurisé soit configuré. Une box dont l'accès sécurisé était activé sans identifiant ni mot de passe le voit désactivé automatiquement au démarrage.
 
-1. Accédez à la page **Config** → **Tunnel**
+1. Accédez à la page **Système → Tunnel**
 2. Entrez le code d'activation à 6 chiffres fourni par LiXee
 3. Cliquez sur **Activer**
 4. Lorsque le statut passe à **Connecté**, l'URL d'accès distant s'affiche automatiquement
@@ -672,7 +672,7 @@ Le **thermostat virtuel** transforme la LiXee-Box en régulateur de température
 - **Hors-gel**, forçage manuel marche/arrêt, anti-court-cycle, sécurité capteur HS
 - Vignettes **cadran circulaire** temps réel (consigne, écart visualisé, état de l'actionneur)
 
-Configuration dans **Config → Thermostat**, visuel temps réel dans **Mesures → Thermostat**.
+Configuration dans **Config → Thermostats**, visuel temps réel dans **Énergie → Thermostats**.
 
 ![Cadran thermostat — climatisation](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_climatisation.jpg)
 ![Cadran thermostat — chauffage](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_chauffage.jpg)
@@ -684,13 +684,13 @@ Configuration dans **Config → Thermostat**, visuel temps réel dans **Mesures 
 Un **groupe d'actions** est un bouton qui déclenche **plusieurs actions sur des appareils différents** en un seul clic : « Fermeture des volets », « Absence », « Nuit »…
 
 ### Utilisation
-- Les groupes s'affichent en **tête de la page Appareils** : un clic lance toutes leurs actions
+- Les groupes s'affichent en tête de la page **Appareils → Synthèse** : un clic lance toutes leurs actions
 - Ils peuvent aussi être déclenchés par une **règle** : action de type « Groupe d'actions », en « alors » comme en « sinon »
 
 ![Groupes d'actions sur la page Appareils](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Groupes_Actions_Barre.png)
 
 ### Création
-Allez dans **Config** → **Groupes d'actions**, puis :
+Allez dans **Config → Groupes d'actions**, puis :
 1. Cliquez sur **Ajouter un groupe**
 2. Donnez-lui un **nom** et choisissez une **icône** avec le bouton placé à côté du nom : 56 icônes domotiques en 9 thèmes (volets, température, éclairage, sécurité…)
 3. Ajoutez les **actions** : un appareil et l'une de ses actions (ex. volet → DOWN, prise → OFF, volet → Position 30 %)
@@ -708,9 +708,9 @@ Allez dans **Config** → **Groupes d'actions**, puis :
 
 ## Les règles (automatismes)
 
-> **Documentation complète** : voir [RULES.md](RULES.md) pour le guide détaillé de toutes les fonctionnalités (9 types de conditions, 4 types d'actions, exemples, variables de notification, etc.)
+> **Documentation complète** : voir [RULES.md](RULES.md) pour le guide détaillé de toutes les fonctionnalités (11 types de conditions, 6 types d'actions, exemples, variables de notification, etc.)
 
-Pour accéder à toutes les règles, il faut suivre **Config** --> **Règles**
+Pour accéder à toutes les règles, il faut suivre **Config → Règles**
 La page permet de suivre la liste des règles avec leur état et la date de dernière exécution.
 Vous pourrez **créer**, **modifier** ou **supprimer** une règle.
 
@@ -1886,7 +1886,7 @@ Deux façons d'intégrer la LiXee-Box, utilisables ensemble :
 
 **LiXee-Box** est compatible avec la découverte MQTT de Home Assistant.
 
-Allez simplement dans le menu **Passerelle** --> **MQTT** et activez la fonctionnalité
+Allez simplement dans le menu **Passerelle → MQTT** et activez la fonctionnalité
 
 <img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-GW_config_MQTT.png" width="800">  
 
@@ -1900,7 +1900,7 @@ Remplissez le formulaire :
 Puis choisissez **Home Assistant (auto-discovery)** et cliquez sur **Sauvegarder**  
 Attendez un moment et si tout est correct, l'icône de connexion deviendra verte.
 
-Ensuite, allez dans le menu **Réseau** --> **Zigbee** (ou **Réseau** --> **LoRa** pour un objet LoRa)
+Ensuite, allez dans le menu **Appareils → Zigbee** (ou **Appareils → LoRa** pour un objet LoRa, **Appareils → IP** pour un appareil IP)
 
 Pour chaque appareil, un nouveau bouton **MQTT Discover** apparaît. Veuillez cliquer dessus pour créer un nouveau périphérique sur HA. Et voilà.
 <div align='center'><img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-GW_Devices_mqtt_discover.png" width="320">  </div>

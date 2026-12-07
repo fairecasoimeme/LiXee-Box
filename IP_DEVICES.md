@@ -119,27 +119,17 @@ Un point d'entrée : `esp_err_t ipdev_send_action(uint64_t ieee, int command, ui
 
 Il n'y a pas d'ajout dans la table Zigbee (`zigate_devices`). Ce serait plus court, mais la scrutation, les liaisons et la découverte radio essaieraient alors de parler à ces appareils par la radio.
 
-## 6. Réveil (remontée immédiate) **[À VALIDER]**
+## 6. Réveil (remontée immédiate) : non réalisé
 
-- L'appareil appelle la box quand son état change :
-  - Tasmota : règle `WebSend` ;
-  - Shelly : « Actions » (URL appelée sur changement d'état).
-- **Route :** `GET /api/ip/wake?id=<clé>&k=<clé de réveil>`. Elle ne transporte aucune donnée : elle déclenche seulement un relevé immédiat de l'appareil. On a donc un seul format à maintenir (le relevé) et rien à analyser de ce que l'appareil envoie.
-- **Sécurité :**
-  - clé aléatoire de 128 bits par appareil ;
-  - réseau local seulement ;
-  - **refusée via le tunnel** ;
-  - au plus un réveil par appareil toutes les 2 s.
-  - Elle passe sans session HTTP, puisque l'appareil ne peut pas se connecter : la clé tient lieu d'authentification.
-- La page de l'appareil affiche la commande prête à copier (règle Tasmota, URL d'action Shelly).
+Une route de réveil appelée par l'appareil à chaque changement d'état (Tasmota `WebSend`, « Actions » Shelly) avait été envisagée. Elle n'a pas été réalisée : il n'y a pas de route `/api/ip/wake`. La box relève chaque appareil à son intervalle (15 s par défaut), et aussitôt après une commande ; `POST /api/ip/poll {id}` demande un relevé immédiat.
 
 ## 7. Pages
 
-- **Réseau → « Appareils IP »**, à côté de LoRa :
+- **Appareils > IP**, à côté de LoRa :
   - liste avec IP, modèle, état, dernier relevé et erreurs ;
   - ajout par IP, avec **détection automatique du modèle** et choix manuel possible ;
   - test de connexion, identifiants, intervalle ;
-  - URL de réveil, suppression.
+  - suppression.
 - **Appareils :** les appareils IP apparaissent avec la mention « IP », comme le LoRa (`"radio":"ip"` dans `/api/zigbee/devices/full`). Fiche, alias et actions sont communs.
 - **Config Énergie → sous-compteurs :** une prise IP avec un index (0702/0000) est proposée, comme un compteur Zigbee.
 
@@ -148,38 +138,43 @@ Il n'y a pas d'ajout dans la table Zigbee (`zigate_devices`). Ce serait plus cou
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/api/ip/devices` | liste et état |
+| GET | `/api/ip/models` | modèles connus (choix manuel) |
+| GET | `/api/ip/model?key=` | définition d'un modèle (§15) |
 | POST | `/api/ip/probe` `{ip, port, user, pass}` | détection : modèle proposé, MAC, nom |
 | POST | `/api/ip/add` `{ip, port, model, user, pass, interval}` | ajout |
 | POST | `/api/ip/update` `{id, ...}` | modification (identifiants vides : inchangés) |
 | POST | `/api/ip/delete` `{id, removeData}` | suppression (et endpoint Matter) |
 | POST | `/api/ip/poll` `{id}` | relevé immédiat |
-| GET | `/api/ip/wake?id=&k=` | réveil (§6) |
+| POST | `/api/ip/enable` `{enabled}` | active ou coupe le module |
+| POST, GET | `/api/ip/scan` | recherche sur le réseau local, puis avancement et appareils trouvés |
+| POST | `/api/ip/fetch`, `/api/ip/model` | page « Créer un modèle » (§15) |
+| GET, POST | `/api/ip/fbx/*` | Freebox (§16) |
 
-Toutes ces routes demandent la session (sauf `/api/ip/wake`) et passent par les contrôles du tunnel. Les routes `POST` font des requêtes HTTP vers le réseau local depuis la box. Via le tunnel, `/api/ip/probe` est donc limitée à des adresses **privées** (RFC 1918), pour que la box ne serve pas à sonder Internet.
+Toutes ces routes demandent la session et passent par les contrôles du tunnel. Les routes `POST` font des requêtes HTTP vers le réseau local depuis la box. Via le tunnel, `/api/ip/probe` est donc limitée à des adresses **privées** (RFC 1918), pour que la box ne serve pas à sonder Internet.
 
 ## 9. Activation et coût
 
 - **Compilation :** option Kconfig `LIXEE_IP_DEVICES`, activée par défaut. Désactivée, rien n'est compilé.
-- **Exécution :** module désactivé par défaut (`modules.ip` dans `/api/system/info`), activé depuis Config > **Modules** (§18) ou la page Appareils IP. Désactivé, la tâche n'est pas créée et le menu Appareils IP est masqué.
+- **Exécution :** module désactivé par défaut (`modules.ip` dans `/api/system/info`), activé depuis Système > **Modules** (§18) ou la page Appareils > IP. Désactivé, la tâche n'est pas créée et le menu Appareils > IP est masqué.
 - **Ressources :** une tâche, environ 10 Ko de RAM interne pendant un échange, environ 1 Ko de PSRAM par appareil. Au plus **32 appareils**.
 
 ## 10. Points validés (21/11/2026, priorité aux Shelly)
 1. Templates dans `data/tp/ip.json`, au même format que les templates Zigbee, avec des champs `http` (§3), plutôt qu'un dossier à part.
 2. Clé = EUI-64 dérivé de la MAC (§2).
 3. Pas d'ajout dans la table Zigbee : un point d'entrée `ipdev_send_action()` branché aux 5 endroits du §5.
-4. Réveil par `/api/ip/wake` qui ne fait que déclencher un relevé (§6). Il est refusé via le tunnel et authentifié par une clé propre à chaque appareil.
+4. Réveil par `/api/ip/wake` qui ne fait que déclencher un relevé (§6). Abandonné : non réalisé.
 5. Premier lot : Tasmota (relais, prise avec mesure, capteurs simples), Shelly Gen2 / Plus et Shelly Gen1. ESPHome plus tard.
 6. Module désactivé par défaut, au plus 32 appareils, relevé toutes les 15 s par défaut.
 
 ## 11. Découpage proposé
 - **Lot 1 :**
   - composant `ip_devices` (liste, tâche de relevé, templates `http`, `process_attribute`) ;
-  - routes `/api/ip/*` sauf le réveil ;
+  - routes `/api/ip/*` ;
   - page « Appareils IP » ;
   - apparition dans Appareils ;
   - actions On/Off/Toggle depuis la fiche et les règles.
 - **Lot 2 :** délestage, thermostats, Matter, sous-compteurs.
-- **Lot 3 :** réveil `/api/ip/wake`, autres templates (capteurs Tasmota, ESPHome).
+- **Lot 3 :** autres templates (capteurs Tasmota, ESPHome). Le réveil `/api/ip/wake` n'a pas été réalisé (§6).
 
 ## 12. État du lot 1 (21/11/2026)
 
@@ -195,7 +190,7 @@ Toutes ces routes demandent la session (sauf `/api/ip/wake`) et passent par les 
   - `Shelly-Gen2-PM`, `Shelly-Gen2`, `Shelly-Gen1-PM`, `Shelly-Gen1` ;
   - `Tasmota-Prise`, `Tasmota-Relais`.
 - **Routes `/api/ip/*`** (`web_ipdev.cpp`) : `devices`, `models`, `probe`, `add`, `update`, `delete`, `poll`, `enable`.
-- **Page « Appareils IP »** (`page_ipdev.js`, menu Réseau).
+- **Page « Appareils IP »** (`page_ipdev.js`, menu Appareils > IP).
 - **Page Appareils** : étiquette « IP », pastille « injoignable », fiche, boutons d'action.
 - **Commandes** : éditeur de règles et groupes d'actions (listes et exécution `rules_exec.cpp`).
 
@@ -274,7 +269,7 @@ Toutes ces routes demandent la session (sauf `/api/ip/wake`) et passent par les 
 
 Testé contre un faux go-e (serveur Python reproduisant l'API) : détection, numéro de série, relevés, ON/OFF, forçage et courant réglé relus. **Pas encore testé sur un vrai chargeur.**
 
-**Outils MCP** (assistant IA, page Config > Assistants IA) :
+**Outils MCP** (assistant IA, page Système > Assistants IA) :
 - lecture : `get_ip_models`, `get_ip_model` (modèle livré ou personnel, sert d'exemple) ;
 - droit avancé : `fetch_ip_device_api` (GET d'une adresse du réseau local, 8 Ko au plus), `save_ip_model` (vérifie puis écrit `tpu/ip.json`, recharge les modèles par la tâche `ipdev`), `add_ip_device`.
 
@@ -282,7 +277,7 @@ Testé contre un faux go-e (serveur Python reproduisant l'API) : détection, num
 
 ## 15. Page « Créer un modèle » (28/11/2026)
 
-Réseau > Appareils IP > « Créer un modèle » (`#ipModel`, `page_ipmodel.js`), pour un appareil qui a une API HTTP en JSON :
+Appareils > IP > Modèles, ou lien « Créer un modèle » (`#ipModel`, `page_ipmodel.js`), pour un appareil qui a une API HTTP en JSON :
 1. **Interroger** une URL de l'appareil (`POST /api/ip/fetch {ip, port, path, auth, user, pass}` : corps JSON, taille, durée ; 8 Ko au plus) ;
 2. **choisir le rôle** de chaque champ lu : marche/arrêt (avec textes allumé/éteint si la valeur est du texte), puissance, tension, courant, index (Wh ou kWh), température, humidité, autre valeur (unité, décimales), identité (MAC ou numéro de série, une seule), nom, détection. La MAC, le numéro de série et le nom sont proposés d'après le nom du champ ;
 3. **commandes** GET (ON, OFF, TOGGLE, action à valeur `{value}`, autres), avec un bouton Tester qui envoie vraiment la commande ;
@@ -296,7 +291,7 @@ Testé sur la Pro avec une fausse TV Google TV (`/setup/eureka_info` du Chromeca
 
 ## 16. Pilote Freebox (28/11/2026)
 
-Page Config > **Freebox** (`#freebox`, `page_freebox.js`). Le pilote (`components/ip_devices/fbx.cpp`) parle à l'API locale Freebox OS ; la Freebox et chaque téléphone suivi sont des **appareils IP ordinaires** (modèles `Freebox` et `Freebox-Presence`, `"driver":"freebox"`), donc fiche, règles, délestage, Matter et MCP sans code de plus. Le relevé appelle `fbx_fetch()` au lieu d'un GET HTTP : il rend un JSON synthétique auquel s'appliquent les chemins du modèle. Les actions `fbx:wifi_on`, `fbx:wifi_off`, `fbx:reboot` passent par `fbx_action()`.
+Page **Freebox** (`#freebox`, `page_freebox.js`), sans entrée de menu : carte Freebox de Appareils > IP > Config, bouton « Configurer ». Le pilote (`components/ip_devices/fbx.cpp`) parle à l'API locale Freebox OS ; la Freebox et chaque téléphone suivi sont des **appareils IP ordinaires** (modèles `Freebox` et `Freebox-Presence`, `"driver":"freebox"`), donc fiche, règles, délestage, Matter et MCP sans code de plus. Le relevé appelle `fbx_fetch()` au lieu d'un GET HTTP : il rend un JSON synthétique auquel s'appliquent les chemins du modèle. Les actions `fbx:wifi_on`, `fbx:wifi_off`, `fbx:reboot` passent par `fbx_action()`.
 
 **API Freebox OS** (https://dev.freebox.fr/sdk/os/) :
 - découverte `GET http://<freebox>/api_version` (`api_base_url`, `api_version`, `uid` = numéro de série → clé, `device_name`) ; c'est aussi la détection du modèle `Freebox` ;
@@ -311,7 +306,7 @@ WiFi et redémarrage demandent le droit **Modification des réglages**, accordé
 
 **Configuration** : `/littlefs/config/freebox.json` (`host`, jeton d'application sous la clé `key`, masquée par l'API fichiers, `awayMin`, état de l'autorisation), `enabled`).
 
-**Module optionnel** : la Freebox s'active dans Config > **Modules** (§18) et nécessite Appareils IP. Inactive (défaut, sauf si un jeton existait déjà) : aucun appel à la Freebox, modèles Freebox ignorés par la détection, routes `POST /api/ip/fbx/*` refusées, menu masqué ; les appareils Freebox restent dans la liste mais ne sont plus relevés.
+**Module optionnel** : la Freebox s'active dans Système > **Modules** (§18) et nécessite Appareils IP. Inactive (défaut, sauf si un jeton existait déjà) : aucun appel à la Freebox, modèles Freebox ignorés par la détection, routes `POST /api/ip/fbx/*` refusées, menu masqué ; les appareils Freebox restent dans la liste mais ne sont plus relevés.
 
 **Routes** (`web_ipdev.cpp`) : `GET /api/ip/fbx/status`, `GET /api/ip/fbx/hosts` ; `POST /api/ip/fbx/setup {host}`, `authorize`, `hosts` (actualisation), `track {ref, mac, name, on}`, `config {awayMin}`, `forget`. Les opérations réseau sont confiées à la tâche `ipdev` (`ip_devices_fbx_op`).
 
@@ -323,7 +318,7 @@ Une mesure d'un modèle devient modifiable avec `"writable": true` et `"set"` : 
 
 Modèle go-e : **courant de charge** (`amp`), **forçage** (`frc` 0 auto, 1 arrêt, 2 marche) et **phases** (`psm` 0 auto, 1 monophasé, 2 triphasé, ajouté au relevé) sont réglables. Testé contre le faux go-e : écritures par la route et par le bouton de la fiche, valeurs relues ; refus d'une mesure non réglable et d'une valeur non numérique.
 
-## 18. Page Config > Modules (28/11/2026)
+## 18. Page Système > Modules (28/11/2026)
 
 Page `#configModules` (`page_modules.js`), routes `GET/POST /api/modules` (`components/webserver/web_modules.cpp`). Premier niveau des plugins : on n'active que les modules utiles, un module inactif ne démarre ni tâche ni connexion et ses menus sont masqués (`data-mod` dans `index.html`, d'après `/api/system/info` → `modules`). Les réglages et appareils sont conservés.
 

@@ -53,7 +53,7 @@ Le cadran affiche l'état **réel** de la clim (pas seulement la dernière comma
 | System Mode | Mode actif (HEAT/COOL/OFF…) | 0x001C |
 | Running Mode | Vraie action en cours | 0x001E |
 
-Si ces attributs ne remontent pas, **ré-appairez l'appareil** ou configurez le Configure Reporting depuis l'interface Zigbee de la LiXee-Box (Réseau → Zigbee → appareil → Configurer).
+Si ces attributs ne remontent pas, **ré-appairez l'appareil** ou configurez le Configure Reporting depuis l'interface Zigbee de la LiXee-Box (Appareils → Zigbee → fiche de l'appareil → **Reconfigurer**).
 
 > Un rapport manquant se traduit par un cadran figé ou un statut « Régule » même quand la clim tourne.
 
@@ -61,7 +61,7 @@ Si ces attributs ne remontent pas, **ré-appairez l'appareil** ou configurez le 
 
 ## 3. Configurer la zone — pas à pas
 
-Dans **Config → Thermostat**, cliquez **« + »** pour créer une zone ou **✏️** pour en modifier une.
+Dans **Config → Thermostats**, cliquez **« + »** pour créer une zone ou **✏️** pour en modifier une.
 
 ### 3.1 Mode de régulation
 
@@ -240,7 +240,7 @@ Le même ordre de priorité que pour le chauffage s'applique :
 
 ## 10. Lire le cadran d'une zone clim
 
-Dans **Mesures → Thermostat** :
+Dans **Énergie → Thermostats** :
 
 ![Cadran — climatisation (rafraîchissement)](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_climatisation.jpg)
 

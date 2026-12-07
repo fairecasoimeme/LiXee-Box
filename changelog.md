@@ -1,5 +1,94 @@
 # Changelog
 
+## v3.4
+
+### Énergie
+- **Vérifier ma facture** (page Économies) : index du compteur à minuit au début et à la fin de la période, comparés cadran par cadran aux index saisis de la facture, puis consommation et montants ligne à ligne (consommation, accise, abonnement et CTA au prorata, HT, TVA, TTC) avec l'écart de chaque ligne ; une période dont un jour n'a pas de relevé est refusée
+- **Index de minuit** : chaque nuit, l'archive fige l'index de chaque cadran, comme l'index quotidien d'Enedis
+- **Jour de relevé** (Config Énergie) : le mois en cours de la page Économies, le budget et le coût du mois des règles suivent le cycle de facturation
+- **Prix saisis HT ou TTC** (Config Énergie) avec le taux de TVA : en HT, la box ajoute la TVA au kWh, à l'abonnement, à l'accise et à la CTA partout où elle calcule un coût ; avertissement quand l'abonnement n'est pas saisi
+- **Degrés-jours (DJU)** : températures Open-Meteo à la position de la box (ou d'une sonde), part du chauffage dans la consommation, et verdict du mois (écart dû à la météo ou aux habitudes) avec graphe en cascade et aide « Qu'est-ce que le DJU ? »
+- **Page Économies en trois onglets** : En ce moment, Consommation, Contrat et facture ; alertes au-dessus, pastille sur un onglet fermé qui a un conseil
+- **Délestage par paliers** (Config → Délestage) : prises, bornes de recharge OCPP, routeur solaire et thermostats coupés palier par palier ; déclenchement sur le filtre de coupure du Linky (1,3 × l'abonnement), sur le signal du compteur ou sur la moyenne d'une minute ; journal et bilan du mois
+- **Abonnement** jugé sur le filtre du Linky (SMAXSN ou calcul de la box)
+- **Frises marche / arrêt des prises** (Zigbee et IP) sous le graphique de puissance, le graphe d'usage et dans la page Historique : minutes sur 48 h, heures sur 31 jours
+- **Config Énergie refondue** en 6 onglets (Électricité, Production, Gaz, Eau, Sous-compteurs, Graphiques) ; les prix affichés suivent le contrat lu sur le Linky avec leur nom (Heures creuses, Tempo bleu…)
+- **Budget mensuel** saisi dans Config Énergie → Facture et budget, avec un lien depuis la ligne Budget des graphes, le tableau de bord, Notifications et Économies ([#137](https://github.com/fairecasoimeme/LiXee-Box/issues/137))
+- **Sous-compteurs** : catégorie (chauffage, eau chaude, électroménager…) ([PR #117](https://github.com/fairecasoimeme/LiXee-Box/pull/117)) ; nom, catégorie et couleur modifiables sur la ligne
+- **Sondes de température IP** (paquet Météo, Shelly…) dans les graphes d'usage et l'historique, nommées comme leur fiche
+- **Export CSV du graphe d'usage** complété des températures, de la présence et des prises, comme l'export de la page Historique
+- **Triphasé en TIC historique** : la PAPP n'est répartie sur les phases qu'à l'arrivée des nouvelles intensités (un pic ne prend plus l'ancien prorata)
+- **Graphique de puissance avec injection** : les aires partent de zéro au lieu du bas de l'axe ([#131](https://github.com/fairecasoimeme/LiXee-Box/issues/131))
+- **Notifications** : page refondue en onglets (un interrupteur et une explication par alerte) ; la consommation anormale donne l'écart réel, la moyenne des 7 jours et le seuil ([#123](https://github.com/fairecasoimeme/LiXee-Box/issues/123)) ; l'alerte gel accepte les appareils IP qui mesurent une température
+
+### Bêta
+- **Routeur solaire** (**bêta**, Config → Routeur solaire) : prises et relais Zigbee (Tuya compris) ou IP allumés sur le surplus du Linky, par priorité, avec durées minimales, plage horaire et objectif journalier complété en heures creuses ; le délestage reste prioritaire. Une borne go-e peut charger sur le surplus (la box lui envoie la puissance réseau toutes les 5 s). Bandeau sur le tableau de bord
+- **Passerelle OCPP 1.6J** (**bêta**, Passerelle → Bornes OCPP) : la box sert de serveur central aux bornes de recharge de toutes marques ; une nouvelle borne attend votre approbation, puis devient un appareil (mesures, démarrage / arrêt, limite de courant) utilisable dans les règles, le délestage et Matter. Le mot de passe OCPP est facultatif : sans lui, la page le signale, car un autre appareil du réseau local pourrait se présenter sous l'identifiant d'une borne déconnectée (une borne connectée ne peut plus être remplacée que depuis sa propre adresse). Coupée avec le module Appareils IP
+
+### Appareils IP
+- **Nouveau module Appareils IP** (HTTP) : appareils Shelly, Tasmota et autres pilotés par des modèles, utilisables dans les règles, les groupes d'actions, le délestage, les thermostats (commande et sonde), les sous-compteurs et le pont Matter
+- **Page Appareils → IP** au dessin des pages Zigbee et LoRa : fiches avec valeurs en direct, commandes et MQTT Discover ; recherche sur le réseau local avec ajout en un clic ([#127](https://github.com/fairecasoimeme/LiXee-Box/issues/127))
+- **Modèles livrés** : Shelly Pro 3EM (triphasé), prise Tasmota (avec facteur de puissance), borne go-e Charger, volets Shelly Plus / Pro 2PM, 2PM Gen3 et 2.5 en mode volet (ouvrir, fermer, stop, position)
+- **Créer un modèle** : page d'exploration de l'API de l'appareil ; mesures réglables, actions à valeur, identité par numéro de série, décalage (`offset`) ([#139](https://github.com/fairecasoimeme/LiXee-Box/issues/139)), valeur par défaut, heures (`type: time`), variables de date et d'heure ; modèles rechargés dès l'écriture d'un fichier `tp/` ou `tpu/` ([#128](https://github.com/fairecasoimeme/LiXee-Box/issues/128))
+- **Freebox** : débits, WiFi, redémarrage et présence des téléphones (Appareils → IP → Config) ; température des Freebox récentes ([#132](https://github.com/fairecasoimeme/LiXee-Box/issues/132)) ; nom du serveur TLS envoyé et vérifié ([#129](https://github.com/fairecasoimeme/LiXee-Box/issues/129))
+- **Services Internet** : modèles HTTPS avec jeton OAuth2 ou identifiants, respect du quota du service (EcoWatt : une requête par 15 min), données ouvertes relevées dès l'installation
+
+### Paquets
+- **Catalogue signé** (Système → Modules) : installation et mise à jour de paquets vérifiés, ou depuis un fichier ; réglages et clés jamais renvoyés par la box ; un paquet installé depuis un fichier peut être remplacé par sa version vérifiée en gardant ses appareils, leur historique et leur endpoint Matter
+- **Paquets** : Météo, EcoWatt (RTE), Qualité de l'air, Intensité carbone, Prévision solaire, Zendure ; la Freebox devient un paquet livré avec le firmware. Icône du paquet sur ses appareils, lien « Données : … » vers la source quand elle l'exige
+- **Sécurité des paquets** : hôtes Internet publics seulement, permission de commande respectée, retour à une version plus ancienne refusé, secret enregistré réservé aux mêmes destinations
+
+### Règles
+- **Action « Écrire un attribut »** : attribut Zigbee (standard ou constructeur), DP Tuya ou valeur réglable d'un appareil IP
+- **Condition Soleil** : lever ou coucher du soleil ± décalage en minutes, calculés par la box sans Internet à partir de sa position (Système → Horloge, reprise possible du paquet Météo)
+- **Condition « Appareil »** (et non plus « Appareil Zigbee ») : la liste comprend les appareils IP
+
+### Thermostats
+- **Type d'installation** (convecteur, plancher chauffant PAC, clim réversible PAC air-air) et bouton « Pré-remplir » des réglages TPI ; avertissement contre la coupure d'une clim par une prise ([#81](https://github.com/fairecasoimeme/LiXee-Box/issues/81), [PR #118](https://github.com/fairecasoimeme/LiXee-Box/pull/118))
+- **Consigne d'absence** par zone (option, chauffage et froid) et **délai avant absence** réglable, avec un capteur de présence ([#61](https://github.com/fairecasoimeme/LiXee-Box/issues/61), [PR #62](https://github.com/fairecasoimeme/LiXee-Box/pull/62))
+- **Capteur de présence** toujours proposé dans la liste après un redémarrage ([#72](https://github.com/fairecasoimeme/LiXee-Box/issues/72), [PR #136](https://github.com/fairecasoimeme/LiXee-Box/pull/136))
+
+### Pont Matter
+- **Appareils multi-voies** : un endpoint ponté par voie (deux relais de l'Aqara T2, deux sondes…), jusqu'à 8 voies ([#120](https://github.com/fairecasoimeme/LiXee-Box/issues/120))
+- **Appareils IP pontés** : mesures, On/Off et volets commandés depuis les contrôleurs ; listés sur la page Matter
+- **Prévision solaire retirée du pont** : clé `"matter": 0` des templates pour ce qui n'est pas une mesure ([#141](https://github.com/fairecasoimeme/LiXee-Box/issues/141))
+- **Thermostat virtuel** : présence et consignes d'absence (feature OCC) ([#61](https://github.com/fairecasoimeme/LiXee-Box/issues/61), [PR #62](https://github.com/fairecasoimeme/LiXee-Box/pull/62)) ; jusqu'à 3 presets personnalisés par zone créés depuis un contrôleur, listés sur la fiche de zone ([#80](https://github.com/fairecasoimeme/LiXee-Box/issues/80), [PR #83](https://github.com/fairecasoimeme/LiXee-Box/pull/83))
+- **Facteur de puissance** publié quand l'appareil le fournit ([PR #116](https://github.com/fairecasoimeme/LiXee-Box/pull/116))
+- **Compteurs triphasés** : puissance active totale, et tension / courant de la première phase alimentée (un compteur sur la seule phase C n'affiche plus « Inconnu »)
+- **Intensité carbone** du réseau publiée (cluster Electrical Grid Conditions) ([#134](https://github.com/fairecasoimeme/LiXee-Box/issues/134))
+- **Capteur de qualité de l'air** : PM2.5, PM10, NO2, ozone et indice de qualité
+- Page Matter : « Appareils pontés » au lieu de « Appareils bridés » ([#126](https://github.com/fairecasoimeme/LiXee-Box/issues/126))
+
+### Zigbee
+- **Appareils à plusieurs endpoints** : chaque endpoint et ses clusters sont enregistrés et gardés aux redémarrages, commandes et lectures envoyées à l'endpoint qui porte le cluster ; le template générique n'invente plus d'humidité ni de pile ([#56](https://github.com/fairecasoimeme/LiXee-Box/issues/56), [#72](https://github.com/fairecasoimeme/LiXee-Box/issues/72))
+- **Redécouvrir un appareil** resté en Device ID 0000 : bouton sur la fiche, et redécouverte automatique d'un appareil jamais décrit ([PR #100](https://github.com/fairecasoimeme/LiXee-Box/pull/100))
+- **Carte du réseau** : onglet Réseau de la page Zigbee, tables de voisinage du coordinateur et des routeurs
+- **ZiGate muette détectée** ([#125](https://github.com/fairecasoimeme/LiXee-Box/issues/125)) : redémarrage matériel du module radio sur la LiXee-Box Pro, notification (débrancher, rebrancher) sur la ZiWiFi32 ; le bandeau du ZLinky indique si la clé Zigbee est en cause
+- **Bandeaux discrets** : un appareil qui revient garde ses réglages sans reconfiguration ; étapes de configuration et erreurs affichées seulement pendant un appairage ou après une commande ; bandeaux effacés au bout de 30 s
+- **Mesure invalide** (sonde absente) affichée « - » au lieu de -327,68 °C, ni publiée ni convertie
+- **Commande de niveau** (0 à 100 %) : curseur sur la fiche et valeur dans l'éditeur de règles
+- **ZLinky** : lectures périodiques réparées quand un ancien firmware avait enregistré des clusters erronés
+- **Nouveau template** : compteur Tuya SDM02V1 (TS0601 / _TZE284_78ioiaml) ([#101](https://github.com/fairecasoimeme/LiXee-Box/issues/101), [PR #121](https://github.com/fairecasoimeme/LiXee-Box/pull/121))
+- **Icônes** : capteurs de présence SONOFF et Aqara FP1, icônes par défaut des capteurs de luminosité et de température / humidité ; icône de la technologie pour un appareil sans image ([#122](https://github.com/fairecasoimeme/LiXee-Box/issues/122))
+
+### Interface
+- **Nouveaux menus** : Énergie, Appareils (Synthèse, Zigbee, LoRa, IP), Passerelle (MQTT, WebPush, Matter, Bornes OCPP), Config, Système
+- **Système → Modules** : activer seulement ce qui sert (Matter, Appareils IP, Freebox, Assistants IA, MQTT, Web Push…) ; un module inactif ne démarre pas et ses menus sont masqués. État du système : nombre de modules actifs
+- **Icône du menu** devant le titre de chaque page ; titres et libellés alignés sur les menus
+- **Affichage** : cases à cocher et interrupteurs remis à leur forme, plus de défilement horizontal sur les pages Appareils, textes longs gardés dans les fiches IP, page Matter lisible sur petit écran (interrupteur « Dans Matter » en premier), carte Eau ou Gaz sans données sans grand cadre vide
+- **IP fixe** : en décochant DHCP, adresse, masque, passerelle et DNS en cours préremplis ([#133](https://github.com/fairecasoimeme/LiXee-Box/issues/133))
+
+### Assistants IA
+- **Serveur MCP** (Système → Assistants IA) : Claude, ChatGPT, Mistral Vibe… lisent et commandent la box (appareils, énergie, règles, modèles IP, délestage, routeur solaire, bornes de recharge) ; jeton révocable en local, OAuth par le tunnel ; aide d'installation pour chaque assistant
+- **Modules et paquets** : l'assistant liste les modules et installe un paquet du catalogue, jamais un paquet qui demande une clé
+
+### Sécurité
+- **Réseau local** : plus de CORS ouvert à toute origine, requêtes venues d'un autre site refusées, protection contre le rebinding DNS sans mot de passe (accès par IP, nom sans point ou .local), essais du mot de passe HTTP freinés
+- **Modèles IP** limités à un chemin local de l'appareil (les identifiants ne peuvent plus partir vers un autre serveur) ; découverte Zigbee plafonnée à 16 endpoints par appareil
+
+### Système
+- **Mémoire interne** : environ 30 Ko de RAM interne libérés ; diagnostic par `GET /api/system/memory`
+
 ## v3.3
 
 ### Énergie

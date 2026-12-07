@@ -1,6 +1,6 @@
 # Paquets (niveau 2 des modules)
 
-Page **Config > Modules**, section **Paquets**. Un paquet est un fichier JSON, sans code, qui étend la box sans recompiler le firmware. Le format est décrit dans le dépôt du catalogue (`LiXee-Box-packages`, README).
+Page **Système > Modules**, section **Paquets**. Un paquet est un fichier JSON, sans code, qui étend la box sans recompiler le firmware. Le format est décrit dans le dépôt du catalogue (`LiXee-Box-packages`, README).
 
 ## 1. Ce qu'un paquet apporte
 
@@ -52,7 +52,7 @@ Page **Config > Modules**, section **Paquets**. Un paquet est un fichier JSON, s
 
 ## 5. Freebox
 
-La Freebox n'est plus un module de Config > Modules mais un paquet livré (`freebox`, sans réglage). Ses modèles ont quitté `tp/ip.json`. Au démarrage, une box qui utilisait la Freebox reçoit le paquet sans rien perdre : soit l'accès était accordé (`freebox.json`), soit des appareils `Freebox` ou `Freebox-Presence` existaient.
+La Freebox n'est plus un module de Système > Modules mais un paquet livré (`freebox`, sans réglage). Elle n'a pas d'entrée de menu : elle se règle depuis la carte Freebox de Appareils > IP > Config (bouton « Configurer »). Ses modèles ont quitté `tp/ip.json`. Au démarrage, une box qui utilisait la Freebox reçoit le paquet sans rien perdre : soit l'accès était accordé (`freebox.json`), soit des appareils `Freebox` ou `Freebox-Presence` existaient.
 
 ## 6. Tests (Pro, 28/11/2026)
 
@@ -79,4 +79,4 @@ Catalogue d'essai signé avec la clé de secours, puis paquets fichiers malveill
 ## 7. À faire
 
 - Exemples de règles fournis par un paquet (`rules`, avec l'IEEE du service créé).
-- Outils MCP : lister, installer, écrire un paquet personnel.
+- Outil MCP pour écrire un paquet personnel (lister et installer : `list_modules`, `install_package`, faits).

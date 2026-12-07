@@ -1,6 +1,6 @@
 # Système de règles — Guide complet
 
-Le moteur de règles permet d'automatiser des actions sur les appareils Zigbee en réponse à des conditions mesurées (capteurs, heure, calendrier). Chaque règle est évaluée périodiquement (mode **timer**) ou à chaque mise à jour d'un attribut spécifique (mode **événement**).
+Le moteur de règles permet d'automatiser des actions sur les appareils (Zigbee, IP) en réponse à des conditions mesurées (capteurs, compteur Linky, heure, soleil, calendrier). Chaque règle est évaluée périodiquement (mode **timer**) ou à chaque mise à jour d'un attribut spécifique (mode **événement**).
 
 ---
 
@@ -44,10 +44,10 @@ La règle est évaluée automatiquement à intervalles réguliers par le firmwar
 **Exemple :** Vérifier toutes les 30 s si la température dépasse 25 °C.
 
 ### Mode Événement
-La règle est évaluée **uniquement** quand un attribut précis d'un appareil Zigbee est mis à jour. Ce mode est plus réactif et économe en CPU.
+La règle est évaluée **uniquement** quand un attribut précis d'un appareil est mis à jour. Ce mode est plus réactif et économe en CPU.
 
 **Configuration requise :**
-- Appareil Zigbee source
+- Appareil source (Zigbee ou IP)
 - Cluster (ex : `0x0402 - Temperature`)
 - Attribut (ex : `Température mesurée`)
 
@@ -61,13 +61,13 @@ La règle est évaluée **uniquement** quand un attribut précis d'un appareil Z
 
 Plusieurs types de conditions peuvent être combinés dans une même règle.
 
-### 3.1 Appareil Zigbee (`device`)
+### 3.1 Appareil (`device`)
 
-Compare la valeur actuelle d'un attribut Zigbee à une valeur seuil.
+Compare la valeur actuelle d'un attribut d'un appareil (Zigbee ou IP) à une valeur seuil.
 
 | Champ | Description |
 |---|---|
-| **Appareil** | Sélectionner parmi les appareils appairés (alias ou modèle) |
+| **Appareil** | Sélectionner parmi les appareils Zigbee appairés et les appareils IP (alias ou modèle) |
 | **Cluster** | Groupe fonctionnel Zigbee (ex : `0x0402 Temperature`) |
 | **Attribut** | Grandeur mesurée (ex : `Température mesurée`) |
 | **Opérateur** | `==` `!=` `<` `<=` `>` `>=` |
@@ -114,6 +114,44 @@ Humidité chambre > Humidité couloir + 10  → chambre beaucoup plus humide
 
 ---
 
+### 3.2 bis Énergie (compteur) (`energy`)
+
+Compare une grandeur du compteur Linky (ZLinky), ou un cumul calculé par la box, à une valeur.
+
+| Champ | Description |
+|---|---|
+| **Grandeur** | Voir le tableau ci-dessous |
+| **Opérateur** | `==` `!=` `<` `<=` `>` `>=` ; `==` et `!=` seulement pour le tarif en cours |
+| **Valeur** | Seuil, dans l'unité indiquée à côté de la grandeur |
+
+| Grandeur | Clé (`metric`) | Unité |
+|---|---|---|
+| Puissance soutirée / injectée | `power_va` / `inj_va` | VA |
+| Puissance phase 1, 2, 3 | `phase1_va`, `phase2_va`, `phase3_va` | VA |
+| Tension phase 1, 2, 3 | `voltage1`, `voltage2`, `voltage3` | V |
+| Dépassement de puissance | `overload` | 0 non, 1 oui |
+| Tarif en cours | `tariff` | texte (ex : `HP BLEU`) |
+| Prix du kWh en cours | `tariff_price` | €/kWh |
+| Couleur Tempo du jour / de demain | `tempo_today` / `tempo_tomorrow` | 0 inconnu, 1 bleu, 2 blanc, 3 rouge |
+| Consommation / coût / production du jour | `wh_today` / `eur_today` / `prod_today` | Wh / € / Wh |
+| Consommation / coût de la veille | `wh_yesterday` / `eur_yesterday` | Wh / € |
+| Consommation / coût du mois | `wh_month` / `eur_month` | Wh / € |
+| Consommation / coût de l'année | `wh_year` / `eur_year` | Wh / € |
+
+**Bon à savoir :**
+- Puissances et tensions : la condition est fausse si le ZLinky n'émet plus (valeur périmée)
+- Le tarif en cours se compare comme un texte, sans tenir compte des majuscules ni des espaces en trop. Tarif et prix du kWh sont faux tant que le tarif n'est pas identifié (juste après le démarrage)
+- Le mois suit le cycle de facturation (**Jour de relevé de la facture**, page **Config → Énergie**)
+
+**Exemples :**
+```
+{"type":"energy","metric":"power_va","operator":">","value":"6000"}     → plus de 6000 VA soutirés
+{"type":"energy","metric":"tempo_tomorrow","operator":"==","value":"3"} → demain est un jour rouge
+{"type":"energy","metric":"eur_month","operator":">=","value":"80"}     → 80 € dépensés ce mois-ci
+```
+
+---
+
 ### 3.3 Heure précise (`time`)
 
 Compare l'heure courante (HH:MM) à une heure définie.
@@ -138,7 +176,7 @@ Heure == 07:30   → pile à 7h30 (recommandé avec mode événement ou répét�
 
 ### 3.3 bis Soleil (`sun`)
 
-Vrai par rapport au lever ou au coucher du soleil du jour, avec un décalage en minutes. Le calcul se fait dans la box (algorithme du Nautical Almanac, à une ou deux minutes près), sans internet, à partir de la **position de la box** saisie dans Système > Horloge. Sans position, la condition n'est jamais vraie.
+Vrai par rapport au lever ou au coucher du soleil du jour, avec un décalage en minutes. Le calcul se fait dans la box (algorithme du Nautical Almanac, à une ou deux minutes près), sans internet, à partir de la **position de la box** saisie dans **Système → Horloge**. Sans position, la condition n'est jamais vraie.
 
 | Champ | Valeur |
 |---|---|
@@ -332,7 +370,7 @@ Les actions SI s'exécutent lorsque toutes les conditions sont vérifiées.
 
 ### 6.1 Appareil (`device`)
 
-Envoie une commande prédéfinie à un appareil Zigbee, en utilisant les actions disponibles dans son template.
+Envoie une commande prédéfinie à un appareil (Zigbee ou IP), en utilisant les actions disponibles dans son template.
 
 | Champ | Description |
 |---|---|
@@ -414,11 +452,11 @@ Les valeurs actuelles des capteurs impliqués dans les conditions sont automatiq
 
 *À partir de la v2.23.*
 
-Déclenche un **groupe d'actions** entier : toutes les actions du groupe sont exécutées, comme lors d'un clic sur son bouton en haut de la page **Appareils**. Idéal pour réutiliser un même scénario (« Fermeture des volets », « Absence »…) dans plusieurs règles sans ressaisir ses actions.
+Déclenche un **groupe d'actions** entier : toutes les actions du groupe sont exécutées, comme lors d'un clic sur son bouton en haut de la page **Appareils → Synthèse**. Idéal pour réutiliser un même scénario (« Fermeture des volets », « Absence »…) dans plusieurs règles sans ressaisir ses actions.
 
 | Champ | Description |
 |---|---|
-| **Groupe** | Groupe d'actions à déclencher, choisi dans la liste des groupes créés dans **Config** → **Groupes d'actions** |
+| **Groupe** | Groupe d'actions à déclencher, choisi dans la liste des groupes créés dans **Config → Groupes d'actions** |
 
 **Exemples :**
 ```
@@ -469,6 +507,32 @@ Groupe d'actions → Absence
 { "type": "write", "IEEE": "0AD60253A79976EA", "endpoint": 0, "cluster": 65296, "attribute": 2, "zclType": 32, "mfr": 0, "value": "10" }
 ```
 Cluster et attribut sont en décimal ; `value` est la valeur brute (valeur affichée ÷ coefficient).
+
+### 6.6 LED de la box (`led`)
+
+*À partir de la v3.2, LiXee-Box Pro uniquement.*
+
+Commande la LED RGB d'état de la LiXee-Box Pro. Ce type n'est proposé que sur une box qui a cette LED.
+
+| Champ | Description |
+|---|---|
+| **LED** | Allumer, Clignoter, Respiration, Éteindre |
+| **Couleur** | Couleur de la LED |
+| **Luminosité %** | 1 à 100 (défaut : 30) |
+| **Période ms** | Clignoter et Respiration : durée d'un cycle (défaut : 1000 ms, 4000 ms en respiration) |
+| **Durée s** | Au bout de ce délai, la LED reprend son état normal ; 0 : elle reste dans cet état jusqu'à une autre commande |
+
+**Bon à savoir :**
+- Les indications système (Bluetooth, appairage LoRa) restent prioritaires
+- Sur une box sans cette LED, l'action est ignorée et journalisée
+- Aussi disponible dans les groupes d'actions et par l'API `/api/led`
+- Utilisable aussi en **action SINON**
+
+**Format JSON :**
+```json
+{ "type": "led", "mode": "blink", "color": "#FF0000", "brightness": 30, "period": 1000, "duration": 60 }
+```
+`mode` : `on`, `blink`, `breathe` ou `off`.
 
 ---
 

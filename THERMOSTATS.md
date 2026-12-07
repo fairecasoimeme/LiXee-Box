@@ -37,14 +37,14 @@ Deux pages :
 
 | Page | Menu | Rôle |
 |---|---|---|
-| **Configuration** | Config → Thermostat | Créer / modifier / supprimer les zones |
-| **Visuel** | Mesures → Thermostat | Cadran temps réel + contrôles (consigne, mode, forçage) |
+| **Configuration** | Config → Thermostats | Créer / modifier / supprimer les zones |
+| **Visuel** | Énergie → Thermostats | Cadran temps réel + contrôles (consigne, mode, forçage) |
 
 ---
 
 ## 2. Créer et gérer une zone
 
-Dans **Config → Thermostat**, chaque zone est représentée par une **fiche** (comme les fiches Réseau → Zigbee) :
+Dans **Config → Thermostats**, chaque zone est représentée par une **fiche** (comme les fiches Appareils → Zigbee) :
 
 - **Interrupteur** d'activation : active/désactive la zone sans la supprimer (une zone désactivée coupe son actionneur par sécurité).
 - **✏️ Modifier** : ouvre le formulaire de configuration.
@@ -218,7 +218,7 @@ Les valeurs par défaut conviennent à un convecteur électrique. Pour une autre
 
 ## 9. La vignette / cadran (lecture et contrôles)
 
-Dans **Mesures → Thermostat**, chaque zone est un **cadran circulaire** (échelle 5–35 °C) mis à jour en temps réel.
+Dans **Énergie → Thermostats**, chaque zone est un **cadran circulaire** (échelle 5–35 °C) mis à jour en temps réel.
 
 ![Cadran — climatisation (rafraîchissement)](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_climatisation.jpg)
 ![Cadran — chauffage (hors-gel)](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Thermostat_Cadran_chauffage.jpg)
@@ -246,7 +246,7 @@ Dans **Mesures → Thermostat**, chaque zone est un **cadran circulaire** (éche
 
 > Le forçage est un override **runtime** (revient en Auto au redémarrage). Le hors-gel de sécurité reste prioritaire même en « Arrêt forcé ».
 
-La page **Mesures** se parcourt aussi par **glissement (swipe)** : Thermostat ↔ Énergie ↔ Appareils.
+Sur mobile, on passe d'une page à l'autre par **glissement (swipe)** : Énergie → Thermostats ↔ Énergie → Tableau de bord ↔ Appareils → Synthèse.
 
 ---
 
