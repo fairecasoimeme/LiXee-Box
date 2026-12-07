@@ -15,13 +15,15 @@ La **v3.0** est une réécriture complète du firmware sous **ESP-IDF 5.5** (le 
 - Les changements depuis la v2.27 → [changelog.md](changelog.md)
 
 ### Nouveautés de la v3.4
-- **Appareils IP** : Shelly, Tasmota, borne go-e, Freebox… relevés et commandés comme les appareils Zigbee (règles, délestage, thermostats, historique, Matter) → [IP_DEVICES.md](IP_DEVICES.md)
-- **Paquets** : catalogue signé à installer depuis **Système** → **Modules** (Météo, EcoWatt, Qualité de l'air, Intensité carbone, Prévision solaire, Zendure) → [PACKAGES.md](PACKAGES.md)
-- **Énergie** : vérification de la facture, degrés-jours (DJU) et verdict météo / habitudes, délestage par paliers, budget dans **Config** → **Énergie**
+- **Appareils IP** : Shelly, Tasmota, borne go-e, Freebox… relevés et commandés comme les appareils Zigbee (règles, délestage, thermostats, historique, Matter) → [Ajouter un appareil IP](#-ajouter-un-appareil-ip-à-partir-de-la-v34)
+- **Modules et paquets** : n'activer que ce qui sert, et un catalogue signé à installer depuis **Système** → **Modules** (Météo, EcoWatt, Qualité de l'air, Intensité carbone, Prévision solaire, Zendure) → [Modules et paquets](#-installer-un-module-ou-un-paquet-à-partir-de-la-v34)
+- **Vérifier sa facture** ligne à ligne, et **degrés-jours (DJU)** : l'écart vient-il de la météo ou de vos habitudes ? → [Vérifier ma facture](#vérifier-ma-facture-à-partir-de-la-v34), [Degrés-jours](#degrés-jours-dju-à-partir-de-la-v34)
+- **Délestage par paliers** : prises, bornes, routeur solaire et thermostats coupés un à un avant que le Linky ne disjoncte → [Délestage par paliers](#-délestage-par-paliers-à-partir-de-la-v34)
+- **Budget mensuel**, jour de relevé de la facture et prix HT ou TTC dans **Config** → **Énergie**
 - **Règles** : condition Soleil (lever, coucher), action « Écrire un attribut » → [RULES.md](RULES.md)
-- **Assistants IA** : serveur MCP pour Claude, ChatGPT, Mistral… qui lisent et commandent la box (**Système** → **Assistants IA**)
-- **Pont Matter** : un endpoint par voie des appareils multi-voies, appareils IP pontés, qualité de l'air et intensité carbone
-- **Bêta** : routeur solaire, passerelle OCPP pour les bornes de recharge
+- **Assistants IA** : serveur MCP pour Claude, ChatGPT, Mistral… qui lisent et commandent la box → [Relier un assistant IA](#-relier-un-assistant-ia-à-partir-de-la-v34)
+- **Pont Matter** : un endpoint par voie des appareils multi-voies, appareils IP pontés, qualité de l'air et intensité carbone → [Pont Matter](#-pont-matter-à-partir-de-la-v30-1)
+- **Bêta** : [routeur solaire](#-routeur-solaire-bêta-à-partir-de-la-v34), [passerelle OCPP pour les bornes de recharge](#-bornes-de-recharge-ocpp-bêta-à-partir-de-la-v34)
 - **Menus** réorganisés : Énergie, Appareils, Passerelle, Config, Système
 - Tout le détail → [changelog.md](changelog.md)
 
@@ -76,7 +78,9 @@ Les autres tutoriels vidéo (tableau de bord, tarifs, Home Assistant, accès dis
 - **Relais longue distance** : Linky (ZLinky) ↔ Zigbee ↔ LiXee-Box ↔ WiFi ↔ MQTT ↔ Home-Assistant/Jeedom/Domoticz
 - **Accès distant** : Accédez à votre LiXee-Box depuis Internet via un tunnel sécurisé, sans ouverture de ports
 - **Passerelle cloud** : Relayer les données des appareils Zigbee vers des services web via API
-- **Gestion énergétique avancée** : Surveillance, délestage de charge, routage énergétique
+- **Gestion énergétique avancée** : surveillance, délestage par paliers, routeur solaire, vérification de la facture
+- **Appareils Wi-Fi** : prises Shelly ou Tasmota, borne go-e, Freebox… pilotés avec les appareils Zigbee (à partir de la v3.4)
+- **Assistant IA** : interrogez et commandez la box depuis Claude, ChatGPT ou Mistral (à partir de la v3.4)
 
 ### Pour aller plus loin
 -  [🏠 LiXee-Box : Mesurer, analyser, économiser … pour une bonne gestion énergétique](https://faire-ca-soi-meme.fr/domotique/2025/08/18/lixee-box-mesurer-analyser-economiser-pour-une-bonne-gestion-energetique/)
@@ -102,6 +106,9 @@ L'appareil peut être configuré via un site web local
 - **Groupes d'actions** : un bouton pour déclencher plusieurs actions sur des appareils différents (à partir de la v2.23)
 - **Volets roulants** : position 0–100 % par curseur, avec retour d'état en temps réel (à partir de la v2.23)
 - **État radio** : icône signalant un appareil injoignable (à partir de la v2.23)
+- **Appareils à plusieurs endpoints** (à partir de la v3.4) : chaque endpoint est enregistré, commandes et lectures vont à celui qui porte le cluster ; bouton **Redécouvrir** pour un appareil resté en Device ID 0000
+- **Carte du réseau** Zigbee (à partir de la v3.4) : onglet **Réseau** de la page Zigbee, voisins du coordinateur et des routeurs
+- **ZiGate muette détectée** (à partir de la v3.4) : redémarrage du module radio sur la LiXee-Box Pro, notification sur la ZiWiFi32
 - Historique des données pour les appareils de puissance et d'énergie
 - Mises à jour OTA (Over-The-Air) du firmware des appareils Zigbee et du ZLinky LoRa
 
@@ -111,6 +118,23 @@ L'appareil peut être configuré via un site web local
 - Appairage chiffré **AES-128**, jusqu'à 4 émetteurs
 - Page **Appareils → LoRa** avec la qualité de réception (**RSSI / SNR / PDR**)
 
+### 🔌 Appareils IP (à partir de la v3.4)
+- Appareils **Wi-Fi ou Ethernet** du réseau local (Shelly, Tasmota, borne go-e…) décrits par des modèles, comme les templates Zigbee
+- **Recherche sur le réseau** et ajout en un clic (**Appareils** → **IP**)
+- Utilisables partout : règles, groupes d'actions, délestage, thermostats (commande et sonde), sous-compteurs, historique, MQTT Discovery et pont Matter
+- **Créer un modèle** pour un appareil non prévu ; **Freebox** (débits, WiFi, présence des téléphones)
+- Guide → [Ajouter un appareil IP](#-ajouter-un-appareil-ip-à-partir-de-la-v34)
+
+### 📦 Modules et paquets (à partir de la v3.4)
+- **Système** → **Modules** : n'activer que ce qui sert (Matter, Appareils IP, Assistants IA, MQTT, Web Push, routeur solaire, bornes OCPP…) ; un module inactif ne démarre pas et ses menus sont masqués
+- **Catalogue de paquets signé par LiXee** : Météo, EcoWatt (RTE), Qualité de l'air, Intensité carbone, Prévision solaire, Zendure ; installation et mises à jour en un clic
+- Guide → [Installer un module ou un paquet](#-installer-un-module-ou-un-paquet-à-partir-de-la-v34)
+
+### 🤖 Assistants IA (à partir de la v3.4)
+- **Serveur MCP** intégré : Claude, ChatGPT, Vibe (Mistral), Claude Code, Cursor… lisent la box (appareils, énergie, chauffage, règles) et la commandent si vous l'autorisez
+- Assistants en ligne connectés par le tunnel (OAuth), logiciels sur ordinateur par jeton ; chaque accès se révoque séparément
+- Guide → [Relier un assistant IA](#-relier-un-assistant-ia-à-partir-de-la-v34)
+
 ### 🔗 Pont Matter (à partir de la v3.0)
 - La LiXee-Box devient un **pont Matter** (« bridge ») : jusqu'à **32 appareils** publiés
 - Appareils **Zigbee**, **LoRa** (ZLinky LoRa), **thermostats virtuels** et **groupes d'actions**
@@ -118,14 +142,16 @@ L'appareil peut être configuré via un site web local
 - Code d'appairage **propre à chaque box**, choix des appareils publiés appareil par appareil
 - **Matter 1.5** (à partir de la v3.2) : le ZLinky est publié comme compteur électrique, avec l'identification du compteur et ses index par période tarifaire
 - **Prix du kWh en cours** publié sur le ZLinky (Commodity Price), et numéro de série propre à chaque box (adresse MAC) (à partir de la v3.3)
+- **Appareils IP**, un endpoint par voie des **appareils multi-voies**, **qualité de l'air** et **intensité carbone** du réseau (à partir de la v3.4)
 
 ### 📊 Surveillance et Tableau de Bord
 - Tableau de bord énergétique avec jauges et graphiques
 - Surveillance de la consommation en temps réel
 - Graphiques de tendance et historiques
 - Page **Historique** (à partir de la v3.3) : archive datée sur 13 mois, de l'heure à l'année, comparaison avec la période ou l'année précédente, export CSV
-- Page **Économies** (à partir de la v3.3) : météo de l'électricité, coût de l'instant, consommation de fond, budget du mois, comparaison Base / Heures creuses / Tempo
-- Températures de sondes Zigbee sur le graphe d'usage (à partir de la v3.3)
+- Page **Économies** (à partir de la v3.3) : météo de l'électricité, coût de l'instant, consommation de fond, budget du mois, comparaison Base / Heures creuses / Tempo ; en trois onglets, avec la vérification de la facture et les degrés-jours, à partir de la v3.4
+- Températures de sondes Zigbee sur le graphe d'usage (à partir de la v3.3), et des sondes IP (paquet Météo, Shelly…) à partir de la v3.4
+- **Frises marche / arrêt des prises** (Zigbee et IP) sous les graphiques de puissance et d'usage, et dans la page Historique (à partir de la v3.4)
 - Données Linky intégrées
 
 ### 🌐 Connectivité
@@ -144,12 +170,18 @@ L'appareil peut être configuré via un site web local
 - Gestion de la production et distribution d'énergie
 - Gestion tarifaire pour l'énergie, la production, le gaz et l'eau
 - Gaz en kWh (à partir de la v3.3) : avec le coefficient de conversion m³ → kWh de la facture (**Config** → **Énergie**, onglet **Gaz**, champ « Conversion en kWh »), le gaz s'empile avec l'électricité dans le tableau de bord et l'historique
+- **Délestage par paliers** (à partir de la v3.4) : prises, bornes de recharge, routeur solaire et thermostats coupés un palier à la fois, juste avant que le Linky ne disjoncte → [Délestage par paliers](#-délestage-par-paliers-à-partir-de-la-v34)
+- **Vérifier ma facture** et **degrés-jours (DJU)** (à partir de la v3.4) → [Vérifier ma facture](#vérifier-ma-facture-à-partir-de-la-v34)
+- **Budget mensuel**, **jour de relevé** de la facture et **prix HT ou TTC** (à partir de la v3.4), dans **Config** → **Énergie** (6 onglets)
+- **Routeur solaire** (bêta, à partir de la v3.4) : le surplus des panneaux allume vos appareils → [Routeur solaire](#-routeur-solaire-bêta-à-partir-de-la-v34)
+- **Bornes de recharge OCPP** (bêta, à partir de la v3.4) : la box devient le serveur OCPP de votre borne → [Bornes de recharge OCPP](#-bornes-de-recharge-ocpp-bêta-à-partir-de-la-v34)
 
 ### 🌡️ Thermostat virtuel
 - Régulation multi-zone : capteur de température et actionneur **dissociés** (la box joue le thermostat)
 - Pilotage de prises on/off, **climatiseurs réversibles** (HEAT/COOL/OFF) et radiateurs **fil pilote** — plusieurs prises par zone
 - Régulation **TPI** (modulation par le temps) ou **hystérésis** selon l'actionneur
 - Maîtrise de l'énergie : **présence**, **ouverture** de fenêtre, **plages horaires**, **tarif Linky**
+- **Type d'installation** (convecteur, plancher chauffant, clim réversible) avec pré-réglage TPI, et **consigne d'absence** par zone avec un capteur de présence (à partir de la v3.4)
 - Hors-gel, forçage manuel, cadran temps réel — guide détaillé : [THERMOSTATS.md](THERMOSTATS.md)
 
 ### 🔒 Sécurité
@@ -159,6 +191,8 @@ L'appareil peut être configuré via un site web local
 - Tunnel d'accès distant autorisé uniquement si l'accès sécurisé est activé **avec un identifiant et un mot de passe** (à partir de la v2.23)
 - Tunnel durci (à partir de la v3.3) : contrôle de l'origine des requêtes, protection contre l'intégration dans une autre page, cookie `__Host-`, connexion freinée après des échecs
 - Bluetooth de configuration fermé sur une box déjà configurée : il ne s'ouvre que par la remise à zéro, ou par un appui long sur le bouton de la LiXee-Box Pro (à partir de la v3.3)
+- Réseau local durci (à partir de la v3.4) : requêtes venues d'un autre site refusées, protection contre le rebinding DNS, essais du mot de passe freinés
+- Paquets vérifiés par signature, modèles IP limités à l'appareil lui-même (à partir de la v3.4)
 - Masquage des mots de passe et tokens dans l'interface
 - Protection contre le path traversal
 
@@ -330,7 +364,7 @@ Il ne reste plus qu'à sélectionner le bon port COM puis de cliquer sur START
 
 ## 🔗 Pont Matter (à partir de la v3.0)
 
-[Matter](https://csa-iot.org/all-solutions/matter/) est le standard commun de la maison connectée (Apple, Google, Amazon, Home Assistant…). En v3, la LiXee-Box est un **pont Matter** : elle se présente au contrôleur comme un seul appareil, qui contient vos appareils Zigbee, LoRa et virtuels.
+[Matter](https://csa-iot.org/all-solutions/matter/) est le standard commun de la maison connectée (Apple, Google, Amazon, Home Assistant…). En v3, la LiXee-Box est un **pont Matter** : elle se présente au contrôleur comme un seul appareil, qui contient vos appareils Zigbee, LoRa, IP (à partir de la v3.4) et virtuels.
 
 - Tout se passe **en local**, sur votre réseau (WiFi ou Ethernet) : pas de cloud
 - Vos appareils restent appairés à la LiXee-Box : **règles, tableau de bord, MQTT et tunnel continuent de fonctionner**, Matter s'ajoute à côté
@@ -373,21 +407,25 @@ Chaque appareil Matter est construit à partir des états de son template :
 | Capteurs d'ouverture | contact, batterie |
 | Prises, relais, contacteurs | marche/arrêt, puissance, tension, courant, énergie selon le template |
 | Compteurs d'énergie (Tuya TS0601, SEM-4…) | puissance, tension, courant, énergie |
-| **ZLinky** (Zigbee et LoRa) | compteur : index, puissance apparente, tension et courant (phase 1) ; à partir de la v3.2, compteur électrique (Electrical Utility Meter) avec identification (ADSC, puissance souscrite, TIC standard ou historique) et index EASF01 à EASF10 en kWh |
+| **ZLinky** (Zigbee et LoRa) | compteur : index, puissance apparente, tension et courant (en triphasé, à partir de la v3.4 : puissance active totale, tension et courant de la première phase alimentée) ; à partir de la v3.2, compteur électrique (Electrical Utility Meter) avec identification (ADSC, puissance souscrite, TIC standard ou historique) et index EASF01 à EASF10 en kWh |
 | Volets roulants (TS130F…) | volet : monter, descendre, stop, position |
 | Têtes thermostatiques (TRVZB, Tuya) | thermostat chauffage, batterie |
 | Climatiseurs (AC201A, IRB-4) | thermostat chaud/froid, ventilation |
 | Boutons (SNZB-01P, Aqara) | bouton : appui simple, multiple, long ; batterie |
-| **Thermostats virtuels** | thermostat ; presets **Confort** et **Hors-gel** en chauffage (à partir de la v3.2, Home Assistant) |
+| **Thermostats virtuels** | thermostat ; presets **Confort** et **Hors-gel** en chauffage (à partir de la v3.2, Home Assistant) ; à partir de la v3.4, présence et consignes d'absence (feature OCC) et jusqu'à 3 presets personnalisés par zone créés depuis un contrôleur |
 | **Groupes d'actions** publiés dans Matter | interrupteur virtuel |
+| **Appareils IP** (Shelly, Tasmota…, à partir de la v3.4) | mesures, marche/arrêt, volets, facteur de puissance quand l'appareil le fournit |
+| **Qualité de l'air** (paquet, à partir de la v3.4) | PM2.5, PM10, NO2, ozone, indice de qualité |
+| **Intensité carbone** (paquet, à partir de la v3.4) | intensité carbone du réseau (cluster Electrical Grid Conditions) |
+| **Appareils à plusieurs voies** (à partir de la v3.4) | un endpoint ponté par voie (deux relais de l'Aqara T2, deux sondes…), jusqu'à 8 voies |
 
 ### Limites
 - **Certificat de développement** : la box utilise le certificat de test d'Espressif, pas une certification de la CSA. Home Assistant (avec Test DCL), Apple Maison et Amazon Alexa (essayé avec un Echo) l'acceptent ; **Google Home n'accepte que les appareils certifiés**
 - **Amazon Alexa** : un volet ne peut pas être ajouté à une routine. Créez deux groupes d'actions (ouvrir, fermer) et publiez-les dans Matter comme interrupteurs en **mode impulsion** : ils s'utilisent dans les routines
 - **Apple Maison** n'affiche pas les compteurs et mesures d'énergie (ZLinky, puissance des prises), ni les presets des thermostats virtuels
 - L'identification du compteur et les index par période (v3.2) utilisent des clusters encore **provisoires** dans Matter 1.5 : peu de contrôleurs les affichent
-- **Appareils à plusieurs voies** : une seule voie est publiée
-- **Triphasé** : les phases 2 et 3 ne sont pas publiées
+- **Appareils à plusieurs voies** : 8 voies au plus (avant la v3.4, une seule voie était publiée)
+- **Triphasé** : seuls la puissance active totale et la tension / le courant de la première phase alimentée sont publiés ; le détail des trois phases reste dans l'interface et en MQTT
 - **Sans équivalent Matter** : énergie injectée, modes fil pilote, vanne d'arrosage, champs TIC propres au Linky
 - Après un changement de template, le contrôleur peut devoir **réinterroger** l'appareil pour afficher les nouvelles entités
 - **Factory Reset Matter** (page Matter) retire la box de tous les contrôleurs ; il faut ensuite la réappairer
@@ -587,19 +625,35 @@ Environ 2 Mo pour 13 mois, inclus dans la sauvegarde. Le détail heure par heure
 
 #### Page Économies (à partir de la v3.3)
 
-Menu **Énergie** → **Économies**, ou le lien **Économies ›** du bandeau du tableau de bord. La box calcule elle-même ses conseils, à partir de ce qu'elle mesure : LiXee-Assist (application, kiosque, widgets) affiche les mêmes résultats. Une carte dont les données manquent (pas de ZLinky, pas de prix saisi, historique trop court) n'est pas affichée.
+Menu **Énergie** → **Économies**, ou le lien **Économies ›** du bandeau du tableau de bord. À partir de la v3.4, la page a trois onglets : **En ce moment**, **Consommation**, **Contrat et facture** ; les alertes restent au-dessus, et une pastille signale un onglet fermé qui a un conseil. La box calcule elle-même ses conseils, à partir de ce qu'elle mesure : LiXee-Assist (application, kiosque, widgets) affiche les mêmes résultats. Une carte dont les données manquent (pas de ZLinky, pas de prix saisi, historique trop court) n'est pas affichée.
 
 ![Page Économies](https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/LiXee-Box_Economies.png)
 
 * **Météo de l'électricité** : tarif en cours (Base, heures pleines ou creuses, couleur Tempo, pointe EJP, surplus solaire), conseil associé et prochain changement ; prix du kWh et coût de l'instant (€/h) si les prix sont saisis.
 * **Risque de coupure** : charge moyenne de la dernière minute rapportée à la puissance souscrite. Faible sous 70 %, moyen jusqu'à 90 %, élevé au-delà. En triphasé, la phase la plus chargée, rapportée au tiers de l'abonnement.
-* **Mois en cours** : consommation depuis le 1er et projection au rythme actuel, en € si les prix sont saisis (abonnement compris), sinon en kWh. Avec un **budget mensuel** (**Config** → **Énergie**, onglet Facture et budget), l'écart projeté et le graphique coût du jour / budget du jour.
+* **Mois en cours** : consommation depuis le début du mois (à partir de la v3.4, depuis le **jour de relevé** de la facture saisi dans **Config** → **Énergie**) et projection au rythme actuel, en € si les prix sont saisis (abonnement compris), sinon en kWh. Avec un **budget mensuel** (**Config** → **Énergie**, onglet Facture et budget), l'écart projeté et le graphique coût du jour / budget du jour.
 * **Consommation de fond** : l'heure complète la plus calme des 24 dernières heures (heures avec production exclues), et ce qu'elle représente sur un an en kWh et en €.
 * **Abonnement** : verdict tiré des pics sur 1 minute des 90 derniers jours (voir [`/api/power/summary`](#apipowersummary)). « Juste » quand la consommation frôle souvent la limite ; sinon « bien taillé », ou le **palier inférieur** proposé : au moins 14 jours observés, tranche 80 % rarement atteinte, et le plus petit palier supérieur ou égal au plus fort appel × 1,15. Jamais de conseil de hausse automatique.
 * **Alertes** : hier comparé à la moyenne des 7 jours précédents (seuil d'anomalie de **Config** → **Notifications**), « Bravo » à partir de 15 % de baisse, et les alertes récentes de la box.
 * **Tarif réglementé : quelle option ?** : coût en Base, Heures creuses et Tempo au tarif réglementé (Tarif Bleu TTC, abonnement compris), sur la période observée (8 à 31 jours complets) et estimé sur un an, avec l'option la moins chère et l'économie par rapport à l'option actuelle. La part des heures creuses est mesurée (index HC/HP, sinon 22 h - 6 h) ; les couleurs Tempo sont enregistrées par la box chaque jour, une couleur inconnue est comptée au prix moyen de saison (22 rouges, 43 blancs, 300 bleus). La grille est livrée avec le firmware (`data/tarifs/tarif_bleu.json`) et remplaçable depuis la page **Maintenance**. Les offres de marché et l'EJP ne sont pas comparées.
 
 Les calculs sont servis par `GET /api/energy/advice` (accessible aussi par le tunnel) et trois valeurs sont publiées en MQTT, retenues : `<en-tête>advice/weather`, `advice/cut_risk` et `advice/base_load_w`. Spécification complète : [ECONOMIES.md](ECONOMIES.md).
+
+#### Vérifier ma facture (à partir de la v3.4)
+
+Onglet **Contrat et facture** de la page Économies. Chaque nuit, la box fige l'**index de minuit** de chaque cadran, comme l'index quotidien d'Enedis. Saisissez les dates de votre facture et ses index : la box compare les index cadran par cadran, puis la consommation et les montants ligne par ligne (consommation, accise, abonnement et CTA au prorata, HT, TVA, TTC), avec l'écart de chaque ligne.
+
+* Une période dont un jour n'a pas de relevé est refusée : la box ne devine pas un index qu'elle n'a pas lu.
+* Pour des montants justes, renseignez dans **Config** → **Énergie** l'abonnement, les prix **HT ou TTC** avec le taux de TVA, et le **jour de relevé** de la facture.
+* Le calcul est servi par `GET /api/energy/bill`.
+
+#### Degrés-jours (DJU) (à partir de la v3.4)
+
+Onglet **Consommation** de la page Économies. La box relève les températures d'Open-Meteo à sa position (**Système** → **Horloge**) ou celles d'une sonde, et calcule les **degrés-jours** : l'écart entre la température extérieure et 18 °C, jour après jour.
+
+* **Part du chauffage** dans votre consommation, tirée du lien entre consommation et degrés-jours.
+* **Verdict du mois** : l'écart avec l'an dernier vient-il de la météo ou de vos habitudes ? Un graphe en cascade sépare les deux.
+* L'aide « Qu'est-ce que le DJU ? » explique le calcul.
 
 ### Production d'énergie et Injection
 
@@ -752,6 +806,82 @@ Allez dans **Config → Groupes d'actions**, puis :
 
 ---
 
+## 🔌 Ajouter un appareil IP (à partir de la v3.4)
+
+Le module **Appareils IP** relève et commande des appareils Wi-Fi ou Ethernet du réseau local (HTTP), décrits par des modèles comme les templates Zigbee. Un appareil IP s'utilise comme un appareil Zigbee : fiche avec valeurs en direct, règles, groupes d'actions, délestage, thermostats (commande et sonde), sous-compteurs, historique, MQTT Discovery et pont Matter.
+
+1. Activez le module **Appareils IP** dans **Système** → **Modules**
+2. **Appareils** → **IP** → **Ajouter** → **Rechercher** : la box parcourt le réseau local et liste les appareils qu'elle reconnaît
+3. Choisissez l'appareil : la box détecte son modèle, il ne reste qu'à cliquer **Ajouter**
+
+**Modèles livrés** : Shelly Pro 3EM (triphasé), prise Tasmota (avec facteur de puissance), borne go-e Charger, volets Shelly Plus / Pro 2PM, 2PM Gen3 et 2.5 en mode volet. Pour un autre appareil, **Créer un modèle** explore son API et prépare les mesures et les actions.
+
+**Freebox** : débits, WiFi, redémarrage et présence des téléphones (**Appareils** → **IP** → **Config**).
+
+Conception, format des modèles et API : [IP_DEVICES.md](IP_DEVICES.md)
+
+## 📦 Installer un module ou un paquet (à partir de la v3.4)
+
+**Système** → **Modules** rassemble le matériel détecté, les modules optionnels et les paquets.
+
+* **Modules** : Matter, Appareils IP, Assistants IA, MQTT, Web Push, routeur solaire, bornes OCPP… Un module inactif ne démarre pas et ses menus sont masqués : la box ne fait que ce qui vous sert.
+* **Paquets** : des services prêts à l'emploi, à installer d'un clic depuis le **catalogue signé par LiXee** : Météo, EcoWatt (RTE), Qualité de l'air, Intensité carbone, Prévision solaire, Zendure. La Freebox est livrée avec le firmware. Les réglages demandés (position, clé du service…) se saisissent à l'installation, et les appareils du paquet apparaissent dans **Appareils** → **IP**.
+* **Mises à jour** des paquets proposées dans la même page ; un paquet peut aussi être installé depuis un fichier (il est alors signalé non vérifié).
+* **Sécurité** : un paquet du catalogue est vérifié par sa signature, ne contacte que des hôtes Internet publics, et ses clés ne sont jamais renvoyées par la box.
+
+Détail : [PACKAGES.md](PACKAGES.md)
+
+## 🤖 Relier un assistant IA (à partir de la v3.4)
+
+La box embarque un **serveur MCP** (Model Context Protocol), le standard des connecteurs des assistants IA. Activez le module **Assistants IA** dans **Système** → **Modules**, puis ouvrez **Système** → **Assistants IA**.
+
+* **Assistant en ligne** (Claude, ChatGPT, Vibe de Mistral, sur le web, le mobile ou à la voix) : ajoutez un connecteur MCP personnalisé avec l'adresse affichée sur la page (`https://<votre-box>.lixee-box.fr/mcp`), puis **Se connecter** : la box demande ses identifiants et les droits accordés. Il faut le [tunnel d'accès distant](#-tunnel-daccès-distant-à-partir-de-la-v217) avec sa protection par mot de passe.
+* **Logiciel sur un ordinateur** (Claude Code, Claude Desktop, Cursor, VS Code…) : créez un **jeton** ; la page donne la commande ou le bloc de configuration à copier.
+* **Un accès par assistant ou par appareil**, chacun révocable séparément ; les dernières requêtes s'affichent pour comprendre un assistant qui n'arrive pas à se connecter.
+
+Ce que l'assistant peut faire :
+
+* **Lire** (tous les accès) : appareils et leurs valeurs, électricité en ce moment, historiques, compteur Linky, tarifs, conseils et abonnement, délestage, routeur solaire, bornes de recharge, chauffage, règles, notifications, état de la box.
+* **Commander** (accès autorisés) : allumer, éteindre, ouvrir ou fermer un appareil, lancer un groupe d'actions, régler le chauffage, le délestage ou le routeur solaire, démarrer, arrêter ou limiter une borne de recharge.
+* **Jamais** : mise à jour, réseau, appairage, suppression d'appareils, sauvegarde, ni installation d'un paquet qui demande une clé. Chaque commande est inscrite au journal de la box.
+
+Exemples de questions : « Combien m'a coûté l'électricité cette semaine ? », « Mon abonnement est-il bien taillé ? », « Éteins la prise du bureau ».
+
+## ⚡ Délestage par paliers (à partir de la v3.4)
+
+**Config** → **Délestage**. Juste avant que le Linky ne coupe, la box éteint une charge à la fois, de la moins gênante à la plus gênante, puis rallume tout dans l'ordre inverse.
+
+* **Paliers** (12 au plus) : prises et relais (Zigbee ou IP), **bornes de recharge** OCPP (limite de courant abaissée), **routeur solaire** (mis en pause), **thermostats** (toutes les zones ou certaines).
+* **Déclenchement** : « Avant que le compteur coupe » (recommandé) suit le filtre de coupure du Linky, 1,3 × la puissance souscrite ; ou seulement sur le signal du compteur (ADPS, STGE) ; ou dès que la moyenne sur 1 minute atteint un seuil. Sans mesure de la box, le signal du compteur prend le relais.
+* **Un palier à la fois** : le suivant 30 s plus tard si la charge reste trop haute.
+* **Rallumage** dans l'ordre inverse, un palier à la fois, après un délai réglable. Une prise éteinte avant le délestage reste éteinte ; la consigne des thermostats et la limite des bornes reprennent leur valeur réglée.
+* **Journal** des délestages et bilan du mois ; bouton **Tout rallumer**.
+
+La puissance souscrite doit être connue (lue sur le Linky ou saisie dans **Config** → **Énergie**). API : `GET /api/delestage`, `POST /api/delestage/config`, `POST /api/delestage/restore`.
+
+## 🌞 Routeur solaire (bêta, à partir de la v3.4)
+
+Module **Routeur solaire** (**Système** → **Modules**), page **Config** → **Routeur solaire**. Quand vos panneaux produisent plus que vous ne consommez, la box allume vos appareils sur ce surplus, lu sur le Linky, au lieu de l'envoyer sur le réseau.
+
+* **Charges par priorité** : prises et relais marche / arrêt, Zigbee (Tuya compris) ou IP.
+* **Pour chaque charge** : puissance (mesurée par la prise si elle mesure), durées minimales de marche et d'arrêt, plage horaire, et **objectif journalier** complété en heures creuses quand le soleil n'a pas suffi.
+* **Borne go-e** : elle peut charger sur le surplus (la box lui envoie la puissance du réseau toutes les 5 s) ; elle passe avant les charges marche / arrêt.
+* **Réglages** : marge de sécurité, temps de confirmation du surplus.
+* **Le délestage reste prioritaire** : en dépassement, le routeur coupe ses charges.
+* Surplus, charges allumées, énergie routée du jour et économie estimée sur la page, bandeau sur le tableau de bord.
+
+Fonction en bêta : surveillez ses premières journées et faites vos retours dans les [issues](https://github.com/fairecasoimeme/LiXee-Box/issues). API : `GET /api/router`.
+
+## 🔋 Bornes de recharge OCPP (bêta, à partir de la v3.4)
+
+Module **Bornes OCPP** (avec le module Appareils IP), page **Passerelle** → **Bornes OCPP**. La box devient le serveur central **OCPP 1.6J** de vos bornes de recharge, toutes marques.
+
+1. Dans la borne, saisissez l'adresse donnée par la page, `ws://<adresse-de-la-box>/ocpp/<ID>`, en remplaçant `<ID>` par le nom de votre choix (sur une go-e : application → Internet → OCPP)
+2. La borne se présente sur la page : **approuvez**-la. Aucune borne inconnue n'est acceptée sans votre accord
+3. La borne devient un appareil : puissance, courant, énergie de la session, **limite de courant**, démarrage et arrêt de la charge
+
+La borne s'utilise ensuite dans les règles, l'historique, le pont Matter et les assistants IA, et le **délestage** peut baisser sa limite de courant. Un **mot de passe OCPP** est conseillé : sans lui, un autre appareil du réseau local pourrait se présenter sous l'identifiant d'une borne déconnectée (la page le signale). API : `GET /api/ocpp`.
+
 ## Les règles (automatismes)
 
 > **Documentation complète** : voir [RULES.md](RULES.md) pour le guide détaillé de toutes les fonctionnalités (11 types de conditions, 6 types d'actions, exemples, variables de notification, etc.)
@@ -769,8 +899,8 @@ Vous pourrez **créer**, **modifier** ou **supprimer** une règle.
   * **Timer** : évaluée toutes les ~30 secondes automatiquement
   * **Événement** : évaluée dès qu'un attribut Zigbee spécifique est mis à jour
 * Une règle peut contenir une ou plusieurs **conditions** combinées en ET / OU.
-* **9 types de conditions** : appareil Zigbee, comparaison de 2 appareils, heure, plage horaire, jour de semaine, date, date+heure, jour du mois, mois.
-* **4 types d'actions** : commande appareil, valeur dynamique (calcul linéaire), groupe d'actions, notification.
+* **11 types de conditions** : appareil (Zigbee, LoRa ou IP), comparaison de 2 appareils, énergie (compteur), heure, **soleil** (lever ou coucher ± décalage, à partir de la v3.4), plage horaire, jour de semaine, date, date+heure, jour du mois, mois.
+* **6 types d'actions** : commande appareil, valeur dynamique (calcul linéaire), groupe d'actions, notification, **écrire un attribut** (Zigbee, DP Tuya ou valeur d'un appareil IP, à partir de la v3.4), LED de la box.
 * **Actions SINON** : exécutées quand les conditions redeviennent fausses.
 * **Options d'évaluation** : durée de maintien, mode une fois / répété, intervalle minimum, limite par jour.
 
@@ -1444,6 +1574,8 @@ Les routes de l'API sont servies par la box : `http://<HOST>/api/...` en local, 
 | `/api/energy/chart/export?ieee=&time=` | GET | Même chose en CSV | `/exportEnergyChart` |
 | `/api/energy/zlinkys` | GET | ZLinky appairés (Zigbee et LoRa) ; les routes `/api/energy/*` acceptent `?zl=<ieee>` pour en afficher un autre que celui de Config Énergie | v3.2 |
 | `/api/energy/history/clear` | POST | Effacer l'historique de consommation et la courbe 24 h (configuration conservée) | v3.2 |
+| `/api/energy/advice` | GET | Conseils de la page Économies ([ECONOMIES.md](ECONOMIES.md)) | v3.3 |
+| `/api/energy/bill` | GET | Vérification d'une facture (index de minuit, montants ligne à ligne) | v3.4 |
 | **Puissance** (v2.26) | | | |
 | [`/api/power/peaks?days=90`](#apipowerpeaks) | GET | Puissance par jour : pic instantané, sur 1 min, plateau sur 10 min, temps passé près de la coupure | v2.26 |
 | [`/api/power/floor?days=30`](#apipowerfloor) | GET | Consommation plancher de la nuit | v2.26 |
@@ -1451,6 +1583,15 @@ Les routes de l'API sont servies par la box : `http://<HOST>/api/...` en local, 
 | **Délestage** (v2.26) | | | |
 | [`/api/delestage`](#apidelestage) | GET | État du délestage | v2.26 |
 | `/api/delestage/restore` | POST | Rallumer les prises coupées | v2.26 |
+| `/api/delestage/config` | POST | Paliers, déclenchement et rallumage | v3.4 |
+| **Appareils IP, modules, paquets** (v3.4) | | | |
+| `/api/ip/...` | GET / POST | Appareils IP : liste, recherche, détection, ajout, relevé ([IP_DEVICES.md](IP_DEVICES.md#8-api)) | v3.4 |
+| `/api/modules` | GET / POST | Modules actifs | v3.4 |
+| `/api/packages` | GET / POST | Paquets installés et catalogue ; installer, régler, retirer ([PACKAGES.md](PACKAGES.md#4-api)) | v3.4 |
+| **Routeur solaire, bornes, assistants IA** (v3.4) | | | |
+| `/api/router` | GET / POST | État et réglages du routeur solaire | v3.4 |
+| `/api/ocpp` | GET / POST | Bornes OCPP : état, approbation, commandes | v3.4 |
+| `/api/mcp`, `/api/mcp/...` | GET / POST | Assistants IA : état, jetons, révocation ; le serveur MCP lui-même répond sur `/mcp` | v3.4 |
 | **Alertes et notifications** | | | |
 | [`/api/alerts?since=`](#apialerts) | GET | 20 dernières alertes, lisibles sans être consommées | v2.26 |
 | `/api/notifications?page=&limit=` | GET | Notifications enregistrées (100 au plus), paginées | |

@@ -24,7 +24,7 @@
   ];
 
   var MODS = [
-    { k: 'matter', name: 'Matter',             icon: '#matter',     page: '#matter',      desc: 'Apple Maison, Google Home, Alexa, Home Assistant' },
+    { k: 'matter', name: 'Matter',             icon: '#matter',     page: '#matter',      desc: 'Apple Maison, Alexa, Home Assistant' },
     { k: 'ip',     name: 'Appareils IP',       icon: '#ipDevices',  page: '#ipDevices',   desc: 'Shelly, Tasmota, go-e et modèles personnels' },
     { k: 'mcp',    name: 'Assistants IA',      icon: '#configMcp',  page: '#configMcp',   desc: 'Claude, ChatGPT, Mistral (serveur MCP)' },
     { k: 'mqtt',   name: 'MQTT',               icon: '#mqtt',       page: '#mqtt',        desc: 'Envoi vers un broker (Home Assistant, Jeedom…)' },
