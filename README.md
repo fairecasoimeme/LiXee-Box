@@ -330,7 +330,7 @@ Il ne reste plus qu'à sélectionner le bon port COM puis de cliquer sur START
 
 ## 🔗 Pont Matter (à partir de la v3.0)
 
-[Matter](https://csa-iot.org/all-solutions/matter/) est le standard commun de la maison connectée (Apple, Google, Amazon, Home Assistant…). En v3, la LiXee-Box est un **pont Matter** : elle se présente au contrôleur comme un seul appareil, qui contient vos appareils Zigbee, LoRa et virtuels.
+[Matter](https://csa-iot.org/all-solutions/matter/) est le standard commun de la maison connectée (Apple, Google, Amazon, Home Assistant…). En v3, la LiXee-Box est un **pont Matter** : elle se présente au contrôleur comme un seul appareil, qui contient vos appareils Zigbee, LoRa, IP (à partir de la v3.4) et virtuels.
 
 - Tout se passe **en local**, sur votre réseau (WiFi ou Ethernet) : pas de cloud
 - Vos appareils restent appairés à la LiXee-Box : **règles, tableau de bord, MQTT et tunnel continuent de fonctionner**, Matter s'ajoute à côté
@@ -373,21 +373,25 @@ Chaque appareil Matter est construit à partir des états de son template :
 | Capteurs d'ouverture | contact, batterie |
 | Prises, relais, contacteurs | marche/arrêt, puissance, tension, courant, énergie selon le template |
 | Compteurs d'énergie (Tuya TS0601, SEM-4…) | puissance, tension, courant, énergie |
-| **ZLinky** (Zigbee et LoRa) | compteur : index, puissance apparente, tension et courant (phase 1) ; à partir de la v3.2, compteur électrique (Electrical Utility Meter) avec identification (ADSC, puissance souscrite, TIC standard ou historique) et index EASF01 à EASF10 en kWh |
+| **ZLinky** (Zigbee et LoRa) | compteur : index, puissance apparente, tension et courant (en triphasé, à partir de la v3.4 : puissance active totale, tension et courant de la première phase alimentée) ; à partir de la v3.2, compteur électrique (Electrical Utility Meter) avec identification (ADSC, puissance souscrite, TIC standard ou historique) et index EASF01 à EASF10 en kWh |
 | Volets roulants (TS130F…) | volet : monter, descendre, stop, position |
 | Têtes thermostatiques (TRVZB, Tuya) | thermostat chauffage, batterie |
 | Climatiseurs (AC201A, IRB-4) | thermostat chaud/froid, ventilation |
 | Boutons (SNZB-01P, Aqara) | bouton : appui simple, multiple, long ; batterie |
-| **Thermostats virtuels** | thermostat ; presets **Confort** et **Hors-gel** en chauffage (à partir de la v3.2, Home Assistant) |
+| **Thermostats virtuels** | thermostat ; presets **Confort** et **Hors-gel** en chauffage (à partir de la v3.2, Home Assistant) ; à partir de la v3.4, présence et consignes d'absence (feature OCC) et jusqu'à 3 presets personnalisés par zone créés depuis un contrôleur |
 | **Groupes d'actions** publiés dans Matter | interrupteur virtuel |
+| **Appareils IP** (Shelly, Tasmota…, à partir de la v3.4) | mesures, marche/arrêt, volets, facteur de puissance quand l'appareil le fournit |
+| **Qualité de l'air** (paquet, à partir de la v3.4) | PM2.5, PM10, NO2, ozone, indice de qualité |
+| **Intensité carbone** (paquet, à partir de la v3.4) | intensité carbone du réseau (cluster Electrical Grid Conditions) |
+| **Appareils à plusieurs voies** (à partir de la v3.4) | un endpoint ponté par voie (deux relais de l'Aqara T2, deux sondes…), jusqu'à 8 voies |
 
 ### Limites
 - **Certificat de développement** : la box utilise le certificat de test d'Espressif, pas une certification de la CSA. Home Assistant (avec Test DCL), Apple Maison et Amazon Alexa (essayé avec un Echo) l'acceptent ; **Google Home n'accepte que les appareils certifiés**
 - **Amazon Alexa** : un volet ne peut pas être ajouté à une routine. Créez deux groupes d'actions (ouvrir, fermer) et publiez-les dans Matter comme interrupteurs en **mode impulsion** : ils s'utilisent dans les routines
 - **Apple Maison** n'affiche pas les compteurs et mesures d'énergie (ZLinky, puissance des prises), ni les presets des thermostats virtuels
 - L'identification du compteur et les index par période (v3.2) utilisent des clusters encore **provisoires** dans Matter 1.5 : peu de contrôleurs les affichent
-- **Appareils à plusieurs voies** : une seule voie est publiée
-- **Triphasé** : les phases 2 et 3 ne sont pas publiées
+- **Appareils à plusieurs voies** : 8 voies au plus (avant la v3.4, une seule voie était publiée)
+- **Triphasé** : seuls la puissance active totale et la tension / le courant de la première phase alimentée sont publiés ; le détail des trois phases reste dans l'interface et en MQTT
 - **Sans équivalent Matter** : énergie injectée, modes fil pilote, vanne d'arrosage, champs TIC propres au Linky
 - Après un changement de template, le contrôleur peut devoir **réinterroger** l'appareil pour afficher les nouvelles entités
 - **Factory Reset Matter** (page Matter) retire la box de tous les contrôleurs ; il faut ensuite la réappairer

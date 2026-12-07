@@ -2914,7 +2914,7 @@
     if (data.commissioned) {
       $box.append($('<div class="alert alert-info text-start small">').text(
         'La passerelle est associée à ' + (data.fabrics > 1 ? data.fabrics + ' contrôleurs' : 'un contrôleur') + '. ' +
-        'Pour l’ajouter à un autre contrôleur (Apple Maison, Google Home...), ouvrez la fenêtre ' +
+        'Pour l’ajouter à un autre contrôleur (Apple Maison, Home Assistant...), ouvrez la fenêtre ' +
         'd’appairage ci-dessous puis saisissez le code habituel, ou partagez l’appareil depuis le premier contrôleur.'));
       var $w = $('<div class="mb-3">');
       if (data.windowOpen) {
