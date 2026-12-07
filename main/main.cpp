@@ -80,7 +80,7 @@
 
 // Version du firmware (peut etre surchargee par -DVERSION=... dans CMake)
 #ifndef VERSION
-#define VERSION "3.4"
+#define VERSION "3.5"
 #endif
 
 static const char *TAG = "MAIN";

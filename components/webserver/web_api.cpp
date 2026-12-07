@@ -62,7 +62,7 @@
 #include <math.h>
 
 #ifndef VERSION
-#define VERSION "3.4"
+#define VERSION "3.5"
 #endif
 
 // Fonctions definies dans main.cpp pour le parametre Matter enable/disable
