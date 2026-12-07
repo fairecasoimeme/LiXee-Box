@@ -84,6 +84,7 @@ Même format que `data/tp/*.json`, pour que `device_data_load_template()`, la fi
 - **`"type": "time"`** : une heure en texte (`"2026-12-04T08:26"` ISO, ou `"08:26"`) est rangée en minutes depuis minuit et affichée `08:26`. Une durée en secondes avec `"scale": 0.016667` s'affiche de même en heures:minutes. Dans les règles, le seuil se saisit `08:30`.
 - **`default`** : valeur de l'appareil prise quand le chemin manque dans une réponse lue (avec `offset` et `scale` appliqués). Sans `default`, une mesure absente garde sa dernière valeur.
 - **`map`** : texte → nombre (`"ON"`/`"OFF"`, `true`/`false`).
+- **`"matter": 0`** : la valeur n'est jamais exposée au pont Matter. À mettre sur ce qui n'est pas une mesure, comme une prévision (paquet Prévision solaire) : un contrôleur Matter la prendrait pour une puissance ou une énergie réellement mesurées. Un appareil dont aucune valeur ne reste exposée n'est plus ponté au démarrage suivant. Valable aussi dans les templates Zigbee.
 - **Les actions reprennent les numéros de commande des templates Zigbee** (146 = On/Off, comme `16.json`...). Une règle, le délestage ou Matter qui demandent « Off » trouvent donc la même action, et seule l'exécution change (HTTP au lieu de radio).
 
 Templates du premier lot :

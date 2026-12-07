@@ -576,6 +576,17 @@ esp_err_t matter_device_manager_unmap_device(uint64_t ieee_addr)
 // Emetteurs LoRa (ZLinky LoRa)
 // ============================================================================
 
+bool matter_device_manager_nothing_to_bridge(uint64_t ieee, const char *model)
+{
+    if (model && strncmp(model, "ZLinky", 6) == 0) return false;
+    const devdata_template_t *t = device_data_get_template(ieee);
+    if (!t || !t->loaded) return false;             // pas encore charge : on ne sait pas
+    matter_profile_t *p = matter_profile_build(t, model, 0, meter_role(ieee));
+    if (!p) return true;
+    free(p);
+    return false;
+}
+
 int matter_device_manager_map_lora_device(uint64_t ieee, const char *model,
                                           const char *label, int preferred_ep)
 {

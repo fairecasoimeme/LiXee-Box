@@ -230,7 +230,17 @@ static bool ip_map_to_matter(const ipdev_info_t *info)
     const device_data_t *dd = device_data_find(info->ieee);
     if (dd) strlcpy(label, dd->info.alias, sizeof(label));
     int ep = matter_device_manager_map_lora_device(info->ieee, info->model, label, info->matter_ep);
-    if (ep < 0) return false;
+    if (ep < 0) {
+        // Modele sans plus aucune valeur pour Matter (prevision en
+        // "matter": 0, issue #141) : l'ancien numero ne doit plus faire
+        // croire a la page Matter que l'appareil est ponte. Un appareil
+        // retire par l'utilisateur garde le sien, repris a sa remise.
+        if (info->matter_ep && !matter_device_manager_is_excluded(info->ieee) &&
+            matter_device_manager_nothing_to_bridge(info->ieee, info->model)) {
+            ip_devices_set_matter_endpoint(info->ieee, 0);
+        }
+        return false;
+    }
     if ((uint16_t)ep != info->matter_ep) ip_devices_set_matter_endpoint(info->ieee, (uint16_t)ep);
     return true;
 }

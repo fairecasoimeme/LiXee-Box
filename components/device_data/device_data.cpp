@@ -704,6 +704,12 @@ static esp_err_t parse_template_json(devdata_template_t *tmpl, const char *json_
             v = cJSON_GetObjectItem(state_obj, "visible");
             if (v) s->visible = cJSON_IsTrue(v) || (cJSON_IsNumber(v) && v->valuedouble != 0);
 
+            // "matter": 0 (ou false) : valeur qui n'est pas une mesure (une
+            // prevision...) et ne doit pas etre exposee au pont Matter, ou un
+            // controleur la prendrait pour une mesure reelle (issue #141)
+            v = cJSON_GetObjectItem(state_obj, "matter");
+            if (v) s->no_matter = cJSON_IsFalse(v) || (cJSON_IsNumber(v) && v->valuedouble == 0);
+
             v = cJSON_GetObjectItem(state_obj, "writable");
             if (v) s->writable = cJSON_IsTrue(v);
 

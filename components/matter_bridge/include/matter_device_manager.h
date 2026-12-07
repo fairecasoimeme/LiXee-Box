@@ -150,6 +150,13 @@ esp_err_t matter_device_manager_save(void);
 /** true si l'appareil est retire de Matter (aucun endpoint cree). */
 bool matter_device_manager_is_excluded(uint64_t ieee);
 
+/**
+ * true si le template charge de l'appareil n'a plus aucune valeur exposable
+ * a Matter (toutes ses lignes en "matter": 0, issue #141) ; false si le
+ * template n'est pas encore charge, ou pour un ZLinky (toujours ponte).
+ */
+bool matter_device_manager_nothing_to_bridge(uint64_t ieee, const char *model);
+
 /** Liste des appareils retires, a liberer par free() (tableau JSON d'IEEE). */
 char *matter_device_manager_excluded_json(void);
 

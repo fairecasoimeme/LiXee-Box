@@ -1216,6 +1216,7 @@ Voici la structure :
     │   │   ├── endpoint  
     │   │   ├── manufacturerSpecific
     │   │   ├── mode
+    │   │   ├── matter
     │   │   ├── writable
     │   ├── action   
     │   │   ├── name   
@@ -1294,6 +1295,7 @@ Exemple de fichier 24321.json pour l'appareil id (5F01 Hex) :
 | `endpoint` | | Decimal | Canal (endpoint Zigbee) lu par cette ligne, pour les appareils à plusieurs sorties (à partir de la v2.26). Sans ce champ : n'importe quel canal |
 | `manufacturerSpecific` | | String | Code fabricant (hex) pour un attribut propriétaire, ex. `"0x1021"` |
 | `mode` | | String | Modes du Linky concernés, séparés par `;` (ex. `"3;7"`) : la ligne n'est utilisée que dans ces modes |
+| `matter` | | Decimal | `0` : la ligne n'est jamais exposée au pont Matter (valeur qui n'est pas une mesure, comme une prévision). Absent : exposée si elle a un équivalent Matter |
 | `writable` | | Boolean | Attribut modifiable depuis l'interface |
 | `typewritable` | si `writable` | Decimal | Type de donnée utilisé pour écrire l'attribut (voir ci-dessous) |
 

@@ -1742,6 +1742,7 @@ static const mcp_tool_t TOOLS[] = {
       "dans l'API, serial {url, path} (numéro de série), name {url, path}}, \"status\": [{name (49 car. max), "
       "cluster (hexa), attribut (décimal), json (chemin : a.b[0].c, * = tout enfant), default (valeur si le chemin manque), offset (ajouté à la valeur lue, avant "
       "scale), scale (multiplicateur avant rangement), coefficient (affichage), unit, type (numeric|float), visible: 1, map {texte: nombre}, "
+      "matter: 0 pour une valeur qui n'est pas une mesure (prévision) et ne doit pas aller au pont Matter, "
       "et pour une valeur réglable : writable: true et set (URL avec {value}, valeur de l'appareil)}], "
       "\"action\": [{name, command, endpoint: 1, value, http (URL ; {value} y est remplacé par la valeur demandée)}]}. "
       "Clusters à utiliser pour que la box reconnaisse les mesures : 0006/0 marche-arrêt (booléen), 0B04/1291 "

@@ -438,6 +438,7 @@ static bool target_is_single(uint8_t t)
 static cls_t classify_state(const devdata_template_state_t *s, bool has_onoff_action, bool zlinky,
                             matter_meter_role_t meter_role, devdata_template_state_t *real)
 {
+    if (s->no_matter) return cls_t{};            // "matter": 0 dans le template (#141)
     const devdata_template_state_t *cs = s;
     if (s->endpoint && s->attribute >= 0x2000) {
         *real = *s;
