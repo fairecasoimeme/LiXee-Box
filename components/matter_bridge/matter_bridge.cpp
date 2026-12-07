@@ -30,6 +30,7 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <algorithm>
 
 // esp-matter SDK
 #include <esp_matter.h>
@@ -1635,16 +1636,46 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
 
     {
         using namespace CommodityTariff::Structs;
-        // Horaire courant (minutes depuis minuit) : trouve dans quel morceau
-        // de la journee ([0,t0), [t0,t1) ... [t_{n-1},1440)) il tombe, pour
-        // en deduire l'etat HC/HP du morceau 0 par alternance (voir plan).
+        // Les bascules apprises par power_stats (transitions[]) sont en heure
+        // locale, mais le SDK calcule CurrentDayEntry en UTC (GetClock_MatterEpochS()
+        // % kSecondsPerDay, cf. commodity-tariff-server.cpp) : il faut donc
+        // reexprimer les morceaux de journee en minutes UTC avant de les
+        // publier, sinon ecart d'1h/2h en France selon heure ete/hiver (revue
+        // PR #140). Convertir peut faire "tourner" l'ordre des bascules
+        // autour de minuit UTC (ex. 00:30 local -> 23:30 UTC la veille) : on
+        // retrie apres conversion, ce qui revient juste a decaler le point de
+        // coupure de 0h locale a 0h UTC sans changer l'alternance HC/HP.
         time_t now = time(NULL);
-        struct tm lt;
+        struct tm lt, utc_tm;
         localtime_r(&now, &lt);
-        int minute_now = lt.tm_hour * 60 + lt.tm_min;
+        gmtime_r(&now, &utc_tm);
+        int minute_now = utc_tm.tm_hour * 60 + utc_tm.tm_min;
+
+        // Decalage local - UTC (minutes) : pas de timegm() sur ce libc, donc
+        // deduit des deux heures de la journee, corrige du jour si l'une des
+        // deux est deja passee a J+1/J-1 par rapport a l'autre (aucun fuseau
+        // reel ne s'ecarte de plus de 24h de l'UTC).
+        long utc_offset_min = (lt.tm_hour * 60 + lt.tm_min) - minute_now;
+        if (lt.tm_year != utc_tm.tm_year || lt.tm_yday != utc_tm.tm_yday) {
+            bool local_ahead_by_day = (lt.tm_year > utc_tm.tm_year) ||
+                                      (lt.tm_year == utc_tm.tm_year && lt.tm_yday > utc_tm.tm_yday);
+            utc_offset_min += local_ahead_by_day ? 1440 : -1440;
+        }
+
+        int16_t utc_transitions[8];
+        for (int i = 0; i < count; i++) {
+            long t = ((long)transitions[i] - utc_offset_min) % 1440;
+            if (t < 0) t += 1440;
+            utc_transitions[i] = (int16_t)t;
+        }
+        std::sort(utc_transitions, utc_transitions + count);
+
+        // Horaire courant (minutes UTC depuis minuit) : trouve dans quel
+        // morceau de la journee ([0,t0), [t0,t1) ... [t_{n-1},1440)) il
+        // tombe, pour en deduire l'etat HC/HP du morceau 0 par alternance.
         int k = 0;
         for (int i = count; i >= 0; i--) {
-            int threshold = (i == 0) ? 0 : transitions[i - 1];
+            int threshold = (i == 0) ? 0 : utc_transitions[i - 1];
             if (minute_now >= threshold) { k = i; break; }
         }
         bool piece0_is_hc = hc_now ^ ((k % 2) == 1);
@@ -1658,8 +1689,8 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         uint32_t hcEntryIDs[9], hpEntryIDs[9];
         int hcCount = 0, hpCount = 0;
         for (int i = 0; i < n; i++) {
-            uint16_t start = (i == 0) ? 0 : (uint16_t)transitions[i - 1];
-            uint16_t end = (i < count) ? (uint16_t)transitions[i] : 1440;
+            uint16_t start = (i == 0) ? 0 : (uint16_t)utc_transitions[i - 1];
+            uint16_t end = (i < count) ? (uint16_t)utc_transitions[i] : 1440;
             entries[i].dayEntryID = (uint32_t)(i + 1);
             entries[i].startTime = start;
             entries[i].duration = chip::MakeOptional<uint16_t>(end - start);
@@ -1679,14 +1710,23 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         hpPriceStruct.priceType = Globals::TariffPriceTypeEnum::kStandard;
         hpPriceStruct.price = chip::MakeOptional<int64_t>((int64_t)llround(hp_price * 10000.0));
 
+        // Prix non saisi (<= 0) : composant publie avec un prix null plutot
+        // qu'avec un prix explicite de 0 EUR, qu'un controleur lirait comme
+        // de l'electricite gratuite. Null est bien le cas documente par la
+        // spec pour TariffComponentStruct.Price quand le serveur ne peut pas
+        // fournir de prix (Predicted = false ici, cf. revue PR #140).
+        chip::app::DataModel::Nullable<TariffPriceStruct::Type> hcPriceVal, hpPriceVal;
+        if (hc_price > 0) hcPriceVal.SetNonNull(hcPriceStruct); else hcPriceVal.SetNull();
+        if (hp_price > 0) hpPriceVal.SetNonNull(hpPriceStruct); else hpPriceVal.SetNull();
+
         TariffComponentStruct::Type components[2];
         components[0].tariffComponentID = 1;
-        components[0].price = chip::MakeOptional(chip::app::DataModel::MakeNullable(hcPriceStruct));
+        components[0].price = chip::MakeOptional(hcPriceVal);
         components[0].threshold.SetNull();
         components[0].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
             chip::CharSpan::fromCharString("Heures Creuses")));
         components[1].tariffComponentID = 2;
-        components[1].price = chip::MakeOptional(chip::app::DataModel::MakeNullable(hpPriceStruct));
+        components[1].price = chip::MakeOptional(hpPriceVal);
         components[1].threshold.SetNull();
         components[1].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
             chip::CharSpan::fromCharString("Heures Pleines")));
