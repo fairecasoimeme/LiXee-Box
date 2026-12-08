@@ -1531,5 +1531,357 @@
     }
    ]
   }
+ ],
+ "WiZ": [
+  {
+   "http": {
+    "label": "Ampoule WiZ (Philips, Signify), API locale UDP",
+    "vendor": "WiZ",
+    "udp": 38899,
+    "poll": [
+     "{\"method\":\"getPilot\",\"params\":{}}"
+    ],
+    "detect": [
+     {
+      "url": "{\"method\":\"getPilot\",\"params\":{}}",
+      "path": "result.mac"
+     }
+    ],
+    "mac": {
+     "url": "{\"method\":\"getPilot\",\"params\":{}}",
+     "path": "result.mac"
+    },
+    "name": {
+     "url": "{\"method\":\"getSystemConfig\",\"params\":{}}",
+     "path": "result.moduleName"
+    }
+   },
+   "status": [
+    {
+     "name": "Etat",
+     "cluster": "0006",
+     "attribut": 0,
+     "json": "result.state",
+     "visible": 1,
+     "mqtt_device_class": "switch"
+    },
+    {
+     "name": "Luminosite",
+     "cluster": "FF10",
+     "attribut": 23,
+     "json": "result.dimming",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "brightness-6",
+     "mqtt_state_class": "measurement",
+     "unit": "%"
+    },
+    {
+     "name": "Niveau (0 a 254)",
+     "cluster": "0008",
+     "attribut": 0,
+     "json": "result.dimming",
+     "scale": 2.54,
+     "type": "numeric",
+     "visible": 0
+    },
+    {
+     "name": "Blanc (kelvins)",
+     "cluster": "FF10",
+     "attribut": 20,
+     "json": "result.temp",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "thermometer-lines",
+     "unit": "K",
+     "writable": true,
+     "typewritable": 33,
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":{value}}}"
+    },
+    {
+     "name": "Scene (1 a 36)",
+     "cluster": "FF10",
+     "attribut": 21,
+     "json": "result.sceneId",
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "palette",
+     "writable": true,
+     "typewritable": 48,
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"sceneId\":{value}}}"
+    },
+    {
+     "name": "RSSI WiFi",
+     "cluster": "FF10",
+     "attribut": 1,
+     "json": "result.rssi",
+     "type": "numeric",
+     "visible": 0,
+     "unit": "dBm"
+    }
+   ],
+   "action": [
+    {
+     "name": "ON",
+     "command": 146,
+     "endpoint": 1,
+     "value": 1,
+     "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":true}}"
+    },
+    {
+     "name": "OFF",
+     "command": 146,
+     "endpoint": 1,
+     "value": 0,
+     "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":false}}"
+    },
+    {
+     "name": "Luminosite",
+     "command": 253,
+     "endpoint": 1,
+     "value": 50,
+     "min": 10,
+     "max": 100,
+     "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"dimming\":{value}}}"
+    },
+    {
+     "name": "Blanc chaud",
+     "command": 501,
+     "endpoint": 1,
+     "value": 2700,
+     "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":2700}}"
+    },
+    {
+     "name": "Blanc froid",
+     "command": 502,
+     "endpoint": 1,
+     "value": 6500,
+     "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":6500}}"
+    }
+   ]
+  }
+ ],
+ "Marstek-Venus": [
+  {
+   "http": {
+    "label": "Batterie Marstek Venus (API locale UDP)",
+    "vendor": "Marstek",
+    "udp": {
+     "port": 30000,
+     "src": true
+    },
+    "interval": 30,
+    "poll": [
+     "{\"id\":1,\"method\":\"ES.GetStatus\",\"params\":{\"id\":0}}",
+     "{\"id\":1,\"method\":\"Bat.GetStatus\",\"params\":{\"id\":0}}",
+     "{\"id\":1,\"method\":\"ES.GetMode\",\"params\":{\"id\":0}}",
+     "{\"id\":1,\"method\":\"EM.GetStatus\",\"params\":{\"id\":0}}"
+    ],
+    "detect": [
+     {
+      "url": "{\"id\":0,\"method\":\"Marstek.GetDevice\",\"params\":{\"ble_mac\":\"0\"}}",
+      "path": "result.device"
+     }
+    ],
+    "mac": {
+     "url": "{\"id\":0,\"method\":\"Marstek.GetDevice\",\"params\":{\"ble_mac\":\"0\"}}",
+     "path": "result.wifi_mac"
+    },
+    "name": {
+     "url": "{\"id\":0,\"method\":\"Marstek.GetDevice\",\"params\":{\"ble_mac\":\"0\"}}",
+     "path": "result.device"
+    }
+   },
+   "status": [
+    {
+     "name": "Niveau batterie",
+     "cluster": "FF10",
+     "attribut": 0,
+     "json": "result.bat_soc",
+     "src": 0,
+     "mqtt_device_class": "battery",
+     "mqtt_icon": "battery",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "jauge": "gauge",
+     "min": 0,
+     "max": 100,
+     "unit": "%"
+    },
+    {
+     "name": "Puissance onduleur (reseau)",
+     "cluster": "0B04",
+     "attribut": 1291,
+     "json": "result.ongrid_power",
+     "src": 0,
+     "mqtt_device_class": "power",
+     "mqtt_icon": "home-battery",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "W"
+    },
+    {
+     "name": "Puissance batterie",
+     "cluster": "FF10",
+     "attribut": 15,
+     "json": "result.bat_power",
+     "src": 0,
+     "mqtt_device_class": "power",
+     "mqtt_icon": "battery-charging",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "W"
+    },
+    {
+     "name": "Production solaire",
+     "cluster": "FF10",
+     "attribut": 3,
+     "json": "result.pv_power",
+     "src": 0,
+     "mqtt_device_class": "power",
+     "mqtt_icon": "solar-power",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "W"
+    },
+    {
+     "name": "Puissance hors reseau",
+     "cluster": "FF10",
+     "attribut": 14,
+     "json": "result.offgrid_power",
+     "src": 0,
+     "mqtt_device_class": "power",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 0,
+     "unit": "W"
+    },
+    {
+     "name": "Energie fournie (total)",
+     "cluster": "FF10",
+     "attribut": 16,
+     "json": "result.total_grid_output_energy",
+     "src": 0,
+     "mqtt_device_class": "energy",
+     "mqtt_state_class": "total_increasing",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Wh"
+    },
+    {
+     "name": "Energie absorbee (total)",
+     "cluster": "FF10",
+     "attribut": 17,
+     "json": "result.total_grid_input_energy",
+     "src": 0,
+     "mqtt_device_class": "energy",
+     "mqtt_state_class": "total_increasing",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Wh"
+    },
+    {
+     "name": "Capacite totale",
+     "cluster": "FF10",
+     "attribut": 13,
+     "json": "result.bat_cap",
+     "src": 0,
+     "type": "numeric",
+     "visible": 0,
+     "unit": "Wh"
+    },
+    {
+     "name": "Energie restante",
+     "cluster": "FF10",
+     "attribut": 18,
+     "json": "result.bat_capacity",
+     "src": 1,
+     "mqtt_device_class": "energy_storage",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "Wh"
+    },
+    {
+     "name": "Temperature batterie",
+     "cluster": "FF10",
+     "attribut": 12,
+     "json": "result.bat_temp",
+     "src": 1,
+     "scale": 10,
+     "coefficient": 0.1,
+     "mqtt_device_class": "temperature",
+     "mqtt_state_class": "measurement",
+     "type": "float",
+     "visible": 1,
+     "unit": "°C"
+    },
+    {
+     "name": "Mode (1 Auto, 2 IA, 3 Manuel, 4 Passif, 5 UPS)",
+     "cluster": "FF10",
+     "attribut": 19,
+     "json": "result.mode",
+     "src": 2,
+     "map": {
+      "Auto": 1,
+      "AI": 2,
+      "Manual": 3,
+      "Passive": 4,
+      "UPS": 5
+     },
+     "type": "numeric",
+     "visible": 1,
+     "mqtt_icon": "cog"
+    },
+    {
+     "name": "Puissance mesuree par le CT",
+     "cluster": "FF10",
+     "attribut": 22,
+     "json": "result.total_power",
+     "src": 3,
+     "mqtt_device_class": "power",
+     "mqtt_state_class": "measurement",
+     "type": "numeric",
+     "visible": 1,
+     "unit": "W"
+    }
+   ],
+   "action": [
+    {
+     "name": "Mode Auto",
+     "command": 501,
+     "endpoint": 1,
+     "value": 1,
+     "udp": "{\"id\":1,\"method\":\"ES.SetMode\",\"params\":{\"id\":0,\"config\":{\"mode\":\"Auto\",\"auto_cfg\":{\"enable\":1}}}}"
+    },
+    {
+     "name": "Mode IA",
+     "command": 502,
+     "endpoint": 1,
+     "value": 2,
+     "udp": "{\"id\":1,\"method\":\"ES.SetMode\",\"params\":{\"id\":0,\"config\":{\"mode\":\"AI\",\"ai_cfg\":{\"enable\":1}}}}"
+    },
+    {
+     "name": "Mode UPS",
+     "command": 503,
+     "endpoint": 1,
+     "value": 5,
+     "udp": "{\"id\":1,\"method\":\"ES.SetMode\",\"params\":{\"id\":0,\"config\":{\"mode\":\"UPS\",\"ups_cfg\":{\"enable\":1}}}}"
+    },
+    {
+     "name": "Mode passif : puissance (W, 1 h)",
+     "command": 500,
+     "endpoint": 1,
+     "value": 0,
+     "min": -2500,
+     "max": 2500,
+     "udp": "{\"id\":1,\"method\":\"ES.SetMode\",\"params\":{\"id\":0,\"config\":{\"mode\":\"Passive\",\"passive_cfg\":{\"power\":{value},\"cd_time\":3600}}}}"
+    }
+   ]
+  }
  ]
 }

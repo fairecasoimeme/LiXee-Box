@@ -330,3 +330,37 @@ Page `#configModules` (`page_modules.js`), routes `GET/POST /api/modules` (`comp
 Testé sur la Pro : lecture, bascules Freebox / Assistants IA (`/mcp` répond 404 une fois coupé) / MQTT / Matter (drapeau de redémarrage), refus push sans serveur, refus Freebox sans Appareils IP, refus des routes Freebox module coupé, menus masqués selon l'état.
 
 **Mise à jour (28/11/2026, soir) :** la Freebox a quitté cette liste. C'est désormais un paquet livré avec le firmware, installé depuis la section Paquets de la même page (voir `PACKAGES.md`). Ses modèles ont quitté `tp/ip.json`.
+
+## 19. Transport UDP JSON (08/12/2026, v3.5, bêta)
+
+Certains appareils n'ont pas d'API HTTP mais une API locale en **JSON sur UDP** : un datagramme de requête, un datagramme de réponse. Un modèle passe en UDP en déclarant `"udp"` dans son bloc `http` :
+
+```jsonc
+"http": {
+  "udp": 38899,                          // port de l'appareil ; ou { "port": 30000, "src": true }
+  "poll":   ["{\"method\":\"getPilot\",\"params\":{}}"],          // requêtes JSON, plus des URL
+  "detect": [{ "url": "{\"method\":\"getPilot\",\"params\":{}}", "path": "result.mac" }],
+  "mac":    { "url": "{\"method\":\"getPilot\",\"params\":{}}", "path": "result.mac" }
+},
+"action": [{ "name": "ON", "command": 146, "value": 1, "udp": "{\"method\":\"setPilot\",\"params\":{\"state\":true}}" }]
+```
+
+- **Requêtes** : partout où un modèle HTTP a une URL (`poll`, `detect`, `mac`, `name`, `serial`, `set`, action), un modèle UDP a une requête JSON. Une action accepte la clé `"udp"` (ou `"http"`). `{value}` fonctionne comme en HTTP ; `"min"` / `"max"` sur une action bornent la valeur envoyée (WiZ : luminosité 10 à 100 %).
+- **`"src": true`** : la requête part du même port que celui de l'appareil. Certaines Marstek Venus ne répondent qu'à ce port.
+- **JSON-RPC** : une requête qui commence par `{"id":N` reçoit un id tiré d'un compteur, et seule la réponse qui porte cet id est retenue. Une réponse en retard d'un échange précédent est ignorée (possible avec un port source fixe).
+- **Échange** (`components/ip_devices/udp_json.cpp`) : 500 ms d'attente, 3 envois au plus pour un relevé ou une commande. Seule une réponse venue de l'adresse de l'appareil compte : les autres appareils et les pulsations sont ignorés. **Un échange UDP à la fois pour toute la box** (verrou) : la recherche et les relevés ne se disputent pas un port source fixe.
+- **Réponse d'erreur** : en relevé, la réponse est lue telle quelle. Une méthode absente d'un modèle de batterie n'a pas de valeur, mais l'appareil n'est pas marqué injoignable. En commande, une réponse `"error"` sans `"result"` est un refus, qui figure dans le journal.
+- **Port** : un appareil UDP prend le port de son modèle. Un port saisi autre que 80 l'emporte (Marstek : port choisi dans l'application).
+- **Détection** (`/api/ip/probe`, ajout) : les modèles HTTP d'abord. Les modèles UDP (400 ms × 2 chacun) viennent ensuite, essayés même si le port 80 est fermé.
+- **Recherche sur le réseau** : après le balayage du port 80, une phase `udp` diffuse la première requête `detect` de chaque modèle UDP sur son port (deux envois, 1,5 s d'écoute). Les appareils qui répondent sont détectés en UDP seulement, et les hôtes du port 80 en HTTP seulement, donc pas d'attente UDP pour un Shelly.
+- **Mémoire** : aucune tâche ni socket gardée. Une socket ne vit que le temps d'un échange. Le tampon d'envoi (400 octets), le compteur et le verrou statique sont en PSRAM (`libip_devices.a` dans `main/psram_bss.lf`). Le tampon de réponse vient du relevé (PSRAM), et celui d'une commande fait 512 octets en PSRAM. La pile de la tâche `ipdev` ne grandit que de 48 octets (action plus longue : `ACT_LEN` 160, pour `ES.SetMode`).
+- **Limites du format** : `MAP_MAX` passe à 6 textes (modes Marstek), une action a 159 caractères au plus.
+
+**Modèles livrés (bêta, testés contre `tools/fake_udp_devices.py` seulement)** :
+
+- **`WiZ`** (Philips, Signify), port 38899. Relevé `getPilot` : état (0006), luminosité en % (FF10/23) et niveau 0008 (0 à 254, masqué : curseur de la fiche), blanc en kelvins (FF10/20, réglable), scène (FF10/21, réglable), RSSI. Commandes ON / OFF, luminosité (commande 253 : curseur de la fiche, règles ; Matter ne ponte que la marche / arrêt d'un appareil IP, pas encore la variation), blanc chaud et blanc froid. Le nom vient de `getSystemConfig.moduleName`. Pas de couleur RGB dans ce lot : il faudra une commande de couleur sur la fiche (maquette d'abord). Les firmwares WiZ récents qui exigent des commandes signées (HMAC, `-32602`) ne sont pas pris en charge : leurs relevés marchent, pas leurs commandes.
+- **`Marstek-Venus`**, port 30000, port source identique. L'API locale est à activer dans l'application Marstek. Relevés `ES.GetStatus` (niveau, puissance onduleur 0B04, puissance batterie si le firmware la donne, solaire sur Venus D/A, énergies), `Bat.GetStatus` (température, énergie restante), `ES.GetMode` (mode 1 Auto, 2 IA, 3 Manuel, 4 Passif, 5 UPS) et `EM.GetStatus` (puissance du CT). Commandes : modes Auto, IA, UPS, et mode passif à puissance imposée pendant 1 h (`{value}` en W, ±2 500 W ; **sens de la puissance à vérifier sur une vraie batterie**). Découverte : diffusion de `Marstek.GetDevice`. Clé : `wifi_mac`. Spécification : Marstek Device Open API, rév. 3.1.2.
+
+Faux appareils pour les essais : `python tools/fake_udp_devices.py` (`--drop 0.3` pour perdre des datagrammes, `--any-src` pour une Marstek qui répond à tout port).
+
+**Testé sur la Pro (08/12/2026)** contre le simulateur sur le PC : détection manuelle (port 80 laissé par défaut, puis 30000), recherche sur le réseau (les deux trouvés par diffusion, Shelly toujours reconnu en HTTP), ajout, relevés de toutes les mesures (champs absents de la Marstek laissés vides sans erreur), WiZ marche / arrêt, luminosité bornée (5 → 10 %), blanc, valeurs réglables (scène, kelvins), modes Marstek et puissance passive bornée (−3 000 → −2 500 W), id JSON-RPC différent à chaque requête et port source 30000 ; 30 % de datagrammes perdus : appareils toujours en ligne (un relevé Marstek manqué, rattrapé au suivant). Appareils HTTP et paquets inchangés.

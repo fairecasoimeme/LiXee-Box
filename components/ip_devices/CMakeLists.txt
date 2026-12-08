@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "ip_devices.cpp"
         "fbx.cpp"
+        "udp_json.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

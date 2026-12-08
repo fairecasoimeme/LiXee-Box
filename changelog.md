@@ -6,6 +6,11 @@
 - **Changement du mot de passe HTTP** : un appareil resté sur l'ancien mot de passe (LiXee-Assist, widget, autre navigateur) ne bloque plus les connexions par le tunnel. Pendant 24 h, l'ancien mot de passe est refusé avec le message « Ce mot de passe a été changé : saisissez le nouveau » sans compter dans le frein des essais ; avant, ses reconnexions en boucle déclenchaient jusqu'à 10 min d'attente pour tout le tunnel, bon mot de passe compris. La page Sécurité prévient que les autres appareils connectés sont déconnectés
 - **Identifiant et mot de passe de 49 caractères au plus** : un mot de passe plus long était tronqué sans message, et plus personne ne pouvait se connecter ; il est maintenant refusé
 
+### Appareils IP
+- **Transport UDP JSON** (bêta) : les appareils IP qui ont une API locale en JSON sur UDP se décrivent par un modèle, comme les appareils HTTP. La recherche sur le réseau les trouve par diffusion. Aucune tâche ni connexion permanente, mémoire en PSRAM
+- **Ampoules WiZ** (Philips) : marche / arrêt, luminosité, blanc en kelvins, scène ; utilisables dans les règles et les groupes d'actions, marche / arrêt dans Matter (bêta, à confirmer sur une vraie ampoule)
+- **Batteries Marstek Venus** (API locale à activer dans l'application) : niveau, puissances, énergies, température, mode, puissance du CT ; modes Auto, IA, UPS et passif à puissance imposée (bêta, à confirmer sur une vraie batterie)
+
 ## v3.4
 
 ### Énergie

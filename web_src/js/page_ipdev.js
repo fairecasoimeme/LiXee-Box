@@ -339,7 +339,7 @@
       var h = '';
       if (r.running) {
         var pct = r.total ? Math.round(100 * r.done / r.total) : 0;
-        h += '<div class="small text-muted mb-1">' + (r.phase === 'ports' ? 'Recherche des appareils' + (r.net ? ' sur ' + esc(r.net) : '') + '…'
+        h += '<div class="small text-muted mb-1">' + (r.phase === 'ports' || r.phase === 'udp' ? 'Recherche des appareils' + (r.net ? ' sur ' + esc(r.net) : '') + '…'
           : 'Identification ' + r.done + ' / ' + r.total + '…') + '</div>' +
           '<div class="progress" style="height:6px;"><div class="progress-bar" style="width:' + pct + '%"></div></div>';
       } else if (r.phase === 'erreur') {

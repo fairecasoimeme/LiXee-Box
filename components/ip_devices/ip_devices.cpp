@@ -59,6 +59,7 @@ char *ip_devices_fetch(const char *, uint16_t, const char *, const char *, const
 
 #include "device_data.h"
 #include "fbx.h"
+#include "udp_json.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
@@ -106,8 +107,14 @@ static const char *TAG = "IPDEV";
 #define ACT_MAX   8
 #define POLL_MAX  6
 #define DET_MAX   3
-#define MAP_MAX   4
+#define MAP_MAX   6                 // texte -> nombre (modes Marstek : Auto, AI, Manual, Passive, UPS)
 #define URL_LEN   112
+#define ACT_LEN   160               // action : URL, ou requete JSON d'un appareil UDP (ES.SetMode Marstek)
+#define UDP_TIMEOUT_MS  500         // reseau local : reponse en quelques ms, datagramme perdu renvoye
+#define UDP_TRIES       3
+#define UDP_PROBE_MS    400         // detection : deux essais, un appareil HTTP n'attend pas longtemps
+#define UDP_PROBE_TRIES 2
+#define UDP_SCAN_MS     1500        // recherche : reponses a une diffusion
 #define POLL_LEN  320               // URL de releve (service Internet : longue requete)
 #define PATH_LEN  64
 
@@ -139,7 +146,9 @@ typedef struct {
     int32_t  value;
     uint8_t  endpoint;
     bool     no_poll;           // "poll": false : pas de releve apres (envoi periodique, go-e ids)
-    char     url[URL_LEN];
+    bool     has_range;         // "min" / "max" : valeur {value} bornee (WiZ : luminosite 10 a 100 %)
+    int32_t  vmin, vmax;
+    char     url[ACT_LEN];
 } maction_t;
 
 typedef struct {
@@ -155,6 +164,9 @@ typedef struct {
     urlpath_t serial;           // sans MAC dans l'API : numero de serie (cle derivee)
     bool      fbx;              // "driver":"freebox" : releves et commandes par le pilote Freebox (fbx.cpp)
     bool      ocpp;             // "driver":"ocpp" : borne de recharge, composant ocpp (ip_devices_set_ocpp_driver)
+    uint16_t  udp;              // "udp" : transport UDP JSON sur ce port (WiZ 38899, Marstek 30000) ;
+                                // releves, detection et actions sont des requetes JSON, pas des URL
+    bool      udp_src;          // port source = port de l'appareil (Marstek ne repond qu'a lui)
     char      base[72];         // service Internet : "https://hote" (paquet), URL = base + chemin
     // OAuth2 "client credentials" (http.auth) : jeton demande en POST au
     // chemin tok_path de la meme base, avec "Authorization: Basic <tok_basic>"
@@ -313,6 +325,13 @@ static void add_models(const char *path, const char *pkg)
         jstr(h, "driver", drv, sizeof(drv));
         md->fbx = !strcmp(drv, "freebox");
         md->ocpp = !strcmp(drv, "ocpp");
+        // Transport UDP JSON : "udp": 38899, ou {"port": 30000, "src": true}
+        const cJSON *u = cJSON_GetObjectItem(h, "udp");
+        if (cJSON_IsNumber(u)) md->udp = (uint16_t)u->valueint;
+        else if (cJSON_IsObject(u)) {
+            md->udp = (uint16_t)jnum(u, "port", 0);
+            md->udp_src = cJSON_IsTrue(cJSON_GetObjectItem(u, "src"));
+        }
         char a[12] = "";
         jstr(h, "auth", a, sizeof(a));
         md->auth = !strcmp(a, "basic") ? AUTH_BASIC : !strcmp(a, "digest") ? AUTH_DIGEST
@@ -356,12 +375,19 @@ static void add_models(const char *path, const char *pkg)
         }
         cJSON_ArrayForEach(p, cJSON_GetObjectItem(m, "action")) {
             const cJSON *u = cJSON_GetObjectItem(p, "http");
+            if (!cJSON_IsString(u)) u = cJSON_GetObjectItem(p, "udp");      // requete d'un appareil UDP
             if (md->nact >= ACT_MAX || !cJSON_IsString(u)) continue;
             maction_t *ac = &md->act[md->nact++];
             ac->command = (int)jnum(p, "command", 0);
             ac->value = (int32_t)jnum(p, "value", 0);
             ac->endpoint = (uint8_t)jnum(p, "endpoint", 0);
             ac->no_poll = cJSON_IsFalse(cJSON_GetObjectItem(p, "poll"));
+            const cJSON *lo = cJSON_GetObjectItem(p, "min"), *hi = cJSON_GetObjectItem(p, "max");
+            if (cJSON_IsNumber(lo) && cJSON_IsNumber(hi) && lo->valuedouble <= hi->valuedouble) {
+                ac->has_range = true;
+                ac->vmin = (int32_t)lo->valuedouble;
+                ac->vmax = (int32_t)hi->valuedouble;
+            }
             strlcpy(ac->url, u->valuestring, sizeof(ac->url));
         }
     }
@@ -1038,8 +1064,36 @@ static esp_err_t oauth_token(model_t *m, int *status)
 }
 
 /** GET d'un chemin de l'appareil : reseau local, ou service Internet (base du modele). */
+/**
+ * Echange UDP JSON (modele "udp") : la requete est le "chemin". Sans tampon
+ * (commande), la reponse est lue dans un petit tampon PSRAM et un refus de
+ * l'appareil ("error" sans "result") fait echouer la commande ; un releve
+ * garde la reponse telle quelle (une methode non prise en charge par ce
+ * modele de batterie ne rend pas l'appareil injoignable).
+ */
+static esp_err_t udp_get(const model_t *m, const dev_ref_t *r, const char *req, char *buf, size_t cap, int *status)
+{
+    uint16_t port = r->port && r->port != 80 ? r->port : m->udp;
+    char *own = NULL;
+    if (!buf) {
+        cap = 512;
+        own = buf = (char *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+        if (!buf) return ESP_ERR_NO_MEM;
+    }
+    esp_err_t e = udpj_request(r->ip, port, m->udp_src, req, buf, cap, UDP_TIMEOUT_MS, UDP_TRIES);
+    if (status) *status = e == ESP_OK ? 200 : 0;
+    if (e == ESP_OK && own && strstr(buf, "\"error\"") && !strstr(buf, "\"result\"")) {
+        ESP_LOGW(TAG, "%s : commande refusee par l'appareil : %.120s", m->key, buf);
+        if (status) *status = 400;
+        e = ESP_FAIL;
+    }
+    free(own);
+    return e;
+}
+
 static esp_err_t dev_get(const model_t *m, const dev_ref_t *r, const char *path, char *buf, size_t cap, int *status)
 {
+    if (m->udp) return udp_get(m, r, path, buf, cap, status);
     if (!m->base[0]) return http_get(r->ip, r->port, path, m->auth, r->user, r->pass, buf, cap, status);
     // Le chemin s'ajoute a la base : il doit commencer par / ou ?, sinon
     // "@autre-hote/" ou ".autre-hote/" enverrait la requete ailleurs
@@ -1207,11 +1261,14 @@ static void run_action(const job_t *j)
                  j->command, (long)j->value);
         return;
     }
-    // "{value}" remplace par la valeur demandee (courant de charge, consigne...)
-    char url[URL_LEN + 16];
+    // "{value}" remplace par la valeur demandee (courant de charge, consigne...),
+    // bornee par "min" / "max" du modele (WiZ : luminosite 10 a 100 %)
+    char url[ACT_LEN + 16];
     const char *ph = strstr(a->url, "{value}");
     if (ph) {
-        snprintf(url, sizeof(url), "%.*s%ld%s", (int)(ph - a->url), a->url, (long)j->value, ph + 7);
+        long v = j->value;
+        if (a->has_range) v = v < a->vmin ? a->vmin : v > a->vmax ? a->vmax : v;
+        snprintf(url, sizeof(url), "%.*s%ld%s", (int)(ph - a->url), a->url, v, ph + 7);
     } else {
         strlcpy(url, a->url, sizeof(url));
     }
@@ -1342,6 +1399,7 @@ static void start_task(void)
 esp_err_t ip_devices_init(void)
 {
     if (!s_mx) s_mx = xSemaphoreCreateRecursiveMutex();
+    udpj_init();
     if (!s_dev) {
         s_dev = (ipdev_entry_t *)heap_caps_calloc(IPDEV_MAX, sizeof(ipdev_entry_t), MALLOC_CAP_SPIRAM);
         if (!s_dev) s_dev = (ipdev_entry_t *)calloc(IPDEV_MAX, sizeof(ipdev_entry_t));
@@ -1511,34 +1569,57 @@ char *ip_devices_models_json(void)
 // ----------------------------------------------------------------------------
 
 #define PROBE_CACHE 8
-typedef struct { char url[URL_LEN]; auth_t auth; cJSON *doc; int status; bool done; } probe_entry_t;
+#define PROBE_HTTP  1               // modeles HTTP (port 80 ouvert)
+#define PROBE_UDP   2               // modeles UDP JSON (reponse a une diffusion)
+typedef struct { char url[URL_LEN]; auth_t auth; uint16_t udp; cJSON *doc; int status; bool done; } probe_entry_t;
 
 typedef struct {
     const char *ip; uint16_t port; const char *user; const char *pass;
     probe_entry_t e[PROBE_CACHE];
     int n;
     char *buf;
-    bool unreachable, auth_needed;
+    int modes;                      // PROBE_HTTP | PROBE_UDP
+    bool unreachable, auth_needed;  // unreachable : HTTP seulement (port ferme : rien a essayer en HTTP)
+    bool udp_answer;                // un appareil a repondu en UDP
 } probe_t;
 
-static const cJSON *probe_get(probe_t *p, const char *url, auth_t auth)
+/** Port UDP d'un modele pour cet appareil : celui saisi (hors 80), sinon celui du modele. */
+static uint16_t probe_udp_port(const probe_t *p, const model_t *m)
 {
+    return p->port && p->port != 80 ? p->port : m->udp;
+}
+
+static const cJSON *probe_get(probe_t *p, const model_t *m, const char *url)
+{
+    uint16_t udp = m->udp ? probe_udp_port(p, m) : 0;
     int cached = p->n < PROBE_CACHE ? p->n : PROBE_CACHE;
-    for (int i = 0; i < cached; i++) if (!strcmp(p->e[i].url, url) && p->e[i].auth == auth) return p->e[i].doc;
-    if (p->unreachable) return NULL;
+    for (int i = 0; i < cached; i++)
+        if (!strcmp(p->e[i].url, url) && p->e[i].auth == m->auth && p->e[i].udp == udp) return p->e[i].doc;
+    if (!udp && p->unreachable) return NULL;
     // Cache plein : l'entree la plus ancienne est remplacee. Il retenait
     // NULL sans meme interroger l'appareil : un modele place loin dans la
     // liste (Freebox) n'etait jamais detecte (#127)
     probe_entry_t *e = &p->e[p->n++ % PROBE_CACHE];
     if (e->doc) { cJSON_Delete(e->doc); e->doc = NULL; }
     strlcpy(e->url, url, sizeof(e->url));
-    e->auth = auth;
-    esp_err_t err = http_get(p->ip, p->port, url, auth, p->user, p->pass, p->buf, RESP_MAX, &e->status);
-    e->done = true;
-    if (err != ESP_OK) {
-        if (e->status == 401) p->auth_needed = true;
-        else if (!e->status) p->unreachable = true;     // plus rien a essayer
-        return NULL;
+    e->auth = m->auth;
+    e->udp = udp;
+    esp_err_t err;
+    if (udp) {
+        // Pas de reponse : ce n'est pas ce modele, les autres restent possibles
+        err = udpj_request(p->ip, udp, m->udp_src, url, p->buf, RESP_MAX, UDP_PROBE_MS, UDP_PROBE_TRIES);
+        e->status = err == ESP_OK ? 200 : 0;
+        e->done = true;
+        if (err != ESP_OK) return NULL;
+        p->udp_answer = true;
+    } else {
+        err = http_get(p->ip, p->port, url, m->auth, p->user, p->pass, p->buf, RESP_MAX, &e->status);
+        e->done = true;
+        if (err != ESP_OK) {
+            if (e->status == 401) p->auth_needed = true;
+            else if (!e->status) p->unreachable = true;     // plus rien a essayer en HTTP
+            return NULL;
+        }
     }
     e->doc = cJSON_Parse(p->buf);
     return e->doc;
@@ -1550,23 +1631,24 @@ static const model_t *probe_model(probe_t *p)
     for (int i = 0; i < s_nmodels; i++) {
         const model_t *m = &s_models[i];
         if (!m->ndet || (m->fbx && !fbx_enabled())) continue;     // module Freebox inactif
+        if (!(p->modes & (m->udp ? PROBE_UDP : PROBE_HTTP))) continue;
+        if (!m->udp && p->unreachable) continue;                  // port HTTP ferme : modeles UDP seulement
         bool all = true;
         for (int k = 0; k < m->ndet && all; k++) {
-            const cJSON *doc = probe_get(p, m->det[k].url, m->auth);
+            const cJSON *doc = probe_get(p, m, m->det[k].url);
             const cJSON *v = doc ? jpath(doc, m->det[k].path) : NULL;
             all = v && (!m->det[k].has_gt || (cJSON_IsNumber(v) && v->valuedouble > m->det[k].gt));
         }
         if (all) return m;
-        if (p->unreachable) return NULL;
     }
     return NULL;
 }
 
-static void probe_text(probe_t *p, const urlpath_t *up, auth_t auth, char *out, size_t len)
+static void probe_text(probe_t *p, const model_t *m, const urlpath_t *up, char *out, size_t len)
 {
     out[0] = '\0';
     if (!up->url[0]) return;
-    const cJSON *v = jpath(probe_get(p, up->url, auth), up->path);
+    const cJSON *v = jpath(probe_get(p, m, up->url), up->path);
     if (cJSON_IsString(v) && v->valuestring) strlcpy(out, v->valuestring, len);
     else if (cJSON_IsNumber(v)) snprintf(out, len, "%.0f", v->valuedouble);
 }
@@ -1577,22 +1659,27 @@ static void probe_free(probe_t *p)
     free(p->buf);
 }
 
-/** Detection : modele, MAC, nom. false si l'appareil n'est pas reconnu. */
-static bool probe(const char *ip, uint16_t port, const char *user, const char *pass,
+/**
+ * Detection : modele, MAC, nom. false si l'appareil n'est pas reconnu.
+ * modes : PROBE_HTTP, PROBE_UDP ou les deux (adresse saisie : HTTP d'abord,
+ * les modeles UDP sont a la fin du fichier).
+ */
+static bool probe(const char *ip, uint16_t port, const char *user, const char *pass, int modes,
                   const model_t **m_out, char *mac, size_t mac_len, char *name, size_t name_len,
                   char *serial, size_t serial_len, char *err, size_t err_len)
 {
     serial[0] = '\0';
     probe_t p = {};
     p.ip = ip; p.port = port; p.user = user; p.pass = pass;
+    p.modes = modes;
     p.buf = resp_buf();
     if (!p.buf) { strlcpy(err, "m\u00e9moire", err_len); return false; }
     const model_t *m = probe_model(&p);
     if (m) {
-        probe_text(&p, &m->mac, m->auth, mac, mac_len);
-        probe_text(&p, &m->name, m->auth, name, name_len);
-        probe_text(&p, &m->serial, m->auth, serial, serial_len);
-    } else if (p.unreachable) {
+        probe_text(&p, m, &m->mac, mac, mac_len);
+        probe_text(&p, m, &m->name, name, name_len);
+        probe_text(&p, m, &m->serial, serial, serial_len);
+    } else if ((p.unreachable || !(modes & PROBE_HTTP)) && !p.udp_answer) {
         strlcpy(err, "Appareil injoignable \u00e0 cette adresse", err_len);
     } else if (p.auth_needed) {
         strlcpy(err, "Identifiants requis ou refus\u00e9s", err_len);
@@ -1621,8 +1708,8 @@ char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, con
     const model_t *m = NULL;
     if (!ip || !ip[0] || !local_address(ip)) {
         strlcpy(err, "Adresse du r\u00e9seau local attendue", sizeof(err));
-    } else if (probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), serial, sizeof(serial),
-                     err, sizeof(err))) {
+    } else if (probe(ip, port, user, pass, PROBE_HTTP | PROBE_UDP, &m, mac, sizeof(mac), name, sizeof(name),
+                     serial, sizeof(serial), err, sizeof(err))) {
         cJSON_AddStringToObject(root, "model", m->key);
         cJSON_AddStringToObject(root, "label", m->label);
         cJSON_AddStringToObject(root, "mac", mac);
@@ -1655,6 +1742,7 @@ char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, con
 
 typedef struct {
     char ip[16];
+    uint16_t udp;                   // 0 : trouve au port 80 ; sinon port UDP de la reponse a la diffusion
     bool ok, known;
     char model[32], label[48], name[48], mac[24], err[64];
 } scan_res_t;
@@ -1687,6 +1775,42 @@ static void scan_add_open(uint32_t host)
     snprintf(r->ip, sizeof(r->ip), "%lu.%lu.%lu.%lu", (unsigned long)(host >> 24), (unsigned long)((host >> 16) & 255),
              (unsigned long)((host >> 8) & 255), (unsigned long)(host & 255));
     s_scan_n = s_scan_n + 1;
+}
+
+// Diffusion UDP : chaque modele UDP envoie sa premiere requete de detection
+// sur son port (une fois par couple port + requete), les appareils qui
+// repondent sont ajoutes a la liste, puis detectes en UDP seulement.
+typedef struct { uint32_t me_be; uint16_t port; } scan_udp_ctx_t;
+
+static void scan_udp_found(uint32_t ip_be, const char *resp, void *arg)
+{
+    const scan_udp_ctx_t *c = (const scan_udp_ctx_t *)arg;
+    if (ip_be == c->me_be || s_scan_n >= SCAN_MAX) return;
+    char ip[16];
+    uint32_t h = ntohl(ip_be);
+    snprintf(ip, sizeof(ip), "%lu.%lu.%lu.%lu", (unsigned long)(h >> 24), (unsigned long)((h >> 16) & 255),
+             (unsigned long)((h >> 8) & 255), (unsigned long)(h & 255));
+    for (int i = 0; i < s_scan_n; i++) if (s_scan[i].udp == c->port && !strcmp(s_scan[i].ip, ip)) return;
+    scan_add_open(h);
+    s_scan[s_scan_n - 1].udp = c->port;
+}
+
+static void scan_udp(uint32_t me)
+{
+    char *buf = (char *)heap_caps_malloc(2048, MALLOC_CAP_SPIRAM);
+    if (!buf) return;
+    for (int i = 0; i < s_nmodels; i++) {
+        const model_t *m = &s_models[i];
+        if (!m->udp || !m->ndet || !m->det[0].url[0]) continue;
+        bool done = false;                                 // meme diffusion deja faite
+        for (int k = 0; k < i && !done; k++)
+            done = s_models[k].udp == m->udp && s_models[k].ndet && !strcmp(s_models[k].det[0].url, m->det[0].url);
+        if (done) continue;
+        scan_udp_ctx_t c = { htonl(me), m->udp };
+        int n = udpj_broadcast(m->udp, m->udp_src, m->det[0].url, UDP_SCAN_MS, buf, 2048, scan_udp_found, &c);
+        ESP_LOGI(TAG, "Recherche UDP port %u (%s) : %d reponse(s)", (unsigned)m->udp, m->key, n < 0 ? 0 : n);
+    }
+    free(buf);
 }
 
 static void scan_ports(uint32_t base, uint32_t me)
@@ -1754,6 +1878,8 @@ static void scan_task(void *arg)
     s_scan_total = 254;
     scan_ports(base, me);
     ESP_LOGI(TAG, "Recherche : %d hote(s) au port 80 sur %s", s_scan_n, s_scan_net);
+    s_scan_phase = "udp";
+    scan_udp(me);
 
     // Detection, appareil par appareil
     s_scan_phase = "detection";
@@ -1763,8 +1889,8 @@ static void scan_task(void *arg)
         scan_res_t *r = &s_scan[i];
         const model_t *m = NULL;
         char serial[40] = "";
-        r->ok = probe(r->ip, 80, "", "", &m, r->mac, sizeof(r->mac), r->name, sizeof(r->name),
-                      serial, sizeof(serial), r->err, sizeof(r->err));
+        r->ok = probe(r->ip, r->udp ? r->udp : 80, "", "", r->udp ? PROBE_UDP : PROBE_HTTP, &m, r->mac,
+                      sizeof(r->mac), r->name, sizeof(r->name), serial, sizeof(serial), r->err, sizeof(r->err));
         if (r->ok && m) {
             strlcpy(r->model, m->key, sizeof(r->model));
             strlcpy(r->label, m->label, sizeof(r->label));
@@ -1775,7 +1901,8 @@ static void scan_task(void *arg)
             // Deja ajoute a cette adresse (protege par mot de passe : non reconnu sans identifiants)
             lock();
             for (int k = 0; k < IPDEV_MAX && !r->known; k++) {
-                if (s_dev[k].used && !strcmp(s_dev[k].ip, r->ip) && s_dev[k].port == 80) r->known = true;
+                if (s_dev[k].used && !strcmp(s_dev[k].ip, r->ip) && s_dev[k].port == (r->udp ? r->udp : 80))
+                    r->known = true;
             }
             unlock();
         }
@@ -1815,7 +1942,7 @@ char *ip_devices_scan_json(void)
     cJSON_AddNumberToObject(root, "done", s_scan_done);
     cJSON_AddNumberToObject(root, "total", s_scan_total);
     cJSON *arr = cJSON_AddArrayToObject(root, "results");
-    int n = s_scan_running && !strcmp(s_scan_phase, "ports") ? 0 : s_scan_n;
+    int n = s_scan_running && (!strcmp(s_scan_phase, "ports") || !strcmp(s_scan_phase, "udp")) ? 0 : s_scan_n;
     for (int i = 0; s_scan && i < n && i < s_scan_done + (s_scan_running ? 0 : SCAN_MAX); i++) {
         const scan_res_t *r = &s_scan[i];
         cJSON *o = cJSON_CreateObject();
@@ -1851,8 +1978,8 @@ esp_err_t ip_devices_add(const char *ip, uint16_t port, const char *model, const
     // le numero de serie, voir serial_to_eui64)
     const model_t *m = NULL;
     char mac[24] = "", name[48] = "", serial[40] = "";
-    if (!probe(ip, port, user, pass, &m, mac, sizeof(mac), name, sizeof(name), serial, sizeof(serial),
-               err, err_len)) {
+    if (!probe(ip, port, user, pass, PROBE_HTTP | PROBE_UDP, &m, mac, sizeof(mac), name, sizeof(name),
+               serial, sizeof(serial), err, err_len)) {
         return ESP_FAIL;
     }
     uint64_t ieee = device_key(m, mac, serial);       // modele detecte : meme cle que l'apercu
@@ -1872,7 +1999,8 @@ esp_err_t ip_devices_add(const char *ip, uint16_t port, const char *model, const
     d->used = true;
     d->ieee = ieee;
     strlcpy(d->ip, ip, sizeof(d->ip));
-    d->port = port ? port : 80;
+    // Appareil UDP : port du modele, sauf port saisi (Marstek : port choisi dans l'application)
+    d->port = m->udp && (!port || port == 80) ? m->udp : (port ? port : 80);
     strlcpy(d->model, m->key, sizeof(d->model));
     strlcpy(d->user, user ? user : "", sizeof(d->user));
     strlcpy(d->pass, pass ? pass : "", sizeof(d->pass));
@@ -1910,6 +2038,8 @@ esp_err_t ip_devices_update(uint64_t ieee, const char *ip, uint16_t port, const 
     if (ip && ip[0]) strlcpy(d->ip, ip, sizeof(d->ip));
     if (port) d->port = port;
     if (model && model[0]) strlcpy(d->model, model, sizeof(d->model));
+    const model_t *um = find_model(d->model);
+    if (um && um->udp && d->port == 80) d->port = um->udp;   // modele UDP : jamais le port HTTP par defaut
     if (user) strlcpy(d->user, user, sizeof(d->user));
     if (pass) strlcpy(d->pass, pass, sizeof(d->pass));
     if (interval_s >= 5 && interval_s <= 3600) d->interval = (uint16_t)interval_s;
@@ -2074,7 +2204,7 @@ esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary
     cJSON_ArrayForEach(e, cJSON_GetObjectItem(m, "action")) {
         const cJSON *u = cJSON_GetObjectItem(e, "http");
         if (!cJSON_IsString(u) || !cJSON_IsNumber(cJSON_GetObjectItem(e, "command"))) { bad = "action : name, command, value et http requis"; break; }
-        if (strlen(u->valuestring) >= URL_LEN) { bad = "action.http : URL trop longue (111 au plus)"; break; }
+        if (strlen(u->valuestring) >= ACT_LEN) { bad = "action.http : URL trop longue (159 au plus)"; break; }
         nact++;
     }
     if (!bad && nst > ST_MAX) bad = "16 mesures au plus";

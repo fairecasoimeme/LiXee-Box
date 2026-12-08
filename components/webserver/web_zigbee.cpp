@@ -1008,6 +1008,7 @@ static esp_err_t get_ip_device(httpd_req_t *req, uint64_t ieee)
     const bridge_device_mapping_t *m = matter_device_manager_get_mapping_by_ieee(ieee);
     jw_kint(&w, "matterEndpoint", m ? m->matter_endpoint : -1);
     jw_kint(&w, "linkyMode", -1);
+    jw_kint(&w, "level", level_pct(ieee));          // curseur de niveau (ampoule WiZ...)
     jw_kbool(&w, "tmpl", t && !t->dyn_only);
     jw_kbool(&w, "ha", cs->enable_mqtt && g->ha_mqtt);
     jw_kstr(&w, "status", dd ? dd->info.status : "");
