@@ -1886,8 +1886,13 @@ static esp_err_t api_save_config_http_handler(httpd_req_t *req)
 
     if ((item = cJSON_GetObjectItem(doc, "enableSecureHttp")))
         enable = cJSON_IsTrue(item) || (cJSON_IsNumber(item) && item->valueint);
-    if ((item = cJSON_GetObjectItem(doc, "userHTTP")) && cJSON_IsString(item))
+    // Trop long : refuse. strlcpy tronquait sans rien dire, et plus personne
+    // ne pouvait se connecter avec le mot de passe complet.
+    bool too_long = false;
+    if ((item = cJSON_GetObjectItem(doc, "userHTTP")) && cJSON_IsString(item)) {
+        too_long |= strlen(item->valuestring) >= sizeof(new_user);
         strlcpy(new_user, item->valuestring, sizeof(new_user));
+    }
     // Chaine vide = conserver le mot de passe actuel : le GET ne le renvoie
     // jamais, le formulaire ne peut donc pas le reafficher. clearPassHTTP
     // pour l'effacer sciemment.
@@ -1895,6 +1900,7 @@ static esp_err_t api_save_config_http_handler(httpd_req_t *req)
     if ((item = cJSON_GetObjectItem(doc, "passHTTP")) && cJSON_IsString(item)
         && item->valuestring[0] != '\0') {
         pass_short = strlen(item->valuestring) < 4;   // 4 caracteres au moins (LiXee-Box)
+        too_long |= strlen(item->valuestring) >= sizeof(new_pass);
         strlcpy(new_pass, item->valuestring, sizeof(new_pass));
     }
     if ((item = cJSON_GetObjectItem(doc, "clearPassHTTP")) &&
@@ -1908,6 +1914,15 @@ static esp_err_t api_save_config_http_handler(httpd_req_t *req)
     // dans la page, donc jamais envoyee : son absence ne vaut pas "desactiver")
     if (tunnel_security_locked()) enable = true;
 
+    if (too_long) {
+        memset(new_pass, 0, sizeof(new_pass));
+        char m[120];
+        snprintf(m, sizeof(m), "{\"status\":\"error\",\"message\":"
+                 "\"Identifiant et mot de passe : %u caracteres au plus\"}", (unsigned)(sizeof(new_pass) - 1));
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_sendstr(req, m);
+        return ESP_OK;
+    }
     if (pass_short) {
         memset(new_pass, 0, sizeof(new_pass));
         httpd_resp_set_status(req, "400 Bad Request");
@@ -1935,6 +1950,10 @@ static esp_err_t api_save_config_http_handler(httpd_req_t *req)
     // Identifiants ou protection modifies : les autres sessions sont fermees
     const bool creds_changed = enable != s->enable_secure_http ||
                                strcmp(new_user, g->user_http) != 0 || strcmp(new_pass, g->pass_http) != 0;
+    // Anciens identifiants retenus 24 h : les clients qui les gardent sont
+    // refuses sans alimenter le frein des essais (voir web_server.h)
+    if (strcmp(new_user, g->user_http) != 0 || strcmp(new_pass, g->pass_http) != 0)
+        web_server_note_old_credentials(g->user_http, g->pass_http);
     s->enable_secure_http = enable;
     strlcpy(g->user_http, new_user, sizeof(g->user_http));
     strlcpy(g->pass_http, new_pass, sizeof(g->pass_http));

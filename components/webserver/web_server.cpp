@@ -13,6 +13,7 @@
 #include "esp_http_server.h"
 #include "esp_vfs.h"
 #include "mbedtls/base64.h"
+#include "mbedtls/sha256.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -97,6 +98,97 @@ static bool basic_auth_ok(httpd_req_t *req, const char *user, const char *pass)
     bool ok = const_time_equals(hdr + 6, b64);
     memset(b64, 0, sizeof(b64));
     return ok;
+}
+
+// ============================================================================
+// Anciens identifiants, 24 h apres un changement (voir web_server.h)
+//
+// Apres un changement de mot de passe, les sessions des autres clients sont
+// fermees et ceux qui gardent l'ancien mot de passe se reconnectent en boucle.
+// Par le tunnel, leurs echecs alimentaient le frein commun (jusqu'a 10 min
+// d'attente) et bloquaient aussi le proprietaire, bon mot de passe compris.
+// Ces essais-la ne comptent plus : seul l'ancien couple exact est exempte,
+// toute autre tentative reste freinee. On garde une empreinte salee de
+// "user:pass" en base 64 (la forme de l'en-tete Basic, compare sans decoder
+// l'entree), en RAM : un redemarrage l'oublie et remet aussi les freins a zero.
+// ============================================================================
+
+#define OLD_CREDS_US  (24LL * 3600 * 1000000)
+static uint8_t s_old_salt[16];
+static uint8_t s_old_hash[32];
+static int64_t s_old_until_us;   // 0 : aucun
+
+static void old_hash(const char *b64, size_t n, uint8_t out[32])
+{
+    mbedtls_sha256_context c;
+    mbedtls_sha256_init(&c);
+    mbedtls_sha256_starts(&c, 0);
+    mbedtls_sha256_update(&c, s_old_salt, sizeof(s_old_salt));
+    mbedtls_sha256_update(&c, (const unsigned char *)b64, n);
+    mbedtls_sha256_finish(&c, out);
+    mbedtls_sha256_free(&c);
+}
+
+/** "user:pass" en base 64, comme l'en-tete Basic. false si trop long. */
+static bool creds_b64(const char *user, const char *pass, char *b64, size_t cap, size_t *olen)
+{
+    char plain[160];
+    int n = snprintf(plain, sizeof(plain), "%s:%s", user, pass);
+    bool ok = n > 0 && n < (int)sizeof(plain) &&
+              mbedtls_base64_encode((unsigned char *)b64, cap - 1, olen,
+                                    (const unsigned char *)plain, (size_t)n) == 0;
+    memset(plain, 0, sizeof(plain));
+    if (ok) b64[*olen] = '\0';
+    return ok;
+}
+
+static bool old_b64_match(const char *b64, size_t n)
+{
+    if (!s_old_until_us || esp_timer_get_time() > s_old_until_us) return false;
+    uint8_t h[32];
+    old_hash(b64, n, h);
+    uint8_t d = 0;
+    for (size_t i = 0; i < sizeof(h); i++) d |= (uint8_t)(h[i] ^ s_old_hash[i]);
+    memset(h, 0, sizeof(h));
+    return d == 0;
+}
+
+void web_server_note_old_credentials(const char *user, const char *pass)
+{
+    char b64[224];
+    size_t olen = 0;
+    s_old_until_us = 0;
+    if (!user || !pass || !pass[0] || !creds_b64(user, pass, b64, sizeof(b64), &olen)) return;
+    esp_fill_random(s_old_salt, sizeof(s_old_salt));
+    old_hash(b64, olen, s_old_hash);
+    memset(b64, 0, sizeof(b64));
+    s_old_until_us = esp_timer_get_time() + OLD_CREDS_US;
+}
+
+bool web_server_is_old_credentials(const char *user, const char *pass)
+{
+    if (!s_old_until_us || !user || !pass) return false;
+    char b64[224];
+    size_t olen = 0;
+    bool r = creds_b64(user, pass, b64, sizeof(b64), &olen) && old_b64_match(b64, olen);
+    memset(b64, 0, sizeof(b64));
+    return r;
+}
+
+/** En-tete Basic porteur des anciens identifiants. */
+static bool basic_is_old_credentials(httpd_req_t *req)
+{
+    if (!s_old_until_us) return false;
+    char hdr[264];
+    if (httpd_req_get_hdr_value_str(req, "Authorization", hdr, sizeof(hdr)) != ESP_OK) return false;
+    bool r = strncmp(hdr, "Basic ", 6) == 0 && old_b64_match(hdr + 6, strlen(hdr + 6));
+    memset(hdr, 0, sizeof(hdr));
+    return r;
+}
+
+static const char *channel_name(httpd_req_t *req)
+{
+    return web_tunnel_req_is_tunnel(req) ? "via le tunnel" : "en local";
 }
 
 // ============================================================================
@@ -537,6 +629,7 @@ static bool auth_check(httpd_req_t *req)
     const cfg_general_t *gen = cfg_get_general();
     bool by_session = session_find(req) >= 0;
     bool by_basic = false;
+    bool old_basic = false;   // anciens identifiants : refuses, sans frein
     if (!by_session && !via_tunnel && httpd_req_get_hdr_value_len(req, "Authorization")) {
         // Basic : memes freins que /login (essais en serie depuis le reseau local)
         uint32_t wait = basic_wait_s();
@@ -551,6 +644,8 @@ static bool auth_check(httpd_req_t *req)
         }
         by_basic = basic_auth_ok(req, gen->user_http, gen->pass_http);
         if (by_basic) basic_guard_reset();
+        else if ((old_basic = basic_is_old_credentials(req)))
+            ESP_LOGW(TAG, "Basic refuse : ancien mot de passe (pas compte dans le frein)");
         else basic_failed();
     }
     if (!by_session && !by_basic) {
@@ -587,7 +682,10 @@ static bool auth_check(httpd_req_t *req)
             // un client API envoie ses identifiants Basic d'emblee
             httpd_resp_set_status(req, "401 Unauthorized");
             httpd_resp_set_type(req, "application/json");
-            httpd_resp_sendstr(req, "{\"error\":\"unauthorized\"}");
+            httpd_resp_sendstr(req, old_basic
+                ? "{\"error\":\"unauthorized\",\"reason\":\"password_changed\","
+                  "\"message\":\"Mot de passe modifie sur la box : saisissez le nouveau\"}"
+                : "{\"error\":\"unauthorized\"}");
         }
         return false;
     }
@@ -732,11 +830,12 @@ static esp_err_t login_get_handler(httpd_req_t *req)
     // Page de retour (champ cache) et message d'erreur ecrits par le serveur,
     // comme la Box : la page n'a plus besoin de JavaScript pour se connecter
     static char q[3 * 128], nx[128], nx_html[6 * 128];   // tache HTTP seule
-    int error = 0;                                   // 1 identifiants, 2 trop d'essais
+    int error = 0;               // 1 identifiants, 2 trop d'essais, 3 ancien mot de passe
     q[0] = '\0';
     if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
         char v[3 * 128] = "";
-        if (httpd_query_key_value(q, "error", v, sizeof(v)) == ESP_OK) error = strcmp(v, "2") == 0 ? 2 : 1;
+        if (httpd_query_key_value(q, "error", v, sizeof(v)) == ESP_OK)
+            error = strcmp(v, "2") == 0 ? 2 : strcmp(v, "3") == 0 ? 3 : 1;
         if (httpd_query_key_value(q, "next", v, sizeof(v)) == ESP_OK) url_decode(v);
         else v[0] = '\0';
         strlcpy(q, v, sizeof(q));
@@ -748,6 +847,7 @@ static esp_err_t login_get_handler(httpd_req_t *req)
     if (!page) return httpd_resp_send_500(req);
     int n = snprintf(page, cap, LOGIN_HTML, error ? "" : "d-none",
                      error == 2 ? "Trop de tentatives : r&eacute;essayez dans quelques minutes" :
+                     error == 3 ? "Ce mot de passe a &eacute;t&eacute; chang&eacute; : saisissez le nouveau" :
                      error ? "Identifiant ou mot de passe incorrect" : "", nx_html,
                      esp_app_get_description()->version);
     httpd_resp_set_type(req, "text/html");
@@ -922,13 +1022,19 @@ static esp_err_t login_post_handler(httpd_req_t *req)
         sanitize_next(fn, next, sizeof(next));
         const cfg_general_t *gen = cfg_get_general();
         bool fok = const_time_equals(fu, gen->user_http) && const_time_equals(fp, gen->pass_http);
+        bool fold = !fok && web_server_is_old_credentials(fu, fp);
         memset(fp, 0, sizeof(fp));
         httpd_resp_set_status(req, "303 See Other");
         if (!fok) {
-            login_failed(req);
+            if (fold) ESP_LOGW(TAG, "Connexion refusee %s : ancien mot de passe (pas compte dans le frein)",
+                               channel_name(req));
+            else login_failed(req);
             static char loc[3 * 128 + 24];
-            strlcpy(loc, strcmp(next, "/") ? "/login?error=1&next=" : "/login?error=1", sizeof(loc));
-            if (strcmp(next, "/")) append_param(loc, sizeof(loc), next);   // "next" decode : re-encode
+            strlcpy(loc, fold ? "/login?error=3" : "/login?error=1", sizeof(loc));
+            if (strcmp(next, "/")) {
+                strlcat(loc, "&next=", sizeof(loc));
+                append_param(loc, sizeof(loc), next);   // "next" decode : re-encode
+            }
             httpd_resp_set_hdr(req, "Location", loc);
             return httpd_resp_send(req, NULL, 0);
         }
@@ -950,12 +1056,22 @@ static esp_err_t login_post_handler(httpd_req_t *req)
     bool ok = cJSON_IsString(u) && cJSON_IsString(p) &&
               const_time_equals(u->valuestring, gen->user_http) &&
               const_time_equals(p->valuestring, gen->pass_http);
+    bool old = !ok && cJSON_IsString(u) && cJSON_IsString(p) &&
+               web_server_is_old_credentials(u->valuestring, p->valuestring);
     cJSON_Delete(json);
 
     if (!ok) {
-        login_failed(req);   // freine les essais en serie
         httpd_resp_set_status(req, "401 Unauthorized");
         httpd_resp_set_type(req, "application/json");
+        if (old) {
+            // Client reste sur l'ancien mot de passe (LiXee-Assist...) : refuse,
+            // sans freiner les autres (dont le proprietaire, par le tunnel)
+            ESP_LOGW(TAG, "Connexion refusee %s : ancien mot de passe (pas compte dans le frein)",
+                     channel_name(req));
+            return httpd_resp_sendstr(req, "{\"status\":\"error\",\"reason\":\"password_changed\","
+                                           "\"message\":\"Mot de passe modifie sur la box : saisissez le nouveau\"}");
+        }
+        login_failed(req);   // freine les essais en serie
         return httpd_resp_sendstr(req, "{\"status\":\"error\"}");
     }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.5
+
+### Sécurité
+- **Changement du mot de passe HTTP** : un appareil resté sur l'ancien mot de passe (LiXee-Assist, widget, autre navigateur) ne bloque plus les connexions par le tunnel. Pendant 24 h, l'ancien mot de passe est refusé avec le message « Ce mot de passe a été changé : saisissez le nouveau » sans compter dans le frein des essais ; avant, ses reconnexions en boucle déclenchaient jusqu'à 10 min d'attente pour tout le tunnel, bon mot de passe compris. La page Sécurité prévient que les autres appareils connectés sont déconnectés
+- **Identifiant et mot de passe de 49 caractères au plus** : un mot de passe plus long était tronqué sans message, et plus personne ne pouvait se connecter ; il est maintenant refusé
+
 ## v3.4
 
 ### Énergie

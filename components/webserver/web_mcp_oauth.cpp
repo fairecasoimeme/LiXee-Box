@@ -776,7 +776,13 @@ static esp_err_t authorize_post(httpd_req_t *req)
         }
         const cfg_general_t *g = cfg_get_general();
         bool ok = ct_str_equal(user, g->user_http) & ct_str_equal(pass, g->pass_http);
+        bool old = !ok && web_server_is_old_credentials(user, pass);
         memset(pass, 0, sizeof(pass));
+        if (old) {
+            // Ancien mot de passe : refuse sans freiner les autres (voir web_server.h)
+            ESP_LOGW(TAG, "Autorisation : ancien mot de passe (%s)", web_tunnel_req_is_tunnel(req) ? "tunnel" : "local");
+            return consent_page(req, &p, c, "Ce mot de passe a été changé : saisissez le nouveau.");
+        }
         if (!ok) {
             web_login_failed(req);
             ESP_LOGW(TAG, "Autorisation : identifiants invalides (%s)", web_tunnel_req_is_tunnel(req) ? "tunnel" : "local");

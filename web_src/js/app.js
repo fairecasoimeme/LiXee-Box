@@ -4079,8 +4079,8 @@
           '<form id="http-form">' +
             '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cfg-auth"><label class="form-check-label" for="cfg-auth">Activer l\'authentification HTTP</label></div></div>' +
             '<div id="http-auth-fields">' +
-              '<div class="mb-3"><label class="form-label">Utilisateur</label><input type="text" class="form-control" id="cfg-http-user"></div>' +
-              '<div class="mb-3"><label class="form-label">Mot de passe</label><input type="password" class="form-control" id="cfg-http-pass"><div class="form-text">Minimum 4 caract&egrave;res. Laisser vide pour conserver le mot de passe actuel.</div></div>' +
+              '<div class="mb-3"><label class="form-label">Utilisateur</label><input type="text" class="form-control" id="cfg-http-user" maxlength="49" autocomplete="username"></div>' +
+              '<div class="mb-3"><label class="form-label">Mot de passe</label><input type="password" class="form-control" id="cfg-http-pass" maxlength="49" autocomplete="new-password"><div class="form-text">4 &agrave; 49 caract&egrave;res (8 au moins avec l\'acc&egrave;s distant). Laisser vide pour conserver le mot de passe actuel.</div></div>' +
             '</div>' +
             '<div id="http-error" class="text-danger mb-3" style="display:none;"></div>' +
             '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
@@ -4120,6 +4120,7 @@
         if (!user) errors.push('Identifiant requis');
         if (!pass && !hasPassword) errors.push('Mot de passe requis');
         if (pass && pass.length < 4) errors.push('Mot de passe >= 4 caract\u00e8res');
+        if (user.length > 49 || pass.length > 49) errors.push('49 caract\u00e8res au plus');
         if (errors.length) {
           $('#http-error').html(errors.join('<br>')).show();
           return;
@@ -4139,8 +4140,10 @@
           if (pass) hasPassword = true;
           $('#cfg-http-pass').val('');
           if (hasPassword) { $('#cfg-http-pass').attr('placeholder', '********'); }
-          showAlert(enabled
-            ? 'S\u00e9curit\u00e9 HTTP enregistr\u00e9e. Le navigateur va demander vos identifiants.'
+          // La box ferme les autres sessions : prevenir avant que LiXee-Assist
+          // ou un autre navigateur ne paraisse deconnecte
+          showAlert(enabled && pass
+            ? 'Mot de passe enregistr\u00e9. Les autres appareils connect\u00e9s (LiXee-Assist, autre navigateur\u2026) sont d\u00e9connect\u00e9s : saisissez-y le nouveau mot de passe.'
             : 'S\u00e9curit\u00e9 HTTP enregistr\u00e9e');
         },
         error: function(xhr) {

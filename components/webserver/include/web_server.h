@@ -58,6 +58,18 @@ bool web_server_origin_ok(httpd_req_t *req);
  */
 void web_server_sessions_revoke(httpd_req_t *keep);
 
+/**
+ * Identifiants remplaces (avant leur changement) : gardes 24 h sous forme
+ * d'empreinte salee, en RAM. Un client reste sur l'ancien mot de passe
+ * (LiXee-Assist, widget, deuxieme telephone) est refuse sans alimenter le
+ * frein des essais, partage par tout le tunnel, qui bloquait aussi le
+ * proprietaire avec le bon mot de passe.
+ */
+void web_server_note_old_credentials(const char *user, const char *pass);
+
+/** true si user/pass sont les identifiants remplaces depuis moins de 24 h. */
+bool web_server_is_old_credentials(const char *user, const char *pass);
+
 #ifdef __cplusplus
 }
 #endif
