@@ -1738,7 +1738,8 @@ char *ip_devices_probe_json(const char *ip, uint16_t port, const char *user, con
 
 #define SCAN_MAX        32          // hotes au port 80 ouvert retenus
 #define SCAN_BATCH      4           // connexions simultanees (16 sockets lwIP en tout)
-#define SCAN_WAIT_MS    300         // reseau local : reponse ARP + SYN/ACK bien plus rapides
+#define SCAN_WAIT_MS    500         // reseau local ; une prise WiFi en economie d'energie (Tasmota)
+                                    // repond parfois en plus de 200 ms : 300 ms la manquait (~32 s en tout)
 
 typedef struct {
     char ip[16];

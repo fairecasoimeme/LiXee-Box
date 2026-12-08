@@ -10,6 +10,7 @@
 - **Transport UDP JSON** (bêta) : les appareils IP qui ont une API locale en JSON sur UDP se décrivent par un modèle, comme les appareils HTTP. La recherche sur le réseau les trouve par diffusion. Aucune tâche ni connexion permanente, mémoire en PSRAM
 - **Ampoules WiZ** (Philips) : marche / arrêt, luminosité, blanc en kelvins, scène ; utilisables dans les règles et les groupes d'actions, marche / arrêt dans Matter (bêta, à confirmer sur une vraie ampoule)
 - **Batteries Marstek Venus** (API locale à activer dans l'application) : niveau, puissances, énergies, température, mode, puissance du CT ; modes Auto, IA, UPS et passif à puissance imposée (bêta, à confirmer sur une vraie batterie)
+- **Recherche sur le réseau** : les appareils WiFi en économie d'énergie (prise Tasmota) qui répondent lentement ne sont plus manqués (attente de 500 ms au lieu de 300 ms par adresse)
 
 ## v3.4
 
