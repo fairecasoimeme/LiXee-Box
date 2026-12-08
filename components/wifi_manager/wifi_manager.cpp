@@ -714,6 +714,17 @@ esp_err_t wifi_mgr_init(const wifi_mgr_config_t *config)
     // Creer l'interface STA
     s_sta_netif = esp_netif_create_default_wifi_sta();
 
+    // Nom DHCP = nom BLE / mDNS / Ethernet (LIXEEBOX-XXXX), pose avant la
+    // connexion : sinon le DHCP envoie CONFIG_LWIP_LOCAL_HOSTNAME, le meme
+    // pour toutes les box, et la box internet ne resout pas LIXEEBOX-XXXX.home
+    // (issue #147).
+    if (s_sta_netif) {
+        char hostname[20];
+        wifi_mgr_get_hostname(hostname, sizeof(hostname));
+        esp_err_t hn = esp_netif_set_hostname(s_sta_netif, hostname);
+        if (hn != ESP_OK) ESP_LOGW(TAG, "Nom DHCP %s : %s", hostname, esp_err_to_name(hn));
+    }
+
     // Init WiFi driver
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
