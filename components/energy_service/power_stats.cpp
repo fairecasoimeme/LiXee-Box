@@ -51,7 +51,17 @@ static const char *TAG = "PWR_STATS";
 // mois sans marqueur sont signales ("legacy") dans /api/power/summary.
 #define PS_PHASE_CALC      1
 #define PS_SAMPLES         128
-#define PS_MAX_TRANSITIONS 8
+#define PS_MAX_TRANSITIONS 8            // bascules confirmees rendues au plus
+// Bascules tarifaires apprises : une bascule n'est retenue qu'apres avoir ete vue
+// deux jours differents, et oubliee apres 7 jours sans etre revue. Avant, chaque
+// changement d'index etait garde pour toujours (FIFO de 8) : une bascule
+// parasite restait indefiniment, et le calendrier Matter (CommodityTariff, PR
+// #142) en heritait.
+#define PS_TR_CAND         16           // candidates suivies (confirmees ou non)
+#define PS_TR_CONFIRM_DAYS 2
+#define PS_TR_FORGET_DAYS  7
+#define PS_TR_RECENT_DAYS  2            // confirmee : revue aussi dans les 2 derniers jours
+#define PS_TR_TOL_MIN      10           // meme bascule a +/- 10 min pres
 #define PS_OBSERVED_MIN    60           // un jour compte comme observe a partir d'1 h de mesures
 #define PS_BANDS           6
 #define PS_CH              4            // voie 0 = total, 1..3 = phases (triphase)
@@ -156,8 +166,14 @@ static void close_floor(day_stat_t *d)
     s_dirty = true;
 }
 
-static int16_t s_tr[PS_MAX_TRANSITIONS];
-static int     s_trCount;
+typedef struct {
+    int16_t  min;                        // minute du jour (heure locale)
+    uint8_t  hits;                       // jours differents ou elle a ete vue
+    uint32_t last;                       // dernier jour vu (numero de jour), 0 : inconnu
+} tr_cand_t;
+static tr_cand_t s_trc[PS_TR_CAND];
+static int      s_trcCount;
+static uint32_t s_trDay;                 // jour de la derniere purge
 static int     s_lastAttr;
 
 static void lock(void)   { if (s_mx) xSemaphoreTake(s_mx, portMAX_DELAY); }
@@ -484,18 +500,89 @@ static bool read_indexes(uint64_t z, int64_t *cons, int64_t *inj)
     return *cons > 0;
 }
 
-static void record_transition(int minute_of_day)
+/** Numero de jour civil (jours depuis le 01/01/1970), sans mktime ni fuseau. */
+static uint32_t day_number(const struct tm *t)
 {
-    for (int i = 0; i < s_trCount; i++) {
-        int d = abs(s_tr[i] - minute_of_day);
-        if (d <= 10 || d >= 1430) { s_tr[i] = (int16_t)minute_of_day; s_dirty = true; return; }
+    int y = t->tm_year + 1900, m = t->tm_mon + 1, d = t->tm_mday;
+    y -= m <= 2;
+    int era = (y >= 0 ? y : y - 399) / 400;
+    int yoe = y - era * 400;
+    int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    long n = (long)era * 146097 + doe - 719468;
+    return n > 0 ? (uint32_t)n : 0;
+}
+
+static bool tr_confirmed(const tr_cand_t *c) { return c->hits >= PS_TR_CONFIRM_DAYS; }
+
+/** Confirmee et revue recemment : une vraie bascule quotidienne l'est toujours ; deux
+ *  parasites tombes a la meme heure ne comptent que 2 jours. Date inconnue : pas de filtre. */
+static bool tr_active(const tr_cand_t *c)
+{
+    return tr_confirmed(c) && (!s_trDay || s_trDay < c->last || s_trDay - c->last <= PS_TR_RECENT_DAYS);
+}
+
+/**
+ * Une fois par jour : oublie les bascules non revues depuis PS_TR_FORGET_DAYS.
+ * Une bascule reprise de l'ancien format (jour inconnu) est datee de la veille :
+ * deja vue une fois, elle est confirmee des qu'on la revoit aujourd'hui.
+ */
+static void purge_transitions(uint32_t day)
+{
+    if (!day || day == s_trDay) return;
+    s_trDay = day;
+    int n = 0;
+    for (int i = 0; i < s_trcCount; i++) {
+        tr_cand_t c = s_trc[i];
+        if (!c.last) { c.last = day - 1; s_dirty = true; }
+        if (day > c.last && day - c.last > PS_TR_FORGET_DAYS) { s_dirty = true; continue; }
+        s_trc[n++] = c;
     }
-    if (s_trCount >= PS_MAX_TRANSITIONS) {
-        memmove(&s_tr[0], &s_tr[1], sizeof(int16_t) * (PS_MAX_TRANSITIONS - 1));
-        s_trCount--;
+    s_trcCount = n;
+}
+
+static void record_transition(int minute_of_day, uint32_t day)
+{
+    for (int i = 0; i < s_trcCount; i++) {
+        tr_cand_t *c = &s_trc[i];
+        int d = abs(c->min - minute_of_day);
+        if (d <= PS_TR_TOL_MIN || d >= 1440 - PS_TR_TOL_MIN) {
+            c->min = (int16_t)minute_of_day;
+            if (day && c->last != day) {
+                if (c->hits < 255) c->hits++;
+                c->last = day;
+            }
+            s_dirty = true;
+            return;
+        }
     }
-    s_tr[s_trCount++] = (int16_t)minute_of_day;
+    if (s_trcCount >= PS_TR_CAND) {
+        // Plein : remplace la moins utile, non confirmee d'abord, puis la plus ancienne
+        int w = 0;
+        for (int i = 1; i < s_trcCount; i++) {
+            bool ci = tr_confirmed(&s_trc[i]), cw = tr_confirmed(&s_trc[w]);
+            if ((ci ? 1 : 0) < (cw ? 1 : 0) || (ci == cw && s_trc[i].last < s_trc[w].last)) w = i;
+        }
+        s_trc[w] = s_trc[--s_trcCount];
+    }
+    s_trc[s_trcCount++] = (tr_cand_t){ (int16_t)minute_of_day, 1, day };
     s_dirty = true;
+}
+
+/** Bascules confirmees et revues recemment, triees ; sous verrou. */
+static int confirmed_transitions(int16_t *out, int max_count)
+{
+    int n = 0;
+    for (int i = 0; i < s_trcCount && n < max_count; i++) {
+        if (tr_active(&s_trc[i])) out[n++] = s_trc[i].min;
+    }
+    for (int i = 1; i < n; i++) {                         // tri a insertion, n <= PS_MAX_TRANSITIONS
+        int16_t v = out[i];
+        int j = i - 1;
+        while (j >= 0 && out[j] > v) { out[j + 1] = out[j]; j--; }
+        out[j + 1] = v;
+    }
+    return n;
 }
 
 // ----------------------------------------------------------------------------
@@ -607,10 +694,26 @@ static void load_file(void)
         }
     }
 
-    s_trCount = 0;
-    cJSON_ArrayForEach(o, cJSON_GetObjectItem(doc, "tr")) {
-        if (s_trCount >= PS_MAX_TRANSITIONS) break;
-        if (cJSON_IsNumber(o)) s_tr[s_trCount++] = (int16_t)o->valuedouble;
+    // Bascules : [[minute, jours vus, dernier jour], ...]. Ancien format "tr"
+    // (minutes seules, jamais oubliees) : repris comme vues une seule fois, a
+    // reconfirmer ; une bascule parasite disparait ainsi en 7 jours.
+    s_trcCount = 0;
+    const cJSON *trc = cJSON_GetObjectItem(doc, "trc");
+    if (cJSON_IsArray(trc)) {
+        cJSON_ArrayForEach(o, trc) {
+            if (s_trcCount >= PS_TR_CAND) break;
+            int mn = aint(o, 0, -1);
+            if (mn < 0 || mn >= 1440) continue;
+            int h = aint(o, 1, 1);
+            s_trc[s_trcCount++] = (tr_cand_t){ (int16_t)mn, (uint8_t)(h < 1 ? 1 : h > 255 ? 255 : h),
+                                               (uint32_t)aint(o, 2, 0) };
+        }
+    } else {
+        cJSON_ArrayForEach(o, cJSON_GetObjectItem(doc, "tr")) {
+            if (s_trcCount >= PS_TR_CAND) break;
+            if (cJSON_IsNumber(o) && o->valuedouble >= 0 && o->valuedouble < 1440)
+                s_trc[s_trcCount++] = (tr_cand_t){ (int16_t)o->valuedouble, 1, 0 };
+        }
     }
     const cJSON *fd = cJSON_GetObjectItem(doc, "fd");
     if (cJSON_IsString(fd)) strlcpy(s_floorDoneDate, fd->valuestring, sizeof(s_floorDoneDate));
@@ -678,8 +781,19 @@ static void save_file(void)
         }
         cJSON_AddItemToArray(ma, o);
     }
+    cJSON *tc = cJSON_AddArrayToObject(doc, "trc");
+    for (int i = 0; i < s_trcCount; i++) {
+        cJSON *e = cJSON_CreateArray();
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(s_trc[i].min));
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(s_trc[i].hits));
+        cJSON_AddItemToArray(e, cJSON_CreateNumber(s_trc[i].last));
+        cJSON_AddItemToArray(tc, e);
+    }
+    // Bascules confirmees au format d'avant (retour a une version anterieure)
+    int16_t conf[PS_MAX_TRANSITIONS];
+    int nconf = confirmed_transitions(conf, PS_MAX_TRANSITIONS);
     cJSON *t = cJSON_AddArrayToObject(doc, "tr");
-    for (int i = 0; i < s_trCount; i++) cJSON_AddItemToArray(t, cJSON_CreateNumber(s_tr[i]));
+    for (int i = 0; i < nconf; i++) cJSON_AddItemToArray(t, cJSON_CreateNumber(conf[i]));
     cJSON_AddStringToObject(doc, "fd", s_floorDoneDate);
     char *js = cJSON_PrintUnformatted(doc);
     cJSON_Delete(doc);
@@ -841,8 +955,10 @@ void power_stats_loop(void)
     s_lastHour = hour;
 
     // Heures de bascule tarifaire
+    uint32_t day = day_number(&t);
+    purge_transitions(day);
     if (attr > 0) {
-        if (s_lastAttr > 0 && attr != s_lastAttr) record_transition(hour * 60 + minute);
+        if (s_lastAttr > 0 && attr != s_lastAttr) record_transition(hour * 60 + minute, day);
         s_lastAttr = attr;
     }
 
@@ -1231,36 +1347,28 @@ char *power_stats_summary_json(void)
 
 bool power_stats_next_change(char *out, size_t len)
 {
-    if (!s_days || s_trCount < 2) return false;
+    if (!s_days) return false;
     time_t t = time(NULL);
     struct tm lt;
     localtime_r(&t, &lt);
     int now = lt.tm_hour * 60 + lt.tm_min;
+    int16_t tr[PS_MAX_TRANSITIONS];
     lock();
-    int best = -1, first = -1;
-    for (int i = 0; i < s_trCount; i++) {
-        int v = s_tr[i];
-        if (first < 0 || v < first) first = v;
-        if (v > now && (best < 0 || v < best)) best = v;
-    }
+    int n = confirmed_transitions(tr, PS_MAX_TRANSITIONS);
     unlock();
-    if (best < 0) best = first;                          // prochain changement demain
+    if (n < 2) return false;
+    int best = -1;
+    for (int i = 0; i < n; i++) if (tr[i] > now) { best = tr[i]; break; }
+    if (best < 0) best = tr[0];                          // prochain changement demain
     snprintf(out, len, "%02d:%02d", best / 60, best % 60);
     return true;
 }
 
 int power_stats_transitions(int16_t *out, int max_count)
 {
-    if (!s_days || s_trCount < 2) return 0;
+    if (!s_days || max_count <= 0) return 0;
     lock();
-    int n = s_trCount < max_count ? s_trCount : max_count;
-    for (int i = 0; i < n; i++) out[i] = s_tr[i];
+    int n = confirmed_transitions(out, max_count);
     unlock();
-    for (int i = 1; i < n; i++) {                         // tri a insertion, n <= PS_MAX_TRANSITIONS
-        int16_t v = out[i];
-        int j = i - 1;
-        while (j >= 0 && out[j] > v) { out[j + 1] = out[j]; j--; }
-        out[j + 1] = v;
-    }
-    return n;
+    return n >= 2 ? n : 0;
 }

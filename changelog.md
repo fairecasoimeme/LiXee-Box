@@ -12,6 +12,9 @@
 - **Batteries Marstek Venus** (API locale à activer dans l'application) : niveau, puissances, énergies, température, mode, puissance du CT ; modes Auto, IA, UPS et passif à puissance imposée (bêta, à confirmer sur une vraie batterie)
 - **Recherche sur le réseau** : les appareils WiFi en économie d'énergie (prise Tasmota) qui répondent lentement ne sont plus manqués (attente de 500 ms au lieu de 300 ms par adresse)
 
+### Énergie
+- **Heures de bascule HC/HP apprises** : une bascule n'est retenue qu'après avoir été vue deux jours différents, et seulement si elle a été revue dans les 2 derniers jours ; elle est oubliée après 7 jours sans être revue. Avant, chaque changement d'index était gardé pour toujours (8 au plus) : une bascule parasite restait indéfiniment dans le « prochain changement » et dans le calendrier tarifaire Matter (#142). Après la mise à jour, les anciennes bascules sont à reconfirmer : elles réapparaissent dès qu'on les revoit
+
 ### Réseau et interface
 - **Nom sur le réseau en WiFi** : la box envoie maintenant son nom `LIXEEBOX-XXXX` au DHCP en WiFi, comme en Ethernet. Avant, elle envoyait `LiXee-MatterBridge`, le même pour toutes les box, et le nom `LIXEEBOX-XXXX.home` de la box internet ne répondait pas (#147)
 - **Cloche des notifications** : infobulle « Notifications » au survol (le libellé n'est affiché que dans le menu mobile) (#147)
