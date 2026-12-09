@@ -2877,9 +2877,21 @@ bool energy_tariff_hc_index(uint16_t *out)
     roles_t r = get_roles();
     if (!r.zl || !device_data_find(r.zl)) return false;
     if (!mode_is_histo(linky_mode(r.zl))) return false;   // TIC Standard : pas fiable (revue PR #57)
-    if (tariff_family(r.zl) != 1) return false;           // pas un abonnement HC/HP
-    if (out) *out = 256;                                  // HCHP[0], voir energy_tariff_periods()
-    return true;
+    int f = tariff_family(r.zl);
+    if (f == 1) {                                          // abonnement HC/HP
+        if (out) *out = 256;                                // HCHP[0], voir energy_tariff_periods()
+        return true;
+    }
+    if (f == 3) {
+        // Tempo : HC Bleu/Blanc/Rouge du jour, aussi fiable que HC/HP en
+        // TIC historique (PTEC HCJB/HCJW/HCJR) - revue PR #57 du 07/12.
+        tariff_info_t ti;
+        tariff_info(r.zl, linky_mode(r.zl), &ti);
+        if (!ti.known || ti.today < 1 || ti.today > 3) return false;
+        if (out) *out = (uint16_t)(256 + (ti.today - 1) * 4);
+        return true;
+    }
+    return false;                                          // Base/EJP : pas de HC
 }
 
 char *energy_tariff_json(void)

@@ -345,31 +345,40 @@ static void start_boost_locked(wh_t *t, uint32_t duration_s, bool one_shot, bool
     t->boost_setpoint = sp < 0.0f ? 0.0f : (sp > 70.0f ? 70.0f : sp);   // meme plage que set_setpoint_locked
 }
 
+// Message de notification pret a envoyer, prepare sous verrou pendant
+// regulation_tick() ; l'envoi reseau (tunnel, push) se fait apres unlock()
+// dans water_heater_tick(), pour ne pas tenir le verrou du module pendant
+// un appel potentiellement bloquant vers un autre sous-systeme (revue PR
+// #57 du 07/12).
+typedef struct {
+    char msg[160];      // marge large : nom de zone (31 car. max) + %d + texte fixe
+} pending_notif_t;
+
 // Notifie une fois par episode HS (pas a chaque tick de 30 s) qu'une sonde
 // *configuree* ne remonte plus de mesure : la regulation continue en pilotage
 // ouvert (voir regulation_tick), la notification est le seul signal que
 // quelque chose cloche (revue PR #57, suite).
-static void notify_sensor_state(wh_t *t)
+static void notify_sensor_state(wh_t *t, pending_notif_t *pending, int *n)
 {
     if (!t->sensor[0]) return;             // pas de sonde configuree : rien a signaler
     if (t->sensor_valid) { t->sensor_hs_notified = false; return; }
     if (t->sensor_hs_notified) return;
+    if (*n >= WATERHEATER_MAX_ZONES) return;   // s_count ne depasse jamais cette borne
     int timeout_min = (t->sensor_timeout_s > 0 ? t->sensor_timeout_s : SENSOR_TIMEOUT_DEFAULT_SEC) / 60;
-    char msg[160];      // marge large : t->name (31 car. max) + %d (int, pire cas 11 car.) + texte fixe
-    snprintf(msg, sizeof(msg), "\"%s\" : sonde sans mesure depuis plus de %d min, chauffe en pilotage simple",
+    snprintf(pending[*n].msg, sizeof(pending[*n].msg),
+             "\"%s\" : sonde sans mesure depuis plus de %d min, chauffe en pilotage simple",
              t->name, timeout_min);
-    notifications_add_alert("\U0001F321️ Chauffe-eau", msg, NOTIF_WARNING,
-                            "water_heater_sensor", 0, 0);
+    (*n)++;
     t->sensor_hs_notified = true;
 }
 
-static void regulation_tick(void)
+static void regulation_tick(pending_notif_t *pending, int *n)
 {
     int64_t now = now_ms();
     for (int i = 0; i < s_count; i++) {
         wh_t *t = &s_z[i];
         refresh_sensors(t);
-        notify_sensor_state(t);
+        notify_sensor_state(t, pending, n);
 
         bool boosting = t->boost_until_ms != 0;
         if (boosting && now >= t->boost_until_ms) { end_boost_locked(t); boosting = false; }
@@ -652,11 +661,18 @@ char *water_heater_config_json(void)
     zone_defaults(&d);
     cJSON *def = cJSON_AddObjectToObject(root, "defaults");
     cJSON_AddNumberToObject(def, "mode", d.mode);
-    // Heures Creuses presequelectionnee a la creation si le compteur la
-    // donne de facon fiable (TIC Historique, abonnement HC/HP) ; en TIC
-    // Standard, on laisse vide et la page avertit (revue PR #57, suite).
+    // Heures Creuses (ou HC Tempo du jour) presequelectionnee a la creation
+    // si le compteur la donne de facon fiable (TIC Historique, abonnement
+    // HC/HP ou Tempo) ; en TIC Standard, on laisse vide et la page avertit
+    // (revue PR #57, suite).
     uint16_t hc = 0;
-    cJSON_AddStringToObject(def, "tariffPeriods", energy_tariff_hc_index(&hc) ? "256" : "");
+    if (energy_tariff_hc_index(&hc)) {
+        char hcs[8];
+        snprintf(hcs, sizeof(hcs), "%u", hc);
+        cJSON_AddStringToObject(def, "tariffPeriods", hcs);
+    } else {
+        cJSON_AddStringToObject(def, "tariffPeriods", "");
+    }
     cJSON_AddNumberToObject(def, "setpoint", d.setpoint);
     cJSON_AddNumberToObject(def, "tpiCycleSec", d.tpi_cycle_s);
     cJSON_AddNumberToObject(def, "tpiKp", r3(d.kp));
@@ -1022,10 +1038,16 @@ void water_heater_process_queue_once(void)
 
 void water_heater_tick(void)
 {
+    pending_notif_t pending[WATERHEATER_MAX_ZONES];
+    int n = 0;
     lock();
-    regulation_tick();
+    regulation_tick(pending, &n);
     matter_sync_all();
     unlock();
+    for (int i = 0; i < n; i++) {
+        notifications_add_alert("\U0001F321️ Chauffe-eau", pending[i].msg, NOTIF_WARNING,
+                                "water_heater_sensor", 0, 0);
+    }
 }
 
 esp_err_t water_heater_init(void)
