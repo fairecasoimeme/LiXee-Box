@@ -60,18 +60,18 @@
     '.zb-gauge{height:150px}' +
     // Page Zigbee (configDevices / configZigbee de la LiXee-Box)
     '.zbc-cont{padding:8px}' +
-    '.zbc-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);transition:transform .2s,box-shadow .2s;overflow:hidden}' +
+    '.zbc-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);transition:transform .2s,box-shadow .2s;overflow:hidden;height:100%;display:flex;flex-direction:column}' +
     '.zbc-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
     '.zbc-head{background:#fff;padding:12px 16px;display:flex;align-items:center;gap:8px}' +
     '.zbc-head a{color:#222;text-decoration:none;font-weight:600;font-size:14px;display:flex;align-items:center;flex:1;min-width:0}' +
     '.zbc-head a:hover{color:#6c757d;opacity:.95}' +
     '.zbc-head img{height:64px;margin-right:8px;flex-shrink:0}' +
-    '.zbc-body{padding:12px 16px}' +
+    '.zbc-body{padding:12px 16px;flex:1;display:flex;flex-direction:column}' +
     '.zbc-body table td{padding:6px 4px;border:none}' +
     '.zbc-k{color:#6c757d;font-weight:500}' +
     '.zbc-v{font-family:"Courier New",monospace;text-align:right}' +
     '.zbc-v a{cursor:pointer;color:inherit}' +
-    '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid #e9ecef}' +
+    '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid #e9ecef}' +
     '.zbc-btns .btn{padding:6px 10px;display:inline-flex;align-items:center;justify-content:center}' +
     '.zbc-btns .btn svg{width:16px;height:16px;flex-shrink:0}' +
     '@media(max-width:576px){.zbc-card{border-radius:10px}.zbc-head{padding:10px 12px}.zbc-head a{font-size:13px}.zbc-btns{justify-content:center}.zbc-btns .btn{padding:5px 8px}.zbc-btns .btn svg{width:14px;height:14px}}' +
@@ -566,24 +566,26 @@
     function render(d) {
       cur = d;
       var title = esc(devName(d));
+      var list = d.lora ? ['#configLora', 'Appareils LoRa'] : d.ip ? ['#ipDevices', 'Appareils IP'] : ['#zigbee', 'Appareils Zigbee'];
       var h =
-        '<button onclick="history.back()" class="btn btn-primary mb-3">&larr; Retour</button>' +
+        '<nav aria-label="Fil d’Ariane" class="small mb-2"><a href="' + list[0] + '">' + list[1] + '</a>' +
+          ' <span class="text-muted">&rsaquo; ' + title + '</span></nav>' +
         '<div class="zb-card p-4 mb-4">' +
           '<div class="d-flex flex-wrap align-items-center gap-3 mb-3 pb-3 border-bottom">' +
             '<div class="zb-head p-0" style="flex:1;min-width:240px;">' + devIcon(d) +
-              '<div><div id="zb-title" style="font-size:22px;font-weight:bold;">' + title +
+              '<div><div id="zb-title" class="h4 mb-0">' + title +
                 ' <button class="btn btn-sm btn-link text-muted" id="zb-edit" title="Modifier le nom">&#9998;</button></div>' +
               '<div class="text-muted small">' + (d.ip ? 'Identifiant' : 'MAC') + ' : ' + esc(d.ieee) + '</div></div>' +
               '<span class="zb-radio ms-2" id="zb-radio">' + radioIcon(d.radio, d) + '</span></div>' +
             '<div class="d-flex flex-wrap gap-2">' +
               // Appareil IP ou LoRa : ni lecture Basic, ni bind/reporting, ni
               // redecouverte Zigbee (boutons sans effet sur eux)
-              (d.lora ? '' : d.ip ? (d.ha ? '<button class="btn btn-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '') :
-                '<button class="btn btn-warning btn-sm" id="zb-refresh" title="Relire fabricant, mod\u00e8le et version">Rafra\u00eechir</button>' +
-                '<button class="btn btn-secondary btn-sm" id="zb-config" title="Renvoyer bind et reporting du template">Reconfigurer</button>' +
-                '<button class="btn btn-secondary btn-sm" id="zb-rediscover" title="Relire endpoints, Device ID, profil et clusters">Redécouvrir</button>' +
-                (d.ha ? '<button class="btn btn-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '')) +
-              '<button class="btn btn-danger btn-sm" id="zb-delete">Supprimer</button>' +
+              (d.lora ? '' : d.ip ? (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '') :
+                '<button class="btn btn-outline-warning btn-sm" id="zb-refresh" title="Relire fabricant, mod\u00e8le et version">Rafra\u00eechir</button>' +
+                '<button class="btn btn-outline-secondary btn-sm" id="zb-config" title="Renvoyer bind et reporting du template">Reconfigurer</button>' +
+                '<button class="btn btn-outline-secondary btn-sm" id="zb-rediscover" title="Relire endpoints, Device ID, profil et clusters">Redécouvrir</button>' +
+                (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '')) +
+              '<button class="btn btn-outline-danger btn-sm" id="zb-delete">Supprimer</button>' +
             '</div>' +
           '</div>' +
           '<h5>Informations g\u00e9n\u00e9rales</h5><div id="zb-info">' + info(d) + '</div>' +
@@ -831,28 +833,30 @@
   A.zbCard.ico = ICO;
   A.zbCard.devIcon = devIcon;
 
-  // Mise en page de la LiXee-Box : colonne de boutons (Appareils / Config),
-  // le bouton de la vue courante desactive, contenu a droite
+  // Mise en page (lot UI-3) : titre de la vue, onglets avec les icones des
+  // anciens boutons (Appareils / Config / Console / Reseau), contenu dessous
   function pageZigbee(tabArg) {
     var tab = tabArg || A.params().tab || 'devices';
-    var side = function(t, href, icon, label) {
-      return '<a href="' + href + '" style="width:100px;height:64px;" class="btn btn-primary mb-1' +
-        (tab === t ? ' disabled' : '') + '">' + icon + '<br> ' + label + '</a>&nbsp;';
-    };
     A.setContent(CSS +
-      '<div class="row p-4 justify-content-md-center">' +
-        '<div class="col-sm-2"><div class="btn-group-horizontal">' +
-          side('devices', '#zigbee?tab=devices', ICO.devices, 'Appareils') +
-          side('coordinator', '#zigbee?tab=coordinator', ICO.config, 'Config') +
-          side('console', '#logs', ICO.refresh, 'Console') +
-          side('network', '#zigbee?tab=network', ICO.network, 'Réseau') +
-        '</div></div>' +
-        '<div class="col-sm-10" id="zb-tab"></div>' +
+      '<div class="container py-4">' +
+        '<div id="zb-head"></div>' +
+        A.uiSubnav([
+          ['devices', '#zigbee?tab=devices', ICO.devices, 'Appareils'],
+          ['coordinator', '#zigbee?tab=coordinator', ICO.config, 'Config'],
+          ['console', '#logs', ICO.refresh, 'Console'],
+          ['network', '#zigbee?tab=network', ICO.network, 'Réseau']
+        ], tab) +
+        '<div id="zb-tab"></div>' +
       '</div>');
     if (tab === 'coordinator') coordinatorTab();
     else if (tab === 'console') consoleTab();
     else if (tab === 'network') networkTab();
     else devicesTab();
+  }
+
+  // Titre de la vue courante, au-dessus des onglets ; right : actions a droite
+  function zbHead(title, right) {
+    $('#zb-head').html(A.uiHeader(title, right || ''));
   }
 
   // --------------------------------------------------------------------------
@@ -865,8 +869,8 @@
   function lqiColor(q) { return q >= 150 ? '#198754' : (q >= 80 ? '#fd7e14' : '#dc3545'); }
 
   function networkTab() {
+    zbHead('Réseau Zigbee');
     $('#zb-tab').html(
-      '<h4>Réseau Zigbee</h4>' +
       '<p class="small text-muted mb-2">Tables de voisinage du coordinateur et de chaque routeur : qui entend qui, ' +
         'et avec quelle qualité de lien (LQI, 0 à 255). Ce n\'est pas forcément le chemin emprunté par les trames. ' +
         'Les appareils sur pile ne sont pas interrogés : ils apparaissent par leur parent.</p>' +
@@ -1096,8 +1100,8 @@
   // Console des trames ZiGate (/logs + /getLogBuffer de la LiXee-Box) :
   // lignes nouvelles toutes les 2 s, pause et effacement
   function consoleTab() {
+    zbHead('Console ZiGate');
     $('#zb-tab').html(
-      '<h4>Console ZiGate</h4>' +
       '<div class="d-flex flex-wrap gap-2 mb-2 align-items-center">' +
         '<button class="btn btn-sm btn-outline-primary" id="zc-pause">Pause</button>' +
         '<button class="btn btn-sm btn-outline-danger zc-cmd" data-cmd="ClearConsole">Effacer</button>' +
@@ -1145,11 +1149,9 @@
   }
 
   function devicesTab() {
+    zbHead('Config appareils Zigbee',
+      '<a class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico" href="#assistDevice">' + ICO.plus + 'Ajouter</a>');
     $('#zb-tab').html(
-      '<h4>Config appareils Zigbee</h4>' +
-      '<div class="d-flex justify-content-end"><a class="btn btn-primary mb-1" href="#assistDevice" style="width:120px;height:64px;">' +
-        ICO.plus + '<br> Ajouter</a></div><br>' +
-      '<h5>Liste des appareils</h5>' +
       '<div class="row g-4" id="zb-cfg-list" style="font-size:12px;"><div class="col-12 text-center"><div class="spinner-border"></div></div></div>');
     var ha = false;
 
@@ -1182,12 +1184,12 @@
               row('LQI', hex2(d.lqi)) +
             '</table>' +
             '<div class="zb-ota" data-ieee="' + esc(d.ieee) + '" style="display:none;margin-top:10px;"></div>' +
-            '<div class="zbc-btns">' +
-              '<a href="' + fiche + '" class="btn btn-info" title="Fiche appareil">' + ICO.card + '</a>' +
-              '<a href="#zigbeeOta?ieee=' + esc(d.ieee) + '" class="btn btn-warning" title="Mise &agrave; jour du firmware (OTA)">' + ICO.ota + '</a>' +
-              (ha ? '<button class="btn btn-warning zb-c" data-op="discover" data-ieee="' + esc(d.ieee) + '" title="MQTT Discover">' + ICO.mqtt + '</button>' : '') +
-              '<button class="btn btn-warning zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Actualiser">' + ICO.refresh + '</button>' +
-              '<button class="btn btn-danger zb-c" data-op="delete" data-ieee="' + esc(d.ieee) + '" title="Supprimer">' + ICO.trash + '</button>' +
+            '<div style="flex:1 0 1rem"></div><div class="zbc-btns">' +
+              '<a href="' + fiche + '" class="btn btn-outline-info" title="Fiche appareil">' + ICO.card + '</a>' +
+              '<a href="#zigbeeOta?ieee=' + esc(d.ieee) + '" class="btn btn-outline-warning" title="Mise &agrave; jour du firmware (OTA)">' + ICO.ota + '</a>' +
+              (ha ? '<button class="btn btn-outline-warning zb-c" data-op="discover" data-ieee="' + esc(d.ieee) + '" title="MQTT Discover">' + ICO.mqtt + '</button>' : '') +
+              '<button class="btn btn-outline-warning zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Actualiser">' + ICO.refresh + '</button>' +
+              '<button class="btn btn-outline-danger zb-c" data-op="delete" data-ieee="' + esc(d.ieee) + '" title="Supprimer">' + ICO.trash + '</button>' +
             '</div></div></div></div>';
         });
         $('#zb-cfg-list').html(h);
@@ -1415,62 +1417,67 @@
   }
 
   function coordinatorTab() {
+    // Libelles et bulles d'aide explicites (issue #86)
+    zbHead('Config Zigbee',
+      '<button type="button" class="btn btn-sm btn-outline-secondary zb-cmd" data-cmd="Network" ' +
+        'title="Relit l\'état du réseau Zigbee auprès de la ZiGate (adresse, PAN, canal). Ne modifie rien.">Lire l\'état du réseau</button>');
     $('#zb-tab').html(
-      '<h4>Config Zigbee</h4>' +
-      '<div align="right">' +
-        // Libelles et bulles d'aide explicites (issue #86)
-        '<button type="button" class="btn btn-primary zb-cmd" data-cmd="Network" ' +
-          'title="Relit l\'état du réseau Zigbee auprès de la ZiGate (adresse, PAN, canal). Ne modifie rien.">Lire l\'état du réseau</button> ' +
-        '<button type="button" class="btn btn-primary zb-cmd" data-cmd="Reset" ' +
-          'title="Redémarre seulement la puce radio Zigbee (ZiGate), pas la box. Le réseau Zigbee et les appareils sont conservés.">Redémarrer la ZiGate (module radio Zigbee)</button> ' +
-        '<button type="button" class="btn btn-danger zb-cmd" data-cmd="ErasePDM" ' +
-          'title="Efface la mémoire réseau de la ZiGate (PDM) : le réseau Zigbee est perdu et tous les appareils devront être réappairés." ' +
-          'data-confirm="Effacer la PDM ? Tout le réseau Zigbee sera perdu et les appareils devront être réappairés.">Effacer le réseau Zigbee</button> ' +
-      '</div>' +
-      '<h5 class="card-title mb-4">Paramètres</h5>' +
-      '<div class="card mx-auto shadow-sm"><div class="card-body"><div class="mb-3">' +
+      '<div class="card shadow-sm"><div class="card-body">' +
+      A.uiSection('Coordinateur',
         '<div id="zb-coord"><div class="spinner-border spinner-border-sm"></div></div>' +
-        '<label>Set Led : </label><br>' +
-        '<button type="button" class="btn btn-primary zb-cmd" data-cmd="SetLed" data-value="1">LED ON</button>&nbsp;' +
-        '<button type="button" class="btn btn-primary zb-cmd" data-cmd="SetLed" data-value="0">LED OFF</button><br>' +
-        '<label for="zb-chan">Set channel mask</label>' +
-        '<input class="form-control" id="zb-chan" type="text" placeholder="ex. 15 ou 0x07FFF800"><br>' +
-        '<button type="button" class="btn btn-primary" id="zb-chan-set">Set Channel</button><br>' +
-      '</div></div></div>' +
+        '<div class="mb-2"><button type="button" class="btn btn-sm btn-outline-secondary zb-cmd" data-cmd="Reset" ' +
+          'title="Redémarre seulement la puce radio Zigbee (ZiGate), pas la box. Le réseau Zigbee et les appareils sont conservés.">Redémarrer la ZiGate (module radio Zigbee)</button></div>') +
+      A.uiSection('Voyant de la ZiGate',
+        '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary zb-cmd" data-cmd="SetLed" data-value="1">Allumer</button>' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary zb-cmd" data-cmd="SetLed" data-value="0">Éteindre</button>' +
+        '</div>') +
+      A.uiSection('Canaux Zigbee',
+        '<label class="form-label mb-1" for="zb-chan">Masque de canaux</label>' +
+        '<div class="input-group mb-2" style="max-width:24rem;">' +
+          '<input class="form-control" id="zb-chan" type="text" placeholder="ex. 15 ou 0x07FFF800">' +
+          '<button type="button" class="btn btn-primary" id="zb-chan-set">Appliquer</button>' +
+        '</div>' +
+        '<div class="form-text mt-0 mb-2">Un canal (11 à 26) ou un masque en hexa. La ZiGate redémarre.</div>') +
       // Mise a jour de la ZiGate : LiXee-Box Pro seulement (l'ESP programme le
-      // JN5189), carte affichee si /api/zigbee/firmware/status le permet
+      // JN5189), section affichee si /api/zigbee/firmware/status le permet
       '<div id="zfw-card" style="display:none">' +
-      '<h5 class="card-title mb-4 mt-4">Mise à jour de la ZiGate</h5>' +
-      '<div class="card mx-auto shadow-sm"><div class="card-body">' +
+      A.uiSection('Mise à jour de la ZiGate',
         '<div id="zfw-version" class="small mb-2"></div>' +
         '<p class="small text-muted">Image <code>.bin</code> du JN5189 (ZiGate). Le module est programmé puis vérifié ' +
           'depuis la box (environ 1 min) ; la box redémarre ensuite. Seule la zone du firmware est effacée : ' +
           'le réseau Zigbee (PDM) est conservé.</p>' +
         '<input type="file" class="form-control mb-2" id="zfw-file" accept=".bin">' +
-        '<button type="button" class="btn btn-primary" id="zfw-btn">Mettre à jour la ZiGate</button>' +
-        '<div id="zfw-p" class="mt-3" style="display:none">' +
+        '<button type="button" class="btn btn-primary mb-2" id="zfw-btn">Mettre à jour la ZiGate</button>' +
+        '<div id="zfw-p" class="mb-2" style="display:none">' +
           '<div class="progress" style="height:20px"><div class="progress-bar" role="progressbar" style="width:0%">0%</div></div>' +
           '<div class="small mt-1 zfw-msg"></div>' +
-        '</div>' +
-      '</div></div></div>' +
+        '</div>') +
+      '</div>' +
       // Complement du pont : nettoyage de la table (l'appairage a sa propre page)
-      '<h5 class="card-title mb-4 mt-4">Réseau Zigbee</h5>' +
-      '<div class="card mx-auto shadow-sm"><div class="card-body">' +
-        '<div><button class="btn btn-secondary zb-cmd" data-cmd="CleanGhosts" ' +
+      A.uiSection('Table de la ZiGate',
+        '<div class="mb-2"><button class="btn btn-sm btn-outline-secondary zb-cmd" data-cmd="CleanGhosts" ' +
           'title="Cherche dans la table de la ZiGate les appareils qu\'elle connaît encore mais que la box ne connaît plus (appareils supprimés, fantômes), les retire de la table restaurée et relance le réseau Zigbee." ' +
           'data-confirm="Chercher les fantômes dans la table de la ZiGate et relancer son réseau ?">Nettoyer la table de la ZiGate</button> ' +
-        '<span id="zb-ghost" class="small text-muted"></span></div>' +
-      '</div></div>' +
+        '<span id="zb-ghost" class="small text-muted"></span></div>') +
       // Outil de lecture d'attribut a la demande
-      '<h5 class="card-title mb-4 mt-4">Lecture d\'attribut à la demande</h5>' +
-      '<div class="card mx-auto shadow-sm"><div class="card-body"><div class="text-muted small mb-2">Envoie une requête <i>Read Attributes</i> vers l\'appareil et affiche la valeur reçue. ' +
+      A.uiSection('Lecture d\'attribut à la demande',
+        '<div class="text-muted small mb-2">Envoie une requête <i>Read Attributes</i> vers l\'appareil et affiche la valeur reçue. ' +
         'Cluster et attribut en <b>hexa</b> (ex. FF66 / 0217 = STGE).</div>' +
-        '<div class="d-flex flex-wrap gap-2 align-items-end">' +
+        '<div class="d-flex flex-wrap gap-2 align-items-end mb-2">' +
           '<div><label class="small text-muted">Appareil</label><select id="zb-rd-dev" class="form-select" style="width:240px;"></select></div>' +
           '<div><label class="small text-muted">Cluster (hex)</label><input id="zb-rd-cl" class="form-control" style="width:110px;" placeholder="FF66"></div>' +
           '<div><label class="small text-muted">Attribut (hex)</label><input id="zb-rd-at" class="form-control" style="width:110px;" placeholder="0217"></div>' +
           '<button class="btn btn-primary" id="zb-rd-go">Lire</button>' +
-        '</div><div id="zb-rd-res" class="mt-3 p-2 rounded" style="display:none;"></div></div></div>');
+        '</div><div id="zb-rd-res" class="mb-2 p-2 rounded" style="display:none;"></div>') +
+      A.uiDangerZone(
+        '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+          '<button type="button" class="btn btn-sm btn-outline-danger zb-cmd" data-cmd="ErasePDM" ' +
+            'title="Efface la mémoire réseau de la ZiGate (PDM) : le réseau Zigbee est perdu et tous les appareils devront être réappairés." ' +
+            'data-confirm="Effacer la PDM ? Tout le réseau Zigbee sera perdu et les appareils devront être réappairés.">Effacer le réseau Zigbee</button>' +
+          '<span class="small text-muted">Tous les appareils devront être réappairés.</span>' +
+        '</div>') +
+      '</div></div>');
 
     function cmd(c, v, question) {
       var o = { cmd: c };
@@ -1482,15 +1489,17 @@
       $.getJSON('/api/zigbee/coordinator').done(function(c) {
         var ok = '<span class="badge bg-success">OK</span>', nok = '<span class="badge bg-danger">Non d\u00e9marr\u00e9</span>';
         var rows = [
-          ['@MAC coordinator', c.stateKnown ? esc(c.ieee) : '-'],
-          ['Version coordinator', c.versionKnown ? esc(c.version) : '-'],
+          ['Adresse MAC', c.stateKnown ? esc(c.ieee) : '-'],
+          ['Version', c.versionKnown ? esc(c.version) : '-'],
           ['R\u00e9seau', c.network ? ok : nok],
           ['Canal', c.channel || '-'],
           ['PAN ID', c.stateKnown ? esc(c.panId) : '-'],
-          ['LED', c.led === 1 ? 'ON' : (c.led === 0 ? 'OFF' : '-')]
+          ['Voyant', c.led === 1 ? 'allumé' : (c.led === 0 ? 'éteint' : '-')]
         ];
         var h = '';
-        rows.forEach(function(r) { h += '<span> ' + esc(r[0]) + ' : </span>' + r[1] + '<br>'; });
+        h = '<table class="table table-sm table-borderless w-auto mb-2">';
+        rows.forEach(function(r) { h += '<tr><td class="text-muted ps-0 pe-4">' + esc(r[0]) + '</td><td>' + r[1] + '</td></tr>'; });
+        h += '</table>';
         $('#zb-coord').html(h);
         // Champ pre-rempli avec le canal en cours (une fois, sans ecraser une saisie)
         var $ch = $('#zb-chan');
@@ -1510,8 +1519,9 @@
     });
 
     var $t = $('#zb-tab');
-    $t.off('.zbco');
-    $t.on('click.zbco', '.zb-cmd', function() {
+    $t.add('#zb-head').off('.zbco');
+    // Commandes du contenu et de l'en-tete (Lire l'etat du reseau)
+    $t.add('#zb-head').on('click.zbco', '.zb-cmd', function() {
       cmd($(this).data('cmd'), $(this).attr('data-value'), $(this).attr('data-confirm'));
     });
     $t.on('click.zbco', '#zb-chan-set', function() {

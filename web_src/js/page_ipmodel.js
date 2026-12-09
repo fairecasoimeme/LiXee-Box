@@ -276,9 +276,8 @@
       return '<div class="card shadow-sm mb-3"><div class="card-body"><h6 class="card-title d-flex align-items-center gap-2">' +
         '<span class="badge rounded-pill bg-primary">' + n + '</span>' + title + '</h6>' + body + '</div></div>';
     };
-    A.setContent((A.ipLayoutOpen ? A.ipLayoutOpen('models') : '<div>') + '<div class="py-1">' +   // menu des pages Appareils IP
-      '<div class="d-flex justify-content-between align-items-center mb-2"><h4 class="mb-0">Créer un modèle d\'appareil IP</h4>' +
-        '<a href="#ipDevices" class="btn btn-sm btn-outline-secondary">Retour</a></div>' +
+    A.setContent((A.ipLayoutOpen ? A.ipLayoutOpen('models', 'Créer un modèle d\'appareil IP',
+        '<a href="#ipDevices" class="btn btn-sm btn-outline-secondary">Retour</a>') : '<div>') + '<div class="py-1">' +   // menu des pages Appareils IP
       '<p class="text-muted small">Pour un appareil qui a une API HTTP locale en JSON et que la box ne connaît pas encore. ' +
         'Le modèle va dans vos modèles personnels (<code>tpu/ip.json</code>) : jamais écrasé par une mise à jour.</p>' +
       card(1, 'Interroger l\'appareil',

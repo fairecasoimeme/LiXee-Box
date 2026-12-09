@@ -50,17 +50,13 @@
   }
 
   // Menu lateral Appareils / Config (HTTP_CONFIG_MENU_LORA de la Box)
-  function layout(active, title, inner) {
-    function btn(hash, icon, label, key) {
-      return '<a href="#' + hash + '" style="width:100px;height:64px;" class="btn btn-primary mb-1' +
-        (active === key ? ' disabled' : '') + '">' + icon + '<br> ' + label + '</a>&nbsp;';
-    }
-    return '<div class="row p-4 justify-content-md-center">' +
-      '<div class="col-sm-2"><div class="btn-group-horizontal">' +
-        btn('configLora', loraIcon(10, 16), 'Appareils', 'devices') +
-        btn('configLoraSettings', ICON_GEAR, 'Config', 'settings') +
-      '</div></div>' +
-      '<div class="col-sm-10"><h4>' + title + '</h4>' + inner + '</div></div>';
+  // Titre, onglets (icones des anciens gros boutons), contenu (lot UI-3)
+  function layout(active, title, inner, right) {
+    return '<div class="container py-4">' + A.uiHeader(title, right || '') +
+      A.uiSubnav([
+        ['devices', '#configLora', loraIcon(10, 16), 'Appareils'],
+        ['settings', '#configLoraSettings', ICON_GEAR, 'Config']
+      ], active) + inner + '</div>';
   }
 
   function fmtTime(s) {
@@ -115,10 +111,8 @@
   var openDetails = {};
 
   function pageConfigLora() {
-    A.setContent(layout('devices', 'Config appareils LoRa',
-      '<div class="d-flex justify-content-end">' +
-        '<a class="btn btn-primary mb-1" href="#assistLora" style="width:120px;height:64px;">' + ICON_PLUS + '<br> Ajouter</a>' +
-      '</div><br><div id="lora-body">' + SPINNER + '</div>'));
+    A.setContent(layout('devices', 'Config appareils LoRa', '<div id="lora-body">' + SPINNER + '</div>',
+      '<a class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico" href="#assistLora">' + ICON_PLUS + 'Ajouter</a>'));
     $.getJSON('/api/config/mqtt')
       .done(function(c) { loraHa = !!(c && c.enableMqtt && c.HAMQTT); })
       .always(loraLoad);
@@ -158,7 +152,7 @@
         '<td style="font-family:Courier New,monospace;text-align:right;' + (style || '') + '">' + value + '</td></tr>';
     };
 
-    var html = '<h5>Liste des appareils</h5><div class="row g-4" style="font-size:12px;">';
+    var html = '<div class="row g-4" style="font-size:12px;">';
     for (var i = 0; i < em.length; i++) {
       var e = em[i], dev = byIeee[e.ieee] || null;
       // Icone : modele, puis DeviceId, sinon celle de LoRa (comme les cartes Zigbee)
@@ -174,7 +168,7 @@
           '<a href="' + fiche + '" style="color:#222;text-decoration:none;">' +
           '<img src="' + icon + '" height="48" class="me-2" data-alt="' + iconAlt + '" onerror="window._loraImgErr(this)">' +
           esc(deviceName(e, dev)) + '</a>' +
-        '</div><div class="card-body" style="padding:12px 16px;"><table style="width:100%;font-size:12px;">' +
+        '</div><div class="card-body d-flex flex-column" style="padding:12px 16px;"><table style="width:100%;font-size:12px;">' +
         row('Fabricant', 'LiXee') +
         row('Mod&egrave;le', e.model ? esc(e.model) : '<i>identification&hellip;</i>') +
         row('Device Id', devHex) +
@@ -207,11 +201,11 @@
       }
 
       html += '<div id="lora-ota-' + e.slot + '" class="lora-ota" style="display:none;margin-top:10px;font-size:12px;"></div>' +
-        '<div class="d-flex flex-wrap gap-1 mt-3 pt-3" style="border-top:1px solid #e9ecef;">' +
-          '<a href="' + fiche + '" class="btn btn-info btn-sm text-white" title="Fiche appareil">' + ICON_PEN + '</a>' +
-          (loraHa ? '<button class="btn btn-warning btn-sm lora-disc" data-ieee="' + esc(e.ieee) + '" title="MQTT Discover">' + ICON_MQTT + '</button>' : '') +
-          '<a href="#loraOta?slot=' + e.slot + '" class="btn btn-warning btn-sm" title="Mise &agrave; jour du firmware (OTA)">' + ICON_OTA + '</a>' +
-          '<button class="btn btn-danger btn-sm lora-del" data-slot="' + e.slot + '" title="Supprimer">' + ICON_TRASH + '</button>' +
+        '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid #e9ecef;">' +
+          '<a href="' + fiche + '" class="btn btn-outline-info btn-sm" title="Fiche appareil">' + ICON_PEN + '</a>' +
+          (loraHa ? '<button class="btn btn-outline-warning btn-sm lora-disc" data-ieee="' + esc(e.ieee) + '" title="MQTT Discover">' + ICON_MQTT + '</button>' : '') +
+          '<a href="#loraOta?slot=' + e.slot + '" class="btn btn-outline-warning btn-sm" title="Mise &agrave; jour du firmware (OTA)">' + ICON_OTA + '</a>' +
+          '<button class="btn btn-outline-danger btn-sm lora-del" data-slot="' + e.slot + '" title="Supprimer">' + ICON_TRASH + '</button>' +
         '</div></div></div></div>';
     }
     html += '</div>';

@@ -128,6 +128,8 @@
     uiHeader: uiHeader,
     uiSection: uiSection,
     uiSaveBar: uiSaveBar,
+    uiDangerZone: uiDangerZone,
+    uiSubnav: uiSubnav,
     postJSON: postJSON,
     apiErrorText: apiErrorText,
     apiErrorMsg: apiErrorMsg,
@@ -359,6 +361,21 @@
     return '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-top pt-3 mt-1">' +
              '<span class="small text-muted">' + (extra || '') + '</span>' +
              '<button ' + (btnAttrs || 'type="submit"') + ' class="btn btn-primary">Enregistrer</button></div>';
+  }
+  // Zone des actions destructives, en bas de page (lot UI-3)
+  function uiDangerZone(body) {
+    return '<fieldset class="border border-danger-subtle rounded-3 px-3 pb-2 mb-3">' +
+             '<legend class="float-none w-auto px-2 fs-6 fw-semibold mb-1 text-danger">Zone sensible</legend>' + body + '</fieldset>';
+  }
+  // Navigation d'une famille de pages (Appareils Zigbee, LoRa, IP) : onglets
+  // sous le titre, avec les icones des anciens gros boutons (lot UI-3).
+  // items : [cle, lien, icone SVG, libelle]
+  function uiSubnav(items, active) {
+    return '<ul class="nav nav-tabs mb-3 ui-subnav">' + items.map(function(it) {
+      var on = it[0] === active;
+      return '<li class="nav-item"><a class="nav-link d-flex align-items-center gap-1' + (on ? ' active' : '') + '" href="' + it[1] + '"' +
+             (on ? ' aria-current="page"' : '') + '>' + it[2] + '<span>' + it[3] + '</span></a></li>';
+    }).join('') + '</ul>';
   }
 
   // POST JSON ; renvoie la promesse jQuery (chainable avec .then).

@@ -56,22 +56,19 @@
   // Icone de l'ancienne entree de menu Freebox (carte Freebox de la page Config)
   var FBX_ICON = '<svg style="width:16px;" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-router" viewBox="0 0 16 16"><path d="M5.525 3.025a3.5 3.5 0 0 1 4.95 0 .5.5 0 1 0 .707-.707 4.5 4.5 0 0 0-6.364 0 .5.5 0 0 0 .707.707"/><path d="M6.94 4.44a1.5 1.5 0 0 1 2.12 0 .5.5 0 0 0 .708-.708 2.5 2.5 0 0 0-3.536 0 .5.5 0 0 0 .707.707ZM2.5 11a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m4.5-.5a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0m2.5.5a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m1.5-.5a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0m2 0a.5.5 0 1 0 1 0 .5.5 0 0 0-1 0"/><path d="M2.974 2.342a.5.5 0 1 0-.948.316L3.806 8H1.5A1.5 1.5 0 0 0 0 9.5v2A1.5 1.5 0 0 0 1.5 13H2a.5.5 0 0 0 .5.5h2A.5.5 0 0 0 5 13h6a.5.5 0 0 0 .5.5h2a.5.5 0 0 0 .5-.5h.5a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 8h-2.306l1.78-5.342a.5.5 0 1 0-.948-.316L11.14 8H4.86zM14.5 9a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5z"/></svg>';
   // Menu lateral Appareils / Config / Modeles (comme LoRa)
-  function layoutOpen(active) {
-    function btn(hash, icon, label, key) {
-      return '<a href="#' + hash + '" style="width:100px;height:64px;" class="btn btn-primary mb-1' +
-        (active === key ? ' disabled' : '') + '">' + icon + '<br> ' + label + '</a>&nbsp;';
-    }
-    // Icones de la page Zigbee : taille fixee comme sur ses cartes (.zbc-btns)
+  // Titre, onglets (icones de la page Zigbee, comme les anciens gros
+  // boutons), contenu (lot UI-3) ; right : actions a droite du titre
+  function layoutOpen(active, title, right) {
     return '<style>.ipd-lay .btn svg{width:16px;height:16px;flex-shrink:0}</style>' +
-      '<div class="row p-4 justify-content-md-center ipd-lay">' +
-      '<div class="col-sm-2"><div class="btn-group-horizontal">' +
-        btn('ipDevices', zi('devices'), 'Appareils', 'devices') +
-        btn('ipConfig', zi('config'), 'Config', 'config') +
-        btn('ipModel', zi('card'), 'Modèles', 'models') +
-      '</div></div><div class="col-sm-10">';
+      '<div class="container py-4 ipd-lay">' + (title ? A.uiHeader(title, right || '') : '') +
+      A.uiSubnav([
+        ['devices', '#ipDevices', zi('devices'), 'Appareils'],
+        ['config', '#ipConfig', zi('config'), 'Config'],
+        ['models', '#ipModel', zi('card'), 'Modèles']
+      ], active);
   }
-  var LAYOUT_CLOSE = '</div></div>';
-  function layout(active, title, inner) { return layoutOpen(active) + '<h4>' + title + '</h4>' + inner + LAYOUT_CLOSE; }
+  var LAYOUT_CLOSE = '</div>';
+  function layout(active, title, inner, right) { return layoutOpen(active, title, right) + inner + LAYOUT_CLOSE; }
   A.ipLayoutOpen = layoutOpen;
   A.ipLayoutClose = LAYOUT_CLOSE;
 
@@ -128,10 +125,8 @@
     var zb = A.zbCard || {};
     A.setContent((zb.css || '') + '<style>.ipd-ico img{height:48px;width:48px;object-fit:contain;margin-right:8px}' +
       '.ipd-ico svg{width:48px;height:48px;margin-right:8px;vertical-align:middle}</style>' +
-      layout('devices', 'Config appareils IP',
-      '<div class="d-flex justify-content-end">' +
-        '<a class="btn btn-primary mb-1" href="#ipAdd" style="width:120px;height:64px;">' + zi('plus') + '<br> Ajouter</a>' +
-      '</div><div id="ipd-msg" class="my-2"></div><div id="ipd-body">' + SPINNER + '</div>'));
+      layout('devices', 'Config appareils IP', '<div id="ipd-msg" class="mb-2"></div><div id="ipd-body">' + SPINNER + '</div>',
+        '<a class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico" href="#ipAdd">' + zi('plus') + 'Ajouter</a>'));
     $.getJSON('/api/config/mqtt').done(function(c) { haOn = !!(c && c.enableMqtt && c.HAMQTT); })
       .always(function() { loadModels().always(load); });
     A.pageInterval(load, 10000);
@@ -233,7 +228,7 @@
     body.find('details[data-id]').each(function() { openDetails[$(this).attr('data-id')] = this.open; });
 
     var zb = A.zbCard || {};
-    var html = '<h5>Liste des appareils</h5><div class="row g-4" style="font-size:12px;">';
+    var html = '<div class="row g-4" style="font-size:12px;">';
     devices.forEach(function(d) {
       var m = modelOf(d.model) || {}, svc = !!m.service, fiche = '#device?ieee=' + encodeURIComponent(d.id);
       var id = String(d.id).toUpperCase();
@@ -271,12 +266,12 @@
         html += '<div class="zb-actions mt-2" style="padding:8px 0;background:none;border:none;">' + zb.actionsHtml(c) + '</div>';
       }
 
-      html += '<div class="d-flex flex-wrap gap-1 mt-3 pt-3" style="border-top:1px solid #e9ecef;">' +
-          '<a href="' + fiche + '" class="btn btn-info btn-sm text-white" title="Fiche appareil">' + zi('card') + '</a>' +
-          '<button class="btn btn-warning btn-sm ipd-poll" data-id="' + esc(d.id) + '" title="Relever maintenant">' + zi('refresh') + '</button>' +
-          (haOn ? '<button class="btn btn-warning btn-sm ipd-disc" data-id="' + esc(d.id) + '" title="MQTT Discover (Home Assistant)">' + zi('mqtt') + '</button>' : '') +
-          (svc ? '' : '<a href="#ipEdit?id=' + encodeURIComponent(d.id) + '" class="btn btn-secondary btn-sm" title="Modifier (adresse, identifiants, relevé)">' + zi('config') + '</a>') +
-          '<button class="btn btn-danger btn-sm ipd-del" data-id="' + esc(d.id) + '" title="Supprimer">' + zi('trash') + '</button>' +
+      html += '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid #e9ecef;">' +
+          '<a href="' + fiche + '" class="btn btn-outline-info btn-sm" title="Fiche appareil">' + zi('card') + '</a>' +
+          '<button class="btn btn-outline-warning btn-sm ipd-poll" data-id="' + esc(d.id) + '" title="Relever maintenant">' + zi('refresh') + '</button>' +
+          (haOn ? '<button class="btn btn-outline-warning btn-sm ipd-disc" data-id="' + esc(d.id) + '" title="MQTT Discover (Home Assistant)">' + zi('mqtt') + '</button>' : '') +
+          (svc ? '' : '<a href="#ipEdit?id=' + encodeURIComponent(d.id) + '" class="btn btn-outline-secondary btn-sm" title="Modifier (adresse, identifiants, relevé)">' + zi('config') + '</a>') +
+          '<button class="btn btn-outline-danger btn-sm ipd-del" data-id="' + esc(d.id) + '" title="Supprimer">' + zi('trash') + '</button>' +
         '</div></div>' +
         '</div></div></div>';
     });

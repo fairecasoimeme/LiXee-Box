@@ -195,3 +195,5 @@ form#upload_form {
   }
 
 }
+/* Onglets des pages Appareils et bouton Ajouter (lot UI-3) : icones a 16 px */
+.ui-subnav svg, .ui-btn-ico svg { width: 16px; height: 16px; flex-shrink: 0; }
