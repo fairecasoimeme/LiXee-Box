@@ -349,7 +349,7 @@
         '<div class="d-flex align-items-center gap-2 mb-3">' +
           '<span class="small text-warning-emphasis" id="dl-dirty" style="display:none">Modifications non enregistrées</span>' +
           '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="dl-cancel">Annuler</button>' +
-          '<button type="button" class="btn btn-sm btn-outline-primary" id="dl-save">Enregistrer</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" id="dl-save">Enregistrer</button>' +
         '</div>' +
         '<div class="card mb-3"><div class="card-body"><h6 class="mb-2">Journal</h6><div id="dl-log"></div></div></div>' +
       '</div>');

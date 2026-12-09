@@ -296,7 +296,7 @@
           '<div class="d-flex flex-wrap gap-2 align-items-end">' +
             '<div><label class="form-label small text-muted mb-0">Spreading Factor</label><select id="lora-sf" class="form-select" style="width:120px;">' + sfOpts + '</select></div>' +
             '<div><label class="form-label small text-muted mb-0">Canal</label><select id="lora-ch" class="form-select" style="width:210px;">' + chOpts + '</select></div>' +
-            '<button class="btn btn-success" id="lora-apply">Appliquer</button>' +
+            '<button class="btn btn-primary" id="lora-apply">Appliquer</button>' +
           '</div><div id="lora-net-banner" class="mt-2" style="display:none;"></div>' +
         '</div>';
 
@@ -627,7 +627,7 @@
         '<h5>&Eacute;tape 3 : Nommer l\'appareil</h5>' +
         '<div class="mb-3"><label class="form-label">Nom / Alias</label>' +
           '<input type="text" class="form-control" id="lora-alias" maxlength="32" placeholder="Ex : Linky maison"></div>' +
-        '<button class="btn btn-success" id="lora-alias-save">Enregistrer</button> ' +
+        '<button class="btn btn-primary" id="lora-alias-save">Enregistrer</button> ' +
         '<a class="btn btn-link" href="#configLora">Plus tard</a>');
       $('#lora-alias-save').on('click', function() {
         var alias = $.trim($('#lora-alias').val());

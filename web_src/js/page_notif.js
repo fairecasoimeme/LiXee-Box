@@ -326,9 +326,9 @@
           '<div class="tab-content">' +
             cnPane('conso', elec, true) + cnPane('prod', prod) + cnPane('eau', eau) + cnPane('autres', autres) +
           '</div>' +
-          '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">' +
-            '<span class="small text-muted">Voir aussi : <a href="#configEnergy">Config &Eacute;nergie</a> &middot; <a href="#configRules">R&egrave;gles</a></span>' +
-            '<button type="submit" class="btn btn-primary">Enregistrer</button></div>' +
+          '<div class="mt-3">' +
+            App.uiSaveBar('Voir aussi : <a href="#configEnergy">Config &Eacute;nergie</a> &middot; <a href="#configRules">R&egrave;gles</a>') +
+          '</div>' +
         '</form>' +
       '</div>'
     );
@@ -434,7 +434,7 @@
             '<div class="form-text mb-3">30 emails par heure au maximum. Le certificat du serveur est v&eacute;rifi&eacute;.</div>' +
             '<div class="d-flex flex-wrap justify-content-end gap-2">' +
               '<button type="button" class="btn btn-outline-secondary" id="cm-test">Envoyer un email de test</button>' +
-              '<button type="submit" class="btn btn-warning">Enregistrer</button>' +
+              '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
             '</div>' +
           '</form>' +
         '</div></div>' +
@@ -503,20 +503,19 @@
         '<h4 class="mb-3">Config WebPush</h4>' +
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
           '<form id="wp-form" autocomplete="off">' +
+          App.uiSection('Envoi',
             '<div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="wp-enable">' +
               '<label class="form-check-label" for="wp-enable">Activer WebPush</label></div>' +
-            '<div class="mb-3"><label class="form-label" for="wp-serv">Serveur HTTP</label>' +
-              '<input class="form-control" id="wp-serv" placeholder="http://serveur:port/api"></div>' +
-            '<div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" id="wp-auth">' +
+            '<div class="mb-2"><label class="form-label" for="wp-serv">Serveur HTTP</label>' +
+              '<input class="form-control" id="wp-serv" placeholder="http://serveur:port/api"></div>') +
+          App.uiSection('Authentification',
+            '<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="wp-auth">' +
               '<label class="form-check-label" for="wp-auth">Activer l\'authentification</label></div>' +
             '<div id="wp-auth-block" class="row g-2" style="display:none">' +
               '<div class="col-md-6 mb-2"><label class="form-label" for="wp-user">Identifiant</label><input class="form-control" id="wp-user"></div>' +
               '<div class="col-md-6 mb-2"><label class="form-label" for="wp-pass">Mot de passe</label><input type="password" class="form-control" id="wp-pass" autocomplete="new-password"></div>' +
-            '</div>' +
-            '<div class="d-flex flex-wrap justify-content-end gap-2 mt-2">' +
-              '<button type="button" class="btn btn-outline-secondary" id="wp-test">Envoyer un test</button>' +
-              '<button type="submit" class="btn btn-warning">Enregistrer</button>' +
-            '</div>' +
+            '</div>') +
+          App.uiSaveBar('<button type="button" class="btn btn-sm btn-outline-secondary" id="wp-test">Envoyer un test</button>') +
           '</form>' +
         '</div></div>' +
         '<div class="card shadow-sm mb-3"><div class="card-body"><h5>&Eacute;tat des envois</h5><div id="wp-status"></div></div></div>' +

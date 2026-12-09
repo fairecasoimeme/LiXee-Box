@@ -229,7 +229,7 @@
         '<div class="d-flex flex-wrap align-items-center gap-2 mt-2 small"><span>Absent après</span>' +
           '<input class="form-control form-control-sm" id="fbx-away" style="width:70px" inputmode="numeric">' +
           '<span>min sans activité (un téléphone en veille se tait parfois)</span>' +
-          '<button type="button" class="btn btn-sm btn-outline-primary" id="fbx-away-save">Enregistrer</button></div>' +
+          '<button type="button" class="btn btn-sm btn-primary" id="fbx-away-save">Enregistrer</button></div>' +
         '<div class="form-text">Chaque appareil suivi devient un détecteur de présence (fiche, règles, chauffage, Matter). ' +
           'La fiche de la Freebox indique aussi « Quelqu\'un à la maison ». Les téléphones récents utilisent une adresse MAC ' +
           'propre à chaque réseau WiFi : elle reste stable sur le vôtre.</div>' +

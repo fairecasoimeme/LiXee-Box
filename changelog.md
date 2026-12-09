@@ -24,6 +24,7 @@
 ### Réseau et interface
 - **Nom sur le réseau en WiFi** : la box envoie maintenant son nom `LIXEEBOX-XXXX` au DHCP en WiFi, comme en Ethernet. Avant, elle envoyait `LiXee-MatterBridge`, le même pour toutes les box, et le nom `LIXEEBOX-XXXX.home` de la box internet ne répondait pas (#147)
 - **Cloche des notifications** : infobulle « Notifications » au survol (le libellé n'est affiché que dans le menu mobile) (#147)
+- **Pages de réglages harmonisées** : MQTT, WebPush, Sécurité HTTP, Config générale, Horloge, Réseau et Tunnel suivent la présentation de Config Énergie : état en badge à côté du titre, sections titrées dans une carte, une seule barre d'enregistrement en bas. Les boutons Enregistrer sont bleus partout (ils étaient jaunes, verts, grands ou en contour selon la page). Aucun réglage ni aucune API ne change
 
 ## v3.4
 

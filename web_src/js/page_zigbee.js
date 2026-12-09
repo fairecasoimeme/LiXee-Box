@@ -1239,7 +1239,7 @@
         '<label class="form-label small mb-0">Dernier code appris</label>' +
         '<textarea class="form-control form-control-sm font-monospace" id="ir-code" rows="2" readonly></textarea>' +
         '<div class="d-flex flex-wrap gap-2 mt-2"><input class="form-control form-control-sm" id="ir-name" maxlength="31" placeholder="Nom (ex. Clim ON)" style="max-width:220px;">' +
-        '<button class="btn btn-sm btn-success" id="ir-save">Enregistrer</button>' +
+        '<button class="btn btn-sm btn-primary" id="ir-save">Enregistrer</button>' +
         '<button class="btn btn-sm btn-outline-primary" id="ir-test">Tester</button></div></div>' +
       '<div id="ir-list"></div>' +
       '<details class="mt-2"><summary class="small">Envoyer un code (base64)</summary>' +
@@ -1667,7 +1667,7 @@
           '</div></div>' +
         '<div class="mb-3"><label class="form-label" for="zb-as-alias">Nom de l\'appareil</label>' +
           '<input type="text" class="form-control" id="zb-as-alias" maxlength="32" placeholder="ex. Prise salon" value="' + esc(j.alias || '') + '"></div>' +
-        '<button class="btn btn-success" id="zb-as-save">Enregistrer</button> ' +
+        '<button class="btn btn-primary" id="zb-as-save">Enregistrer</button> ' +
         '<button class="btn btn-outline-primary" id="zb-as-again">Ajouter un autre appareil</button>');
       // Le modele et le template arrivent quelques secondes apres l'annonce
       if (!known || (!j.tmpl && elapsed <= 15)) startTimer(waitModel); else stopTimer();

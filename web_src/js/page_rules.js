@@ -148,7 +148,7 @@
         '<h5 class="mb-0">Éditeur JSON (rules.json)</h5>' +
         '<div><button type="button" class="btn btn-sm btn-outline-secondary me-1" id="rules-raw-format">Formater</button>' +
         '<button type="button" class="btn btn-sm btn-outline-secondary me-1" id="rules-raw-reload">Recharger</button>' +
-        '<button type="button" class="btn btn-sm btn-warning" id="rules-raw-save">Enregistrer</button></div></div>' +
+        '<button type="button" class="btn btn-sm btn-primary" id="rules-raw-save">Enregistrer</button></div></div>' +
       '<textarea id="rules-raw" spellcheck="false"></textarea>' +
       '<div class="small mt-2" id="rules-raw-state"></div>' +
       '<div class="form-text">Chaque règle est vérifiée par le pont avant l\'enregistrement ; le fichier est remplacé tel quel.</div>' +
@@ -325,7 +325,7 @@
         'Il se retire ou se remet depuis la page Matter.</div>' +
       '<div id="ag-acts"></div>' +
       '<button type="button" class="btn btn-sm btn-secondary" id="ag-add-act">Ajouter une action</button> ' +
-      '<button type="button" class="btn btn-success" id="ag-save">Enregistrer</button> ' +
+      '<button type="button" class="btn btn-primary" id="ag-save">Enregistrer</button> ' +
       '<button type="button" class="btn btn-outline-secondary" id="ag-cancel">Annuler</button>';
     $('#ag-editor').html(h).show();
     updateIconBtn();

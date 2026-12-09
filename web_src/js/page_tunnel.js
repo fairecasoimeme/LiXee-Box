@@ -56,7 +56,7 @@
 
     A.setContent(
       '<div class="container py-4">' +
-        '<h4 class="mb-4">Tunnel (acc&egrave;s distant)</h4>' +
+        A.uiHeader('Tunnel (acc&egrave;s distant)', '<span id="tun-badge" class="badge rounded-pill bg-secondary">&hellip;</span>') +
         '<div id="tun-sec-warning" class="alert alert-warning mb-3" style="display:none;">' +
           '<strong>S&eacute;curit&eacute; requise</strong> &mdash; L\'acc&egrave;s s&eacute;curis&eacute; doit &ecirc;tre activ&eacute;, ' +
           'avec un identifiant et un mot de passe, pour utiliser le tunnel. Tant qu\'il ne l\'est pas, le tunnel reste ' +
@@ -65,35 +65,28 @@
         '</div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">&Eacute;tat du tunnel</h5>' +
-          '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
-            '<span id="tun-badge" class="badge bg-secondary">&hellip;</span>' +
-            '<small id="tun-remote-warning" class="text-warning" style="display:none;">' +
-              'Le tunnel ne peut &ecirc;tre d&eacute;sactiv&eacute; qu\'&agrave; partir de l\'adresse IP locale.</small>' +
-          '</div>' +
-          '<div id="tun-url" class="mb-2"></div>' +
-          '<div id="tun-detail" class="small text-muted mb-3"></div>' +
-          '<div class="form-check form-switch">' +
-            '<input class="form-check-input" type="checkbox" id="tun-enable" disabled>' +
-            '<label class="form-check-label" for="tun-enable">Tunnel actif</label>' +
-          '</div>' +
-          '<div class="form-text">Interrupteur unique : il commande le tunnel quelle que soit la m&eacute;thode de ' +
-            'configuration utilis&eacute;e ci-dessous (code ou manuelle).</div>' +
-        '</div></div>' +
+          A.uiSection('&Eacute;tat du tunnel',
+            '<div id="tun-remote-warning" class="small text-warning mb-2" style="display:none;">' +
+              'Le tunnel ne peut &ecirc;tre d&eacute;sactiv&eacute; qu\'&agrave; partir de l\'adresse IP locale.</div>' +
+            '<div id="tun-url" class="mb-2"></div>' +
+            '<div id="tun-detail" class="small text-muted mb-3"></div>' +
+            '<div class="form-check form-switch">' +
+              '<input class="form-check-input" type="checkbox" id="tun-enable" disabled>' +
+              '<label class="form-check-label" for="tun-enable">Tunnel actif</label>' +
+            '</div>' +
+            '<div class="form-text mb-2">Interrupteur unique : il commande le tunnel quelle que soit la m&eacute;thode de ' +
+              'configuration utilis&eacute;e ci-dessous (code ou manuelle).</div>') +
 
-        '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Activation par code</h5>' +
-          '<div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-3">' +
-            '<div class="d-flex gap-1" id="tun-digits">' + digits + '</div>' +
-            '<button class="btn btn-warning" type="button" id="tun-activate" style="height:48px" disabled>Activer</button>' +
-          '</div>' +
-          '<div id="tun-act-status" style="display:none;"></div>' +
-        '</div></div>' +
+          A.uiSection('Activation par code',
+            '<div class="d-flex flex-wrap justify-content-center align-items-center gap-2 mb-3">' +
+              '<div class="d-flex gap-1" id="tun-digits">' + digits + '</div>' +
+              '<button class="btn btn-primary" type="button" id="tun-activate" style="height:48px" disabled>Activer</button>' +
+            '</div>' +
+            '<div id="tun-act-status" class="mb-2" style="display:none;"></div>') +
 
-        '<div class="card shadow-sm mb-3"><div class="card-body">' +
           '<details>' +
-            '<summary class="h5" style="cursor:pointer">Connexion manuelle (avanc&eacute;)</summary>' +
-            '<form id="tun-creds-form" class="mt-3" autocomplete="off">' +
+            '<summary class="fw-semibold mb-2" style="cursor:pointer">Connexion manuelle (avanc&eacute;)</summary>' +
+            '<form id="tun-creds-form" class="mt-2" autocomplete="off">' +
               '<div class="mb-3"><label class="form-label" for="tun-client-id">Client ID</label>' +
                 '<input class="form-control" type="text" id="tun-client-id" maxlength="63"></div>' +
               '<div class="mb-3"><label class="form-label" for="tun-token">Token</label>' +
@@ -101,7 +94,7 @@
               '<div class="form-text mb-3">Enregistre les identifiants sans changer l\'&eacute;tat du tunnel. ' +
                 'Utilisez l\'interrupteur <b>&Eacute;tat du tunnel</b> en haut de page pour l\'activer ou le ' +
                 'd&eacute;sactiver. Laisser le Token vide pour conserver l\'actuel.</div>' +
-              '<button type="submit" class="btn btn-warning" id="tun-save-creds" disabled>Enregistrer</button>' +
+              A.uiSaveBar('', 'type="submit" id="tun-save-creds" disabled') +
             '</form>' +
           '</details>' +
         '</div></div>' +
@@ -146,7 +139,7 @@
     $('#tun-sec-warning').toggle(!d.securityOk);
 
     var b = BADGES[d.state] || BADGES.disabled;
-    $('#tun-badge').attr('class', 'badge ' + b[0]).text(b[1]);
+    $('#tun-badge').attr('class', 'badge rounded-pill ' + b[0]).text(b[1]);
 
     // URL publique : affichee seulement si elle a la forme attendue
     var $url = $('#tun-url').empty();

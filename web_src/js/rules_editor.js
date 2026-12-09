@@ -353,7 +353,7 @@
           '<div id="ruleSummary" class="card bg-light"><div class="card-body py-2" style="font-size:0.9em;"></div></div></div>' +
         '<div class="d-flex justify-content-between mt-4">' +
           '<a href="#configRules" class="btn btn-secondary btn-lg">Annuler</a>' +
-          '<button type="submit" class="btn btn-primary btn-lg">' + (S.mode === 'edit' ? 'Enregistrer' : 'Créer') + '</button>' +
+          '<button type="submit" class="btn btn-primary">' + (S.mode === 'edit' ? 'Enregistrer' : 'Créer') + '</button>' +
         '</div>' +
       '</form></div></div></div>';
   }

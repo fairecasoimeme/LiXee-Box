@@ -125,6 +125,9 @@
     setContent: setContent,
     showAlert: showAlert,
     escHtml: escHtml,
+    uiHeader: uiHeader,
+    uiSection: uiSection,
+    uiSaveBar: uiSaveBar,
     postJSON: postJSON,
     apiErrorText: apiErrorText,
     apiErrorMsg: apiErrorMsg,
@@ -335,6 +338,27 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // Mise en page commune des formulaires de reglages (lot UI-2, modele de
+  // Config Energie) : titre avec son etat a droite, sections titrees dans une
+  // carte, une seule barre d'enregistrement en bas. Les icones des titres
+  // restent celles posees par setContent.
+  function uiHeader(title, right) {
+    return '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">' +
+             '<h4 class="mb-0">' + title + '</h4>' + (right || '') + '</div>';
+  }
+  function uiSection(title, body, badgeId) {
+    return '<fieldset class="border rounded-3 px-3 pb-2 mb-3">' +
+             '<legend class="float-none w-auto px-2 fs-6 fw-semibold mb-1">' + title +
+               (badgeId ? ' <span class="badge rounded-pill fw-normal ms-1" id="' + badgeId + '" style="display:none;"></span>' : '') +
+             '</legend>' + body + '</fieldset>';
+  }
+  // btnAttrs : attributs du bouton Enregistrer (type="submit" par defaut)
+  function uiSaveBar(extra, btnAttrs) {
+    return '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-top pt-3 mt-1">' +
+             '<span class="small text-muted">' + (extra || '') + '</span>' +
+             '<button ' + (btnAttrs || 'type="submit"') + ' class="btn btn-primary">Enregistrer</button></div>';
   }
 
   // POST JSON ; renvoie la promesse jQuery (chainable avec .then).
@@ -2248,28 +2272,25 @@
         // Mode "Ethernet seul" : le WiFi n'est pas demarre (rempli par loadEthernetCard)
         '<div id="wifi-disabled-note" class="alert alert-secondary small" style="display:none;"></div>' +
 
-        // Etat actuel
-        '<div class="card p-4 mb-4">' +
-          '<h5>WiFi</h5>' +
-          '<div id="wifi-info"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
-        '</div>' +
+        '<div class="card shadow-sm"><div class="card-body">' +
+          '<h6 class="card-title text-uppercase text-muted small mb-3">WiFi</h6>' +
+          // Etat actuel
+          uiSection('&Eacute;tat', '<div id="wifi-info"><div class="text-center"><div class="spinner-border spinner-border-sm" role="status"></div></div></div>') +
 
-        // BLE Provisioning info
-        '<div class="card p-4 mb-4" id="wifi-ble-card" style="display:none;">' +
-          '<h5>Provisioning Bluetooth</h5>' +
-          '<div id="wifi-ble-info"></div>' +
-        '</div>' +
+          // BLE Provisioning info
+          '<div id="wifi-ble-card" style="display:none;">' +
+            uiSection('Provisioning Bluetooth', '<div id="wifi-ble-info"></div>') +
+          '</div>' +
 
-        // Formulaire
-        '<div class="card p-4">' +
-          '<h5>Param&egrave;tres WiFi</h5>' +
+          // Formulaire
           '<form id="wifi-form">' +
+          uiSection('Param&egrave;tres',
             // SSID + Scan
             '<div class="mb-3">' +
               '<label class="form-label">SSID</label>' +
               '<div class="input-group">' +
                 '<input type="text" class="form-control" id="wifi-ssid" maxlength="32" required>' +
-                '<button class="btn btn-primary" type="button" id="wifi-scan-btn">Scan</button>' +
+                '<button class="btn btn-outline-secondary" type="button" id="wifi-scan-btn">Scan</button>' +
               '</div>' +
               '<div id="wifi-networks" class="mt-2" style="display:none;"></div>' +
             '</div>' +
@@ -2292,13 +2313,13 @@
               '<div class="mb-2"><label class="form-label small mb-0" for="wifi-ip">Adresse IP</label><input type="text" class="form-control form-control-sm" id="wifi-ip" maxlength="15" placeholder="192.168.1.50"></div>' +
               '<div class="mb-2"><label class="form-label small mb-0" for="wifi-mask">Masque</label><input type="text" class="form-control form-control-sm" id="wifi-mask" maxlength="15" placeholder="255.255.255.0"></div>' +
               '<div class="mb-2"><label class="form-label small mb-0" for="wifi-gw">Passerelle</label><input type="text" class="form-control form-control-sm" id="wifi-gw" maxlength="15" placeholder="192.168.1.1"></div>' +
-            '</div>' +
+            '</div>') +
 
             '<div id="wifi-error" class="text-danger mb-3" style="display:none;"></div>' +
-            '<button type="submit" class="btn btn-warning btn-lg">Enregistrer</button>' +
+          uiSaveBar() +
           '</form>' +
           '<div id="wifi-reboot" class="mt-3" style="display:none;"><div class="spinner-border spinner-border-sm"></div> Red&eacute;marrage...</div>' +
-        '</div>';
+        '</div></div>';
   }
 
   function initWifiSection() {
@@ -2536,19 +2557,13 @@
   function pageMqtt() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Config MQTT</h4>' +
+        // Statut de connexion en badge a droite du titre
+        uiHeader('Config MQTT', '<span id="mqtt-status" class="badge rounded-pill bg-secondary">V&eacute;rification...</span>') +
+        '<div id="mqtt-last-error" class="small text-danger mb-3" style="display:none;"></div>' +
 
-        // Statut connexion
-        '<div class="card p-4 mb-4">' +
-          '<div class="d-flex justify-content-between align-items-center">' +
-            '<h5 class="mb-0">Statut</h5>' +
-            '<span id="mqtt-status" class="badge bg-secondary">V&eacute;rification...</span>' +
-          '</div>' +
-          '<div id="mqtt-last-error" class="small text-danger mt-2" style="display:none;"></div>' +
-        '</div>' +
-
-        '<div class="card p-4">' +
+        '<div class="card shadow-sm"><div class="card-body">' +
           '<form id="mqtt-form">' +
+          uiSection('Connexion',
             // Enable
             '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="mqtt-enabled"><label class="form-check-label" for="mqtt-enabled">Activer MQTT</label></div></div>' +
 
@@ -2588,8 +2603,9 @@
                 '<input type="text" class="form-control" id="mqtt-alpn" maxlength="31" placeholder="ex. x-amzn-mqtt-ca">' +
                 '<div class="form-text">AWS IoT Core sur le port 443 : <code>x-amzn-mqtt-ca</code>. Laisser vide sur le port 8883.</div>' +
               '</div>' +
-            '</div>' +
+            '</div>') +
 
+          uiSection('Identifiants',
             // User + Pass
             '<div class="row">' +
               '<div class="col-md-6 mb-3"><label class="form-label">Utilisateur</label><input type="text" class="form-control" id="mqtt-user"></div>' +
@@ -2597,8 +2613,9 @@
             '</div>' +
 
             // Client ID
-            '<div class="mb-3"><label class="form-label">Client ID</label><input type="text" class="form-control" id="mqtt-clientid"></div>' +
+            '<div class="mb-2"><label class="form-label">Client ID</label><input type="text" class="form-control" id="mqtt-clientid" style="max-width:24rem;"></div>') +
 
+          uiSection('Int&eacute;gration',
             // Mode HA / ThingsBoard / Custom
             '<div class="mb-3">' +
               '<label class="form-label">Type d\'int&eacute;gration</label>' +
@@ -2614,11 +2631,11 @@
             '<div class="mb-3" id="mqtt-custom-block" style="display:none;">' +
               '<label class="form-label">JSON personnalis&eacute;</label>' +
               '<textarea class="form-control" id="mqtt-customjson" rows="6" style="font-family:monospace;font-size:13px;"></textarea>' +
-            '</div>' +
+            '</div>') +
 
-            '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
+          uiSaveBar('Voir aussi : <a href="#configNotifications">Notifications</a>') +
           '</form>' +
-        '</div>' +
+        '</div></div>' +
       '</div>'
     );
 
@@ -3286,24 +3303,26 @@
   function pageConfigGeneral() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Config g&eacute;n&eacute;rale</h4>' +
-        '<ul class="nav nav-tabs mb-3"><li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-params">Param&egrave;tres</button></li><li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-debug">Debug</button></li></ul>' +
+        '<h4 class="mb-3">Config g&eacute;n&eacute;rale</h4>' +
+        '<ul class="nav nav-tabs"><li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-params">Param&egrave;tres</button></li><li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-debug">Debug</button></li></ul>' +
         '<div class="tab-content">' +
           '<div class="tab-pane fade show active" id="tab-params">' +
-            '<div class="card p-4">' +
+            '<div class="card shadow-sm border-top-0"><div class="card-body">' +
               '<form id="general-form">' +
-                '<div class="form-check mb-3"><input type="checkbox" class="form-check-input" id="cfg-devmode"><label class="form-check-label">Mode d&eacute;veloppeur</label></div>' +
-                '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
+                uiSection('Interface',
+                  '<div class="form-check form-switch mb-2"><input type="checkbox" class="form-check-input" id="cfg-devmode"><label class="form-check-label" for="cfg-devmode">Mode d&eacute;veloppeur</label></div>') +
+                uiSaveBar() +
               '</form>' +
-            '</div>' +
+            '</div></div>' +
           '</div>' +
           '<div class="tab-pane fade" id="tab-debug">' +
-            '<div class="card p-4">' +
+            '<div class="card shadow-sm border-top-0"><div class="card-body">' +
               '<form id="debug-form">' +
-                '<div class="form-check mb-3"><input type="checkbox" class="form-check-input" id="cfg-debug-serial"><label class="form-check-label">Debug serial</label></div>' +
-                '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
+                uiSection('Journal',
+                  '<div class="form-check form-switch mb-2"><input type="checkbox" class="form-check-input" id="cfg-debug-serial"><label class="form-check-label" for="cfg-debug-serial">Debug serial</label></div>') +
+                uiSaveBar() +
               '</form>' +
-            '</div>' +
+            '</div></div>' +
           '</div>' +
         '</div>' +
       '</div>'
@@ -3367,12 +3386,7 @@
 
   function pageConfigEnergy() {
     // Cadre titre d'une section de formulaire, avec un badge d'etat optionnel
-    function section(title, body, badgeId) {
-      return '<fieldset class="border rounded-3 px-3 pb-2 mb-3">' +
-               '<legend class="float-none w-auto px-2 fs-6 fw-semibold mb-1">' + title +
-                 (badgeId ? ' <span class="badge rounded-pill fw-normal ms-1" id="' + badgeId + '" style="display:none;"></span>' : '') +
-               '</legend>' + body + '</fieldset>';
-    }
+    var section = uiSection;
     function field(cls, label, input, help) {
       return '<div class="' + cls + '"><label class="form-label mb-1">' + label + '</label>' + input +
              (help ? '<div class="form-text">' + help + '</div>' : '') + '</div>';
@@ -3391,11 +3405,7 @@
              '<input class="form-control form-control-sm mt-2" id="' + inputId + '" type="text" maxlength="11" placeholder="' + ph +
              '" style="max-width:160px;display:none;">';
     }
-    function saveBar(extra) {
-      return '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">' +
-               '<span class="small text-muted">' + (extra || '') + '</span>' +
-               '<button type="submit" class="btn btn-primary">Enregistrer</button></div>';
-    }
+    var saveBar = uiSaveBar;
     function pane(id, body, active) {
       return '<div class="tab-pane fade' + (active ? ' show active' : '') + '" id="' + id + '">' +
                '<div class="card mx-auto shadow-sm border-top-0"><div class="card-body">' + body + '</div></div></div>';
@@ -3569,8 +3579,8 @@
       '</form>';
 
     setContent(
-      '<div class="container py-5">' +
-        '<h4 class="mb-4">Config &Eacute;nergie</h4>' +
+      '<div class="container py-4">' +
+        '<h4 class="mb-3">Config &Eacute;nergie</h4>' +
         '<ul class="nav nav-tabs" id="energyTab" role="tablist">' +
           tab('linky', '&Eacute;lectricit&eacute;', true) + tab('production', 'Production') + tab('gaz', 'Gaz') +
           tab('water', 'Eau') + tab('submeters', 'Sous-compteurs') + tab('graphs', 'Graphiques') +
@@ -4042,47 +4052,44 @@
   function pageConfigHorloge() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Horloge</h4>' +
-        '<div class="card p-4">' +
+        '<h4 class="mb-3">Horloge</h4>' +
+        '<div class="card shadow-sm"><div class="card-body">' +
           '<form id="clock-form">' +
-            // Current datetime display
-            '<div class="mb-3"><label class="form-label fw-bold">Date/Heure actuelle</label><div id="clock-current" class="form-control-plaintext fs-5">--</div>' +
-              '<div id="clock-source" class="small"></div></div>' +
+          uiSection('Heure actuelle',
+            '<div id="clock-current" class="fs-5">--</div>' +
+            '<div id="clock-source" class="small mb-2"></div>' +
+            '<div class="mb-2" style="max-width:16rem;"><label class="form-label mb-1" for="cfg-epoch">Date UTC (epoch)</label><input type="text" class="form-control form-control-sm" id="cfg-epoch" readonly></div>') +
 
-            // NTP server
-            '<div class="mb-3"><label class="form-label" for="cfg-ntp">Serveur NTP</label><input type="text" class="form-control" id="cfg-ntp" value="pool.ntp.org"></div>' +
+          uiSection('Synchronisation',
+            '<div class="row g-3 mb-2">' +
+              '<div class="col-md-6"><label class="form-label mb-1" for="cfg-ntp">Serveur NTP</label><input type="text" class="form-control" id="cfg-ntp" value="pool.ntp.org"></div>' +
+              '<div class="col-sm-6 col-md-3"><label class="form-label mb-1" for="cfg-timeoffset">D&eacute;calage horaire</label><input type="text" class="form-control" id="cfg-timeoffset" value="0"></div>' +
+              '<div class="col-sm-6 col-md-3"><label class="form-label mb-1" for="cfg-timezone">Fuseau horaire</label><input type="text" class="form-control" id="cfg-timezone" value="1"></div>' +
+            '</div>') +
 
-            // Time offset
-            '<div class="mb-3"><label class="form-label" for="cfg-timeoffset">D&eacute;calage horaire</label><input type="text" class="form-control" id="cfg-timeoffset" value="0"></div>' +
-
-            // Timezone
-            '<div class="mb-3"><label class="form-label" for="cfg-timezone">Fuseau horaire</label><input type="text" class="form-control" id="cfg-timezone" value="1"></div>' +
-
-            // Epoch time
-            '<div class="mb-3"><label class="form-label" for="cfg-epoch">Date UTC (epoch)</label><input type="text" class="form-control" id="cfg-epoch" readonly></div>' +
-
-            // Reglage manuel (sans NTP)
-            '<div class="mb-3"><label class="form-label" for="cfg-settime">R&eacute;gler la date et l\'heure</label>' +
-              '<div class="input-group"><input type="datetime-local" class="form-control" id="cfg-settime">' +
-              '<button type="button" class="btn btn-outline-primary" id="btn-settime">Appliquer</button>' +
+          // Reglage manuel (sans NTP)
+          uiSection('R&eacute;gler &agrave; la main',
+            '<div class="mb-2"><label class="form-label mb-1" for="cfg-settime">Date et heure</label>' +
+              '<div class="input-group" style="max-width:36rem;"><input type="datetime-local" class="form-control" id="cfg-settime">' +
+              '<button type="button" class="btn btn-outline-secondary" id="btn-settime">Appliquer</button>' +
               '<button type="button" class="btn btn-outline-secondary" id="btn-settime-now">Heure du navigateur</button></div>' +
-              '<div class="form-text">Utile sans acc&egrave;s Internet : NTP reprend la main d&egrave;s qu\'il r&eacute;pond.</div></div>' +
+              '<div class="form-text">Utile sans acc&egrave;s Internet : NTP reprend la main d&egrave;s qu\'il r&eacute;pond.</div></div>') +
 
-            // Position de la box : lever et coucher du soleil des regles
-            '<hr><div class="fw-bold mb-1">Position de la box</div>' +
+          // Position de la box : lever et coucher du soleil des regles
+          uiSection('Position de la box',
             '<div class="form-text mt-0 mb-2">Sert au lever et au coucher du soleil des r&egrave;gles (condition &laquo;&nbsp;Soleil&nbsp;&raquo;), ' +
               'calcul&eacute;s dans la box, sans internet. Deux d&eacute;cimales suffisent (&agrave; 1 km pr&egrave;s).</div>' +
             '<div class="row g-2 align-items-end mb-2">' +
-              '<div class="col-sm-4"><label class="form-label" for="cfg-lat">Latitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lat" placeholder="48.85"></div>' +
-              '<div class="col-sm-4"><label class="form-label" for="cfg-lon">Longitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lon" placeholder="2.35"></div>' +
-              '<div class="col-sm-4"><button type="button" class="btn btn-outline-secondary w-100" id="btn-pos-pkg">Reprendre du paquet M&eacute;t&eacute;o</button></div>' +
+              '<div class="col-sm-4"><label class="form-label mb-1" for="cfg-lat">Latitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lat" placeholder="48.85"></div>' +
+              '<div class="col-sm-4"><label class="form-label mb-1" for="cfg-lon">Longitude</label><input type="text" inputmode="decimal" class="form-control" id="cfg-lon" placeholder="2.35"></div>' +
+              '<div class="col-sm-4"><button type="button" class="btn btn-sm btn-outline-secondary" id="btn-pos-pkg">Reprendre du paquet M&eacute;t&eacute;o</button></div>' +
             '</div>' +
-            '<div id="clock-sun" class="small mb-3"></div>' +
+            '<div id="clock-sun" class="small mb-2"></div>') +
 
-            '<div class="d-flex justify-content-end"><button type="submit" class="btn btn-warning btn-lg">Enregistrer</button></div>' +
+          uiSaveBar('Voir aussi : <a href="#configRules">R&egrave;gles</a>') +
           '</form>' +
           '<div id="clock-reboot" class="mt-3" style="display:none;"><div class="spinner-border spinner-border-sm"></div> Red&eacute;marrage...</div>' +
-        '</div>' +
+        '</div></div>' +
       '</div>'
     );
 
@@ -4188,18 +4195,19 @@
   function pageConfigHTTP() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>S&eacute;curit&eacute; HTTP</h4>' +
-        '<div class="card p-4">' +
+        '<h4 class="mb-3">S&eacute;curit&eacute; HTTP</h4>' +
+        '<div class="card shadow-sm"><div class="card-body">' +
           '<form id="http-form">' +
+          uiSection('Authentification',
             '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="cfg-auth"><label class="form-check-label" for="cfg-auth">Activer l\'authentification HTTP</label></div></div>' +
-            '<div id="http-auth-fields">' +
-              '<div class="mb-3"><label class="form-label">Utilisateur</label><input type="text" class="form-control" id="cfg-http-user" maxlength="49" autocomplete="username"></div>' +
-              '<div class="mb-3"><label class="form-label">Mot de passe</label><input type="password" class="form-control" id="cfg-http-pass" maxlength="49" autocomplete="new-password"><div class="form-text">4 &agrave; 49 caract&egrave;res (8 au moins avec l\'acc&egrave;s distant). Laisser vide pour conserver le mot de passe actuel.</div></div>' +
-            '</div>' +
+            '<div id="http-auth-fields" class="row g-3 mb-2">' +
+              '<div class="col-md-6"><label class="form-label mb-1">Utilisateur</label><input type="text" class="form-control" id="cfg-http-user" maxlength="49" autocomplete="username"></div>' +
+              '<div class="col-md-6"><label class="form-label mb-1">Mot de passe</label><input type="password" class="form-control" id="cfg-http-pass" maxlength="49" autocomplete="new-password"><div class="form-text">4 &agrave; 49 caract&egrave;res (8 au moins avec l\'acc&egrave;s distant). Laisser vide pour conserver le mot de passe actuel.</div></div>' +
+            '</div>') +
             '<div id="http-error" class="text-danger mb-3" style="display:none;"></div>' +
-            '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
+          uiSaveBar('Voir aussi : <a href="#configTunnel">Acc&egrave;s distant</a>') +
           '</form>' +
-        '</div>' +
+        '</div></div>' +
       '</div>'
     );
 
@@ -4520,7 +4528,7 @@
               (cfg.exportFile ? '<button class="btn btn-outline-secondary btn-sm" id="fe-btn-export" title="Exporter">' + FE_ICONS.download + '</button> ' : '') +
               (cfg.customize ? '<select class="form-select form-select-sm d-inline-block w-auto fe-hidden" id="fe-model" title="Modèle à personnaliser"></select> ' +
                 '<button class="btn btn-outline-primary btn-sm" id="fe-btn-custom" title="Copier le modèle dans les templates personnels">Personnaliser</button> ' : '') +
-              (cfg.save ? '<button class="btn btn-warning btn-sm" id="fe-btn-save">Enregistrer</button> ' : '') +
+              (cfg.save ? '<button class="btn btn-primary btn-sm" id="fe-btn-save">Enregistrer</button> ' : '') +
               (cfg.del ? '<button class="btn btn-danger btn-sm" id="fe-btn-delete">Supprimer</button>' : '') +
             '</div>' +
           '</div>' +
@@ -5188,7 +5196,8 @@
       row('IP', e.ip); row('Masque', e.mask); row('Passerelle', e.gw); row('DNS', e.dns);
       row('MAC', e.mac);
       row('Interface utilisée', e['interface'] === 'ethernet' ? 'Ethernet' : (e['interface'] === 'wifi' ? 'WiFi' : 'aucune'));
-      $box.append($t);
+      $t.addClass('mb-1');
+      $box.append($(uiSection('État', '')).append($t));
 
       var modes = [
         ['0', 'Automatique : Ethernet prioritaire, WiFi en secours si le câble est débranché'],
@@ -5196,18 +5205,20 @@
         ['2', 'WiFi seul : l’Ethernet n’est pas utilisé']
       ];
       var $f = $('<form id="eth-form">');
-      $f.append($('<h6 class="mt-3">').text('Mode de connexion'));
+      var $mode = $(uiSection('Mode de connexion', ''));
+      var $addr = $(uiSection('Adresse', ''));
+      $f.append($mode, $addr);
       modes.forEach(function(m) {
         var id = 'eth-mode' + m[0];
-        $f.append($('<div class="form-check">').append(
+        $mode.append($('<div class="form-check">').append(
           $('<input class="form-check-input" type="radio" name="eth-mode">').attr({ id: id, value: m[0] })
             .prop('checked', String(c.mode || 0) === m[0]),
           $('<label class="form-check-label">').attr('for', id).text(m[1])));
       });
-      $f.append($('<small class="text-muted d-block mt-1">').text(
+      $mode.append($('<small class="text-muted d-block mt-1 mb-2">').text(
         'En cas de box injoignable, 3 redémarrages rapides (moins de 4 s chacun) remettent le mode Automatique en DHCP, ' +
         'effacent la configuration WiFi et désactivent la sécurité HTTP.'));
-      $f.append($('<div class="form-check form-switch mt-3">').append(
+      $addr.append($('<div class="form-check form-switch mb-2">').append(
         $('<input class="form-check-input" type="checkbox" id="eth-dhcp">').prop('checked', c.dhcp !== 0),
         $('<label class="form-check-label" for="eth-dhcp">').text('DHCP (adresse automatique)')));
       var $static = $('<div id="eth-static" class="mt-2">');
@@ -5217,9 +5228,9 @@
           $('<input type="text" class="form-control form-control-sm" maxlength="15">')
             .attr({ id: 'eth-' + f[0], placeholder: '192.168.1.50' }).val(c[f[0]] || '')));
       });
-      $f.append($static);
-      $f.append($('<div class="text-danger small" id="eth-error" style="display:none;">'));
-      $f.append($('<button type="submit" class="btn btn-primary btn-sm mt-2">').text('Enregistrer'));
+      $addr.append($static);
+      $f.append($('<div class="text-danger small mb-2" id="eth-error" style="display:none;">'));
+      $f.append($(uiSaveBar()));
       $f.append($('<div class="alert alert-info small mt-2" id="eth-saved" style="display:none;">')
         .text('Enregistré : la passerelle redémarre pour appliquer la configuration.'));
       $box.append($f);
@@ -5277,11 +5288,12 @@
   function pageNetwork() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>R&eacute;seau</h4>' +
+        '<h4 class="mb-3">R&eacute;seau</h4>' +
         '<div class="row g-4">' +
           '<div class="col-12" id="net-wifi-col">' + wifiSectionHtml() + '</div>' +
           // Ethernet W5500 : colonne affichee seulement si la puce est detectee
-          '<div class="col-lg-6" id="net-eth-col" style="display:none;"><div class="card p-4"><h5>Ethernet</h5><div id="net-eth"></div></div></div>' +
+          '<div class="col-lg-6" id="net-eth-col" style="display:none;"><div class="card shadow-sm"><div class="card-body">' +
+            '<h6 class="card-title text-uppercase text-muted small mb-3">Ethernet</h6><div id="net-eth"></div></div></div></div>' +
         '</div>' +
       '</div>'
     );

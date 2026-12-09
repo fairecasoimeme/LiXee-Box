@@ -490,7 +490,7 @@
           '<div class="col-sm-2"><label class="form-label small mb-0">Relevé (s)</label><input class="form-control" name="interval" inputmode="numeric" value="' + esc(d.interval || 15) + '"></div>' +
         '</div>' +
         '<div class="form-text">Le nom se change dans la <a href="#device?ieee=' + esc(d.id) + '">fiche de l\'appareil</a>.</div>' +
-        '<div class="mt-3 text-end"><a class="btn btn-link" href="#ipDevices">Annuler</a> <button type="button" class="btn btn-success" id="ipe-save">Enregistrer</button></div>' +
+        '<div class="mt-3 text-end"><a class="btn btn-outline-secondary" href="#ipDevices">Annuler</a> <button type="button" class="btn btn-primary" id="ipe-save">Enregistrer</button></div>' +
         '<div class="mt-2" id="ipe-msg"></div>');
       $('#ipe-save').on('click', function() {
         var p = { id: d.id };
