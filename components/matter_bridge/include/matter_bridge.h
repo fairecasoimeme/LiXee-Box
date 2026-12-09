@@ -161,6 +161,36 @@ esp_err_t matter_bridge_report_air_pollutant(int endpoint_id, matter_air_polluta
 esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality);
 
 /**
+ * Publie le calendrier tarifaire complet (cluster standard CommodityTariff,
+ * 0x0700, issue #140) sur l'EP Linky, pour un abonnement HC/HP uniquement
+ * (energy_tariff_is_hchp()). Reconstruit entierement DayEntries/DayPatterns/
+ * CalendarPeriods/TariffComponents/TariffPeriods/TariffInfo/TariffUnit/
+ * StartDate a chaque appel ; a l'appelant de ne rappeler que si les horaires
+ * de bascule ou les prix ont change (voir matter_device_manager.cpp).
+ * @param endpoint_id   Endpoint Matter du ZLinky
+ * @param transitions   Horaires de bascule HC/HP appris, tries, minutes
+ *                       depuis minuit (voir power_stats_transitions())
+ * @param count         Nombre d'horaires dans transitions[] ; doit etre pair
+ *                       et >= 2, sinon ESP_ERR_INVALID_ARG
+ * @param hc_price       Prix EUR/kWh en Heures Creuses
+ * @param hp_price       Prix EUR/kWh en Heures Pleines
+ * @param hc_now         Vrai si la periode en cours (a l'appel) est HC
+ * @return ESP_ERR_NOT_FOUND si l'EP n'a pas le cluster, ESP_ERR_INVALID_ARG
+ *         si count est invalide
+ */
+esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *transitions,
+                                               int count, double hc_price, double hp_price,
+                                               bool hc_now);
+
+/**
+ * Fait avancer CurrentDay/NextDay/CurrentDayEntry/NextDayEntry de chaque
+ * instance CommodityTariff connue (Instance::TariffTimeAttrsSync(), rien
+ * d'autre ne le fait). A appeler periodiquement (meme cadence que
+ * matter_device_manager_tariff_price_tick(), ~60 s).
+ */
+void matter_bridge_tariff_time_sync_tick(void);
+
+/**
  * Supprime un endpoint dynamique
  */
 esp_err_t matter_bridge_remove_endpoint(int endpoint_id);

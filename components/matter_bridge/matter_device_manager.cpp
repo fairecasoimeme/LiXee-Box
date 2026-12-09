@@ -13,6 +13,7 @@
 #include "device_data.h"
 #include "config_manager.h"
 #include "energy_service.h"
+#include "power_stats.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -25,6 +26,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <strings.h>
+#include <time.h>
 
 static const char *TAG = "MATTER_DEV_MGR";
 
@@ -899,6 +901,104 @@ void matter_device_manager_tariff_price_tick(void)
     matter_bridge_grid_carbon_tick();
 }
 
+// ----------------------------------------------------------------------------
+// Calendrier tarifaire (CommodityTariff, issue #140), abonnement HC/HP
+// uniquement (energy_tariff_is_hchp()).
+// ----------------------------------------------------------------------------
+
+// Derniere combinaison publiee avec succes par mapping (index = index dans
+// s_mappings), pour ne reconstruire/republier le calendrier (couteux cote
+// Matter : 8 attributs + reporting) que si les horaires appris, les prix ou
+// le decalage UTC courant (fuseau/heure ete-hiver, voir matter_bridge.cpp)
+// ont change, pas a chaque tick de 60 s.
+typedef struct {
+    bool valid;
+    int count;
+    int16_t transitions[8];
+    double hc_price, hp_price;
+    int utc_offset_min;
+} tariff_sig_t;
+static tariff_sig_t s_tariff_sig[MATTER_BRIDGE_MAX_ENDPOINTS];
+
+// Decalage local - UTC courant, en minutes (tient compte de l'heure
+// ete/hiver). Inclus dans la signature pour forcer la reconstruction du
+// calendrier (qui est publie en UTC) au changement d'heure.
+static int current_utc_offset_min(void)
+{
+    time_t now = time(NULL);
+    struct tm lt, utc_tm;
+    localtime_r(&now, &lt);
+    gmtime_r(&now, &utc_tm);
+    // Pas de timegm() sur ce libc : decalage deduit des deux heures de la
+    // journee, corrige du jour si l'une des deux est deja passee a J+1/J-1
+    // par rapport a l'autre (aucun fuseau reel ne s'ecarte de plus de 24h).
+    int offset = (lt.tm_hour * 60 + lt.tm_min) - (utc_tm.tm_hour * 60 + utc_tm.tm_min);
+    if (lt.tm_year != utc_tm.tm_year || lt.tm_yday != utc_tm.tm_yday) {
+        bool local_ahead_by_day = (lt.tm_year > utc_tm.tm_year) ||
+                                  (lt.tm_year == utc_tm.tm_year && lt.tm_yday > utc_tm.tm_yday);
+        offset += local_ahead_by_day ? 1440 : -1440;
+    }
+    return offset;
+}
+
+static bool tariff_sig_matches(int idx, const int16_t *tr, int count, double hc_price, double hp_price,
+                               int utc_offset_min)
+{
+    const tariff_sig_t &sig = s_tariff_sig[idx];
+    return sig.valid && sig.count == count && sig.hc_price == hc_price && sig.hp_price == hp_price &&
+           sig.utc_offset_min == utc_offset_min &&
+           memcmp(sig.transitions, tr, (size_t)count * sizeof(int16_t)) == 0;
+}
+
+static void tariff_sig_store(int idx, const int16_t *tr, int count, double hc_price, double hp_price,
+                             int utc_offset_min)
+{
+    tariff_sig_t &sig = s_tariff_sig[idx];
+    sig.valid = true;
+    sig.count = count;
+    memcpy(sig.transitions, tr, (size_t)count * sizeof(int16_t));
+    sig.hc_price = hc_price;
+    sig.hp_price = hp_price;
+    sig.utc_offset_min = utc_offset_min;
+}
+
+static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping_t *m)
+{
+    if (!m || !m->active || !m->profile || !(m->profile->caps & MCAP_LINKY_PRICE)) return;
+    if (!energy_tariff_is_hchp()) return;
+    // Donnees Linky pas encore recues (demarrage) : energy_tariff_current_index()
+    // vaudrait 256 par defaut, hc_now serait alors faux plutot qu'inconnu.
+    if (!energy_tariff_available()) return;
+
+    int16_t transitions[8];
+    int count = power_stats_transitions(transitions, 8);
+    if (count < 2) return;      // pas encore assez de bascules observees
+
+    double hc_price = energy_tariff_price_for_index(256);
+    double hp_price = energy_tariff_price_for_index(258);
+    int utc_offset_min = current_utc_offset_min();
+    if (tariff_sig_matches(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min)) return;
+
+    bool hc_now = energy_tariff_current_index() == 256;
+    esp_err_t err = matter_bridge_report_tariff_calendar(m->matter_endpoint, transitions, count,
+                                                          hc_price, hp_price, hc_now);
+    // Ne memorise la signature que si la publication a reussi : sinon (heure
+    // pas encore synchronisee, endpoint pas pret...) rien ne serait republie
+    // avant la prochaine bascule, cf. revue PR #140.
+    if (err == ESP_OK) {
+        tariff_sig_store(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min);
+    }
+}
+
+void matter_device_manager_tariff_calendar_tick(void)
+{
+    if (!matter_bridge_is_started()) return;
+    map_lock();
+    for (int i = 0; i < s_mapping_count; i++) publish_tariff_calendar(i, &s_mappings[i]);
+    map_unlock();
+    matter_bridge_tariff_time_sync_tick();
+}
+
 /**
  * Publie les dernieres valeurs connues (device_data) des attributs lies, des
  * la creation de l'endpoint. Sans cela, apres un redemarrage du pont, Matter
@@ -912,6 +1012,16 @@ static void replay_stored_values(bridge_device_mapping_t *m)
     // Prix courant du kWh (CommodityPrice), valeur courante des maintenant,
     // sans attendre le prochain changement de tarif (issue #67).
     publish_tariff_price(m);
+    // Calendrier tarifaire (CommodityTariff), republie tout de suite apres un
+    // redemarrage du pont plutot que d'attendre le tick de 60 s (issue #140).
+    // La signature de l'emplacement est invalidee d'abord : s_tariff_sig est
+    // indexe par position dans s_mappings, pas par identite d'appareil, donc
+    // un EP Linky recree au meme emplacement avec les memes horaires appris
+    // (cas courant, les bascules sont globales a l'installation) ne recevrait
+    // sinon jamais son calendrier (cf. revue PR #140).
+    int tariff_sig_idx = (int)(m - s_mappings);
+    s_tariff_sig[tariff_sig_idx].valid = false;
+    publish_tariff_calendar(tariff_sig_idx, m);
 
     if (!p) return;
     for (int i = 0; i < p->link_count; i++) {

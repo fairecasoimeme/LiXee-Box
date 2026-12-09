@@ -2842,6 +2842,17 @@ int energy_tariff_periods(uint16_t *out, int max)
     return k;
 }
 
+bool energy_tariff_is_hchp(void)
+{
+    roles_t r = get_roles();
+    return r.zl && tariff_family(r.zl) == 1;
+}
+
+double energy_tariff_price_for_index(uint16_t attr)
+{
+    return price_for_attr(attr);
+}
+
 void energy_tariff_label(uint16_t attr, char *out, size_t len)
 {
     roles_t r = get_roles();
