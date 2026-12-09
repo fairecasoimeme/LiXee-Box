@@ -661,14 +661,18 @@ char *water_heater_config_json(void)
     zone_defaults(&d);
     cJSON *def = cJSON_AddObjectToObject(root, "defaults");
     cJSON_AddNumberToObject(def, "mode", d.mode);
-    // Heures Creuses (ou HC Tempo du jour) presequelectionnee a la creation
-    // si le compteur la donne de facon fiable (TIC Historique, abonnement
-    // HC/HP ou Tempo) ; en TIC Standard, on laisse vide et la page avertit
-    // (revue PR #57, suite).
-    uint16_t hc = 0;
-    if (energy_tariff_hc_index(&hc)) {
-        char hcs[8];
-        snprintf(hcs, sizeof(hcs), "%u", hc);
+    // Heures Creuses (HC/HP, ou les trois HC Tempo) presequelectionnee(s) a
+    // la creation si le compteur la/les donne de facon fiable (TIC
+    // Historique) ; en TIC Standard, on laisse vide et la page avertit
+    // (revue PR #57, suite du 09/12).
+    uint16_t hc[3];
+    int hcn = energy_tariff_hc_index(hc, 3);
+    if (hcn > 0) {
+        char hcs[24] = "";
+        size_t n = 0;
+        for (int i = 0; i < hcn; i++) {
+            n += snprintf(hcs + n, sizeof(hcs) - n, i ? ",%u" : "%u", hc[i]);
+        }
         cJSON_AddStringToObject(def, "tariffPeriods", hcs);
     } else {
         cJSON_AddStringToObject(def, "tariffPeriods", "");
@@ -1038,7 +1042,10 @@ void water_heater_process_queue_once(void)
 
 void water_heater_tick(void)
 {
-    pending_notif_t pending[WATERHEATER_MAX_ZONES];
+    // static plutot que sur la pile : 640 octets economises sur la tache
+    // "thermo" (6 Ko, deja tendue), seule appelante de cette fonction, donc
+    // pas de reentrance possible (revue PR #57 du 09/12).
+    static pending_notif_t pending[WATERHEATER_MAX_ZONES];
     int n = 0;
     lock();
     regulation_tick(pending, &n);
