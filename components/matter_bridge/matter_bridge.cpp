@@ -96,6 +96,13 @@ static int s_thermo_preset_delegate_count = 0;
 static matter_thermostat_preset_cb_t s_thermo_preset_cb = nullptr;
 static matter_thermostat_preset_commit_cb_t s_thermo_preset_commit_cb = nullptr;
 
+// Buffer pour le Label du tag semantique Descriptor (voir set_descriptor_tag) :
+// SemanticTag.label ne fait que referencer une chaine existante (pas de copie
+// interne comme pour les attributs char string habituels), donc il lui faut un
+// stockage qui survit a l'endpoint.
+static char s_tag_label_buf[MATTER_BRIDGE_MAX_ENDPOINTS][33];
+static int s_tag_label_count = 0;
+
 void matter_bridge_set_thermostat_preset_cb(matter_thermostat_preset_cb_t cb)
 {
     s_thermo_preset_cb = cb;
@@ -990,6 +997,100 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         }
     }
     return ESP_OK;
+}
+
+// ============================================================================
+// Helper: tag semantique Descriptor (TagList), uniquement en cas de doublon
+//
+// Base Device Type spec, S1.1.6.1 "Duplicate Condition" + S1.1.8 "Element
+// Requirements" (s'applique a tout device type, pas seulement au Thermostat) :
+// des qu'un endpoint et au moins un frere (meme parent dans le PartsList, ici
+// l'Aggregator du pont) partagent un device type applicatif, la feature
+// TagList du cluster Descriptor passe de conformance O a mandatory pour les
+// distinguer (issue #111). Hors de ce cas (endpoint seul de son type), la
+// feature reste O : on ne la force pas sur tous les endpoints.
+//
+// Contenu du tag : namespace standard "Common Number" (0x07, un namespace
+// fabricant demanderait un Vendor ID CSA que nous n'avons pas), numero
+// derive de l'endpoint id (stable tant que l'appareil garde son endpoint,
+// voir add_endpoint_impl), et le nom de l'appareil en Label pour lever toute
+// ambiguite au-dela des 10 valeurs du namespace.
+// ============================================================================
+static constexpr uint8_t MATTER_COMMON_NUMBER_NAMESPACE = 0x07;
+
+// get_semantic_tag_count(ep) > 0 sert de marqueur "deja tague" : rien
+// d'autre dans ce fichier n'utilise les tags semantiques.
+static bool has_descriptor_tag(endpoint_t *ep)
+{
+    return endpoint::get_semantic_tag_count(ep) > 0;
+}
+
+// Pose effectivement la feature + le tag. label peut etre NULL (cas du
+// frere retague retroactivement ci-dessous, voir apply_duplicate_tag_list) :
+// le tag numerique seul suffit a la conformance, Label est facultatif.
+static void set_descriptor_tag(endpoint_t *ep, const char *label)
+{
+    if (has_descriptor_tag(ep)) return;
+    cluster_t *descriptor_cluster = cluster::get(ep, Descriptor::Id);
+    if (!descriptor_cluster) return;
+    cluster::descriptor::feature::tag_list::add(descriptor_cluster);
+
+    using chip::app::DataModel::Nullable;
+    chip::app::DataModel::Provider::SemanticTag tag;
+    tag.namespaceID = MATTER_COMMON_NUMBER_NAMESPACE;
+    tag.tag = (uint8_t)(endpoint::get_id(ep) % 10);
+
+    if (label && label[0] && s_tag_label_count < MATTER_BRIDGE_MAX_ENDPOINTS) {
+        char *buf = s_tag_label_buf[s_tag_label_count++];
+        strlcpy(buf, label, sizeof(s_tag_label_buf[0]));
+        tag.label = chip::MakeOptional(Nullable<chip::CharSpan>(chip::CharSpan::fromCharString(buf)));
+    }
+
+    endpoint::set_semantic_tags(ep, &tag, 1);
+}
+
+// Point d'entree, appele a la creation de chaque endpoint ponte : cherche
+// parmi les freres deja existants (meme device type applicatif, hors
+// Bridged Node qu'ils partagent tous) ceux qui declenchent la condition
+// Duplicate, et tague chaque cote concerne. Continue sur tous les device
+// types de ep et tous les freres (pas de sortie au premier trouve) : un
+// endpoint multi-device-type (prise + compteur, thermostat + humidite...)
+// peut avoir un frere different en doublon pour chacun, et plusieurs
+// freres peuvent partager le meme type.
+//
+// Retague au passage chaque frere deja actif qui n'a pas encore son TagList
+// (il etait seul de son type lors de sa propre creation) : au mieux, tant
+// qu'aucun controleur n'a deja lu son Descriptor (TagList est traite comme
+// un attribut fixe cote SDK, lu une seule fois au premier acces -- voir
+// ESPMatterDescriptorCluster cote esp-matter). Pas de Label pour ce
+// frere-la (on ne le reconstruit pas ici), juste le numero : suffisant pour
+// la conformance.
+static void apply_duplicate_tag_list(endpoint_t *ep, const char *label)
+{
+    size_t count = endpoint::get_device_type_count(ep);
+    for (size_t i = 0; i < count; i++) {
+        uint32_t device_type_id;
+        uint8_t device_type_version;
+        if (endpoint::get_device_type_at_index(ep, i, device_type_id, device_type_version) != ESP_OK) continue;
+        if (device_type_id == endpoint::bridged_node::get_device_type_id()) continue;
+
+        for (endpoint_t *other = endpoint::get_first(s_matter_node); other; other = endpoint::get_next(other)) {
+            if (other == ep) continue;
+            if (endpoint::get_id(other) <= 1) continue; // root (0) / aggregator (1)
+
+            size_t other_count = endpoint::get_device_type_count(other);
+            for (size_t j = 0; j < other_count; j++) {
+                uint32_t other_id;
+                uint8_t other_version;
+                if (endpoint::get_device_type_at_index(other, j, other_id, other_version) != ESP_OK) continue;
+                if (other_id != device_type_id) continue;
+
+                set_descriptor_tag(other, NULL);
+                set_descriptor_tag(ep, label);
+                break; // ce frere est traite pour ce device type, passer au frere suivant
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -2345,6 +2446,11 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         endpoint::destroy(s_matter_node, ep);
         goto out;
     }
+
+    // 3bis. TagList (Descriptor) : disambiguation Base Device Type si un
+    //       frere du meme device type existe deja (issue #111). Avant
+    //       enable() : TagList est un attribut fixe cote SDK.
+    apply_duplicate_tag_list(ep, label);
 
     // 4. Definir le parent endpoint (l'aggregator)
     err = set_parent_endpoint(ep, s_aggregator_endpoint);
