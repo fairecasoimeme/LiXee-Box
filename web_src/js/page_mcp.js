@@ -93,7 +93,7 @@
         '<h4 class="mb-4">Assistants IA (MCP)' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcp\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h4>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Serveur MCP <span id="mcp-badge" class="badge bg-secondary ms-1">&hellip;</span></h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Serveur MCP <span id="mcp-badge" class="badge bg-secondary ms-1">&hellip;</span></h6>' +
           '<p class="text-muted small">Les assistants IA compatibles MCP (Claude, ChatGPT, Vibe de Mistral&hellip;) ' +
             'et les logiciels qui en utilisent (Claude Code, Cursor, VS Code&hellip;) lisent la box : appareils, ' +
             '&eacute;nergie, chauffage, r&egrave;gles&hellip; Les commandes ne sont possibles qu\'avec un acc&egrave;s ' +
@@ -115,7 +115,7 @@
         '</div></div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Assistant en ligne (web, mobile, vocal)' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpOnline\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Assistant en ligne (web, mobile, vocal)' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpOnline\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h6>' +
           '<p class="small text-muted mb-2">Claude, ChatGPT, Vibe (Mistral) et les autres assistants qui acceptent un ' +
             'connecteur MCP personnalis&eacute; passent par le tunnel. La connexion se fait avec l\'identifiant et le ' +
             'mot de passe de la box, sans jeton &agrave; copier.</p>' +
@@ -133,7 +133,7 @@
         '</div></div>' +
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
-          '<h5 class="card-title">Acc&egrave;s <small class="text-muted fw-normal" id="mcp-count"></small>' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpToken\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Acc&egrave;s <small class="text-muted fw-normal" id="mcp-count"></small>' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpToken\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h6>' +
           '<p class="small text-muted mb-2">Les assistants en ligne apparaissent ici une fois connect&eacute;s. ' +
             'Pour un logiciel install&eacute; sur un ordinateur (Claude Code, Claude Desktop, Cursor, VS Code&hellip;), ' +
             'cr&eacute;er un jeton.</p>' +
@@ -165,7 +165,7 @@
 
         '<div class="card shadow-sm mb-3"><div class="card-body">' +
           '<div class="d-flex justify-content-between align-items-center">' +
-            '<h5 class="card-title mb-0">Journal des connexions' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpJournal\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h5>' +
+            '<h6 class="card-title text-uppercase text-muted small fw-semibold mb-0">Journal des connexions' + '<a href="javascript:void(0)" onclick="showPopup(\'popupHelpMcpJournal\')" class="ms-2 text-muted text-decoration-none" title="Aide"><span class="hi">?</span></a>' + '</h6>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" id="mcp-journal-refresh">Actualiser</button>' +
           '</div>' +
           '<p class="small text-muted mt-1 mb-2">Derni&egrave;res requ&ecirc;tes des assistants (MCP et OAuth), ' +
@@ -178,7 +178,7 @@
         '</div></div>' +
 
         '<div class="card shadow-sm"><div class="card-body">' +
-          '<h5 class="card-title">Ce que l\'assistant peut faire</h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Ce que l\'assistant peut faire</h6>' +
           '<p class="small mb-1"><b>Lire</b> (tous les jetons)</p>' +
           '<p class="small text-muted">' + TOOLS + '.</p>' +
           '<p class="small mb-1"><b>Commander</b> (jetons autoris&eacute;s)</p>' +
@@ -333,8 +333,8 @@
     $('#mcp-new-token').html(
       '<div class="card shadow-sm mb-3 border-warning"><div class="card-body">' +
         '<div class="d-flex justify-content-between align-items-start">' +
-          '<h5 class="card-title">Nouveau jeton : ' + esc(name) +
-            ' <span class="ms-1">' + rightsLabel(control, admin) + '</span></h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Nouveau jeton : ' + esc(name) +
+            ' <span class="ms-1">' + rightsLabel(control, admin) + '</span></h6>' +
           '<button type="button" class="btn-close" id="mcp-new-close" aria-label="Fermer"></button>' +
         '</div>' +
         '<p class="small text-warning-emphasis mb-2">Copiez-le maintenant : la box ne le montrera plus, elle n\'en garde ' +

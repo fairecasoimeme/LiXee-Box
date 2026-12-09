@@ -26,6 +26,7 @@
 - **Cloche des notifications** : infobulle « Notifications » au survol (le libellé n'est affiché que dans le menu mobile) (#147)
 - **Pages de réglages harmonisées** : MQTT, WebPush, Sécurité HTTP, Config générale, Horloge, Réseau et Tunnel suivent la présentation de Config Énergie : état en badge à côté du titre, sections titrées dans une carte, une seule barre d'enregistrement en bas. Les boutons Enregistrer sont bleus partout (ils étaient jaunes, verts, grands ou en contour selon la page). Aucun réglage ni aucune API ne change
 - **Pages Appareils harmonisées** (Zigbee, LoRa, IP) : onglets sous le titre au lieu de la colonne de gros boutons, Ajouter en bouton normal à côté du titre. Les boutons des fiches gardent leur couleur, en contour, et sont alignés d'une fiche à l'autre (fiches de même hauteur dans une rangée). Config Zigbee passe en français et en sections, « Effacer le réseau Zigbee » dans une zone sensible en bas. La fiche d'un appareil a un fil d'Ariane et son nom en titre
+- **Autres pages harmonisées** : Règles, Groupes d'actions, Outils, Thermostats, Historique, Tableau de bord énergétique, Assistants IA, Mise à jour, Sauvegarde et OTA ont les mêmes titres, marges et largeurs. Les actions de la page sont à droite du titre en taille normale (les boutons de Règles étaient étirés par leur icône), les listes vides sont une phrase grise, les boutons de ligne des groupes et des thermostats gardent leur couleur en contour, et les libellés d'Outils passent en français
 
 ## v3.4
 

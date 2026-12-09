@@ -446,8 +446,8 @@
     var gearLink = '<a href="#configEnergy" class="position-absolute bottom-0 end-0 p-2 text-muted" title="Param&eacute;trer la tarification">' + iconGear + '</a>';
 
     setContent(
-      '<div class="container">' +
-        '<h4>Tableau de bord &eacute;nerg&eacute;tique</h4>' +
+      '<div class="container pt-4">' +
+        '<h4 class="mb-3">Tableau de bord &eacute;nerg&eacute;tique</h4>' +
         '<div class="row g-4"><div class="col-md-12">' +
           '<div class="d-flex flex-wrap align-items-center gap-2 energy-toolbar">' +
             // Choix du ZLinky (affiche s'il y en a plusieurs)
@@ -469,7 +469,7 @@
       '</div>' +
 
       // Zone principale
-      '<div class="container py-4" id="cadre_energy">' +
+      '<div class="container pt-3 pb-4" id="cadre_energy">' +
 
         // Etat du ZLinky (summary.connected / summary.alert)
         '<div id="energy-status" class="alert alert-danger" role="alert" style="display:none;">Appareil d&eacute;connect&eacute;</div>' +
@@ -477,7 +477,7 @@
 
         // Aucun ZLinky configure ({"configured":false})
         '<div id="energy-notconf" class="card p-4 mb-3" style="display:none;">' +
-          '<h5 class="card-title">Aucun compteur Linky configur&eacute;</h5>' +
+          '<h6 class="card-title text-uppercase text-muted small fw-semibold">Aucun compteur Linky configur&eacute;</h6>' +
           '<p class="text-muted mb-0">S&eacute;lectionnez votre ZLinky dans <a href="#configEnergy">Config &Eacute;nergie</a> pour afficher le tableau de bord.</p>' +
         '</div>' +
 
@@ -528,7 +528,7 @@
           '<div class="row g-2">' +
             '<div class="col-12">' +
               '<div class="card p-4" id="label-energy" style="display:none;">' +
-                '<h5 class="card-title">&Eacute;tiquette &eacute;nerg&eacute;tique</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">&Eacute;tiquette &eacute;nerg&eacute;tique</h6>' +
                 '<div class="card-body p-0">' +
                   '<div class="energy-bars-horizontal">' +
                     '<div class="energy-bar-horizontal A" data-class="A"><span class="bar-label-horizontal">A</span><div class="cursor-horizontal"></div><div class="value-display-horizontal"></div></div>' +
@@ -551,7 +551,7 @@
             // Jauges (construites a la premiere reponse de /api/energy/gauge)
             '<div class="col-lg-4 col-md-12 col-12">' +
               '<div id="energyGauge" class="card p-4" style="height:100%;min-height:270px;">' +
-                '<h5 class="card-title">' + (isHour ? 'Linky : Puissances' : 'Linky') + '</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">' + (isHour ? 'Linky : Puissances' : 'Linky') + '</h6>' +
                 '<div class="card-body" style="margin-left:-30px;margin-right:-30px;">' +
                   '<div class="row" id="energy-gauges"><div class="col-12 text-center text-muted">Chargement...</div></div>' +
                 '</div>' +
@@ -563,7 +563,7 @@
             // Repartition energetique (donut + tableau)
             '<div class="col-lg-5 col-md-6 col-12">' +
               '<div class="card p-4" id="energyDistrib" style="height:100%;">' +
-                '<h5 class="card-title">R&eacute;partition &eacute;nerg&eacute;tique</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">R&eacute;partition &eacute;nerg&eacute;tique</h6>' +
                 '<div class="row" style="font-size:12px;">' +
                   '<div class="col-md-12 col-lg-6">' +
                     '<div class="card-body position-relative p-1" style="min-height:240px;">' +
@@ -588,7 +588,7 @@
             // Tendances
             '<div class="col-lg-3 col-md-6 col-12">' +
               '<div class="card p-4" id="energyTrend" style="height:100%;">' +
-                '<h5 class="card-title">Tendances</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">Tendances</h6>' +
                 '<div class="card-body position-relative p-1" style="padding-bottom:36px !important;">' +
                   '<div id="power_trend"><div id="power_trend_head"></div><div id="power_trend_body"><p class="text-muted">Chargement...</p></div></div>' +
                 '</div>' +
@@ -603,7 +603,7 @@
             (isHour && !energyZl ?
             '<div class="col-md-6">' +
               '<div class="card p-4">' +
-                '<h5 class="card-title">Puissance apparente (graphique temps r&eacute;el)</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">Puissance apparente (graphique temps r&eacute;el)</h6>' +
                 '<div id="power-nosync" class="alert alert-warning py-2 small" style="display:none;">Heure de la box non synchronis&eacute;e : ' +
                   'la courbe est en pause. V&eacute;rifiez le serveur NTP dans <a href="#configHorloge">Syst&egrave;me &gt; Horloge</a>.</div>' +
                 '<div class="card-body"><div style="position:relative;height:342px;"><canvas id="power-chart"></canvas></div></div>' +
@@ -615,7 +615,7 @@
             (isHour && energyZl ?
             '<div class="col-md-6">' +
               '<div class="card p-4">' +
-                '<h5 class="card-title">Puissance apparente (graphique temps r&eacute;el)</h5>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold">Puissance apparente (graphique temps r&eacute;el)</h6>' +
                 '<p class="text-muted mb-0">La courbe des derni&egrave;res 24 h est enregistr&eacute;e pour le ZLinky de ' +
                   '<a href="#configEnergy">Config &Eacute;nergie</a> seulement.</p>' +
               '</div>' +
@@ -624,9 +624,9 @@
             // Usage electricite
             '<div class="col-md-6">' +
               '<div class="card p-4">' +
-                '<h5 class="card-title d-flex align-items-center"><span id="energy-chart-title">Usage d\'&eacute;lectricit&eacute;</span>' +
+                '<h6 class="card-title text-uppercase text-muted small fw-semibold d-flex align-items-center"><span id="energy-chart-title">Usage d\'&eacute;lectricit&eacute;</span>' +
                   '<a href="#energyHistory" class="ms-auto text-muted" title="Historique d&eacute;taill&eacute;" aria-label="Historique d&eacute;taill&eacute;">' +
-                    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5.828 10.172a.5.5 0 0 0-.707 0l-4.096 4.096V11.5a.5.5 0 0 0-1 0v3.975a.5.5 0 0 0 .5.5H4.5a.5.5 0 0 0 0-1H1.732l4.096-4.096a.5.5 0 0 0 0-.707m4.344-4.344a.5.5 0 0 0 .707 0l4.096-4.096V4.5a.5.5 0 1 0 1 0V.525a.5.5 0 0 0-.5-.5H11.5a.5.5 0 0 0 0 1h2.768l-4.096 4.096a.5.5 0 0 0 0 .707"/></svg></a></h5>' +
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M5.828 10.172a.5.5 0 0 0-.707 0l-4.096 4.096V11.5a.5.5 0 0 0-1 0v3.975a.5.5 0 0 0 .5.5H4.5a.5.5 0 0 0 0-1H1.732l4.096-4.096a.5.5 0 0 0 0-.707m4.344-4.344a.5.5 0 0 0 .707 0l4.096-4.096V4.5a.5.5 0 1 0 1 0V.525a.5.5 0 0 0-.5-.5H11.5a.5.5 0 0 0 0 1h2.768l-4.096 4.096a.5.5 0 0 0 0 .707"/></svg></a></h6>' +
                 '<div class="card-body"><div style="position:relative;height:342px;"><canvas id="energy-chart"></canvas></div>' +
                   // Lien de la ligne Budget vers son reglage (#137), affiche avec la ligne
                   '<div class="small text-end mt-1" id="energy-budget-link" style="display:none;">' +
@@ -4301,10 +4301,6 @@
   // ============================================================================
   var TOOLS_CSS =
     '<style>' +
-    '.tools-container{max-width:1200px;margin:0 auto;padding:20px;}' +
-    '.tools-header{margin-bottom:30px;}' +
-    '.tools-header h4{margin:0;font-size:24px;font-weight:600;color:#333;}' +
-    '.tools-header p{color:#6c757d;margin-top:5px;}' +
     '.tools-section{margin-bottom:30px;}' +
     '.tools-section-title{font-size:14px;font-weight:600;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:15px;padding-bottom:10px;border-bottom:1px solid #dee2e6;}' +
     '.tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:15px;}' +
@@ -4340,16 +4336,16 @@
   function pageTools() {
     var S16 = '<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 16 16">';
     setContent(TOOLS_CSS +
-      '<div class="tools-container">' +
-        '<div class="tools-header"><h4>Outils avanc&eacute;s</h4></div>' +
+      '<div class="container py-4">' +
+        uiHeader('Outils avanc&eacute;s') +
 
         '<div class="tools-section">' +
-          '<div class="tools-section-title">Fichiers &amp; Donn&eacute;es</div>' +
+          '<div class="tools-section-title">Fichiers et donn&eacute;es</div>' +
           '<div class="tools-grid">' +
             toolCard('#files?dir=db', 'blue', S16 + '<path d="M5.5 2A3.5 3.5 0 0 0 2 5.5v5A3.5 3.5 0 0 0 5.5 14h5a3.5 3.5 0 0 0 3.5-3.5V8a.5.5 0 0 1 1 0v2.5a4.5 4.5 0 0 1-4.5 4.5h-5A4.5 4.5 0 0 1 1 10.5v-5A4.5 4.5 0 0 1 5.5 1H8a.5.5 0 0 1 0 1z"/><path d="M16 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>',
-              'Appareils', 'Fichiers devices') +
+              'Appareils', 'Fichiers des appareils') +
             toolCard('#files?dir=hst', 'green', S16 + '<path d="M8.515 1.019A7 7 0 0 0 8 1V0a8 8 0 0 1 .589.022l-.074.997zm2.004.45a7.003 7.003 0 0 0-.985-.299l.219-.976c.383.086.76.2 1.126.342l-.36.933zm1.37.71a7.01 7.01 0 0 0-.439-.27l.493-.87a8.025 8.025 0 0 1 .979.654l-.615.789a6.996 6.996 0 0 0-.418-.302zm1.834 1.79a6.99 6.99 0 0 0-.653-.796l.724-.69c.27.285.52.59.747.91l-.818.576zm.744 1.352a7.08 7.08 0 0 0-.214-.468l.893-.45a7.976 7.976 0 0 1 .45 1.088l-.95.313a7.023 7.023 0 0 0-.179-.483zm.53 2.507a6.991 6.991 0 0 0-.1-1.025l.985-.17c.067.386.106.778.116 1.17l-1 .025zm-.131 1.538c.033-.17.06-.339.081-.51l.993.123a7.957 7.957 0 0 1-.23 1.155l-.964-.267c.046-.165.086-.332.12-.501zm-.952 2.379c.184-.29.346-.594.486-.908l.914.405c-.16.36-.345.706-.555 1.038l-.845-.535zm-.964 1.205c.122-.122.239-.248.35-.378l.758.653a8.073 8.073 0 0 1-.401.432l-.707-.707z"/><path d="M8 1a7 7 0 1 0 4.95 11.95l.707.707A8.001 8.001 0 1 1 8 0v1z"/><path d="M7.5 3a.5.5 0 0 1 .5.5v5.21l3.248 1.856a.5.5 0 0 1-.496.868l-3.5-2A.5.5 0 0 1 7 9V3.5a.5.5 0 0 1 .5-.5z"/></svg>',
-              'Historique', 'Donn&eacute;es history') +
+              'Historique', 'Donn&eacute;es d&rsquo;historique') +
             toolCard('#files?dir=tp', 'purple', S16 + '<path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zm-3 0A1.5 1.5 0 0 1 9.5 3V1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2z"/><path d="M4.5 12.5A.5.5 0 0 1 5 12h3a.5.5 0 0 1 0 1H5a.5.5 0 0 1-.5-.5zm0-2A.5.5 0 0 1 5 10h6a.5.5 0 0 1 0 1H5a.5.5 0 0 1-.5-.5zm1.639-3.708 1.33.886 1.854-1.855a.25.25 0 0 1 .289-.047l1.888.974V8.5a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V8s1.54-1.274 1.639-1.208zM6.25 6a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg>',
               'Templates', 'Mod&egrave;les JSON') +
             toolCard('#files?dir=config&only=rules', 'orange', S16 + '<path d="M2 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v4h10V2a1 1 0 0 0-1-1zm9 6H6v2h7zm0 3H6v2h7zm0 3H6v2h6a1 1 0 0 0 1-1zm-8 2v-2H3v1a1 1 0 0 0 1 1zm-2-3h2v-2H3zm0-3h2V7H3z"/></svg>',
@@ -4361,13 +4357,13 @@
           '<div class="tools-section-title">Syst&egrave;me</div>' +
           '<div class="tools-grid">' +
             toolCard('#files?dir=debug', 'cyan', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>',
-              'Debug', 'Console logs') +
+              'Debug', 'Journaux de la console') +
             toolCard('#backup', 'purple', S16 + '<path fill-rule="evenodd" d="M7.646 5.146a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 6.707V10.5a.5.5 0 0 1-1 0V6.707L6.354 7.854a.5.5 0 1 1-.708-.708l2-2z"/><path d="M4.406 3.342A5.53 5.53 0 0 1 8 2c2.69 0 4.923 2 5.166 4.579C14.758 6.804 16 8.137 16 9.773 16 11.569 14.502 13 12.687 13H3.781C1.708 13 0 11.366 0 9.318c0-1.763 1.266-3.223 2.942-3.593.143-.863.698-1.723 1.464-2.383zm.653.757c-.757.653-1.153 1.44-1.153 2.056v.448l-.445.049C2.064 6.805 1 7.952 1 9.318 1 10.785 2.23 12 3.781 12h8.906C13.98 12 15 10.988 15 9.773c0-1.216-1.02-2.228-2.313-2.228h-.5v-.5C12.188 4.825 10.328 3 8 3a4.53 4.53 0 0 0-2.941 1.1z"/></svg>',
-              'Sauvegarde', 'Backup config') +
+              'Sauvegarde', 'Sauvegarder la configuration') +
             toolCard('#', 'red', S16 + '<path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z"/><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z"/></svg>',
-              'Red&eacute;marrer', 'Reboot syst&egrave;me', 'tool-reboot') +
+              'Red&eacute;marrer', 'Red&eacute;marrer la box', 'tool-reboot') +
             toolCard('#', 'orange', S16 + '<path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H5.5l1-1h3l1 1H14a1 1 0 0 1 .5.5V3zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>',
-              'Fant&ocirc;mes', 'Nettoyer ZiGate', 'tool-ghosts') +
+              'Fant&ocirc;mes', 'Nettoyer la table de la ZiGate', 'tool-ghosts') +
           '</div>' +
         '</div>' +
       '</div>'

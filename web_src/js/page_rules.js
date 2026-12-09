@@ -104,7 +104,7 @@
     var warn = d && d.fileError
       ? '<div class="alert alert-danger">rules.json est illisible : aucune règle n\'est active. Corrigez-le dans l\'éditeur JSON.</div>' : '';
     if (!rules.length) {
-      $('#rules-list').html(warn + '<div class="text-center p-4" style="font-size:24px;font-weight:bold;">Pas de règles</div>');
+      $('#rules-list').html(warn + '<p class="text-muted mb-0">Aucune règle pour l\'instant. « Ajouter une règle » pour en créer une.</p>');
       return;
     }
     var h = warn + '<div class="table-responsive"><table class="table table-striped table-hover align-middle"><thead><tr>' +
@@ -179,12 +179,11 @@
   function pageConfigRules() {
     ensureStyle();
     A.setContent(
-      '<div class="container p-4" id="rules-page">' +
-        '<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">' +
-          '<h4 class="card-title mb-0">Config Règles</h4>' +
-          '<div><button type="button" class="btn btn-outline-secondary me-2" id="rules-raw-toggle">' + ICON_CODE + ' Éditeur JSON</button>' +
-          '<a href="#addRule" class="btn btn-primary">' + ICON_PLUS + ' Ajouter une règle</a></div>' +
-        '</div>' +
+      '<div class="container py-4" id="rules-page">' +
+        A.uiHeader('Config Règles',
+          '<div class="d-flex flex-wrap gap-2">' +
+            '<button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1 ui-btn-ico" id="rules-raw-toggle">' + ICON_CODE + 'Éditeur JSON</button>' +
+            '<a href="#addRule" class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico">' + ICON_PLUS + 'Ajouter une règle</a></div>') +
         '<div class="card mx-auto shadow-sm"><div class="card-body"><div id="rules-list">' + SPINNER + '</div></div></div>' +
         rawEditorHtml() +
       '</div>');
@@ -277,9 +276,9 @@
         (g.matter ? '<span class="badge bg-info text-dark" title="Interrupteur Matter' + (g.matterOff ? ' marche/arrêt' : ' (impulsion)') + '">Matter' +
           (g.matterEp ? ' #' + g.matterEp : '') + '</span>' : '') +
         '<span style="flex:1"></span>' +
-        '<button type="button" class="btn btn-sm btn-secondary ag-test" data-i="' + i + '">Tester</button> ' +
-        '<button type="button" class="btn btn-sm btn-primary ag-edit" data-i="' + i + '">Modifier</button> ' +
-        '<button type="button" class="btn btn-sm btn-danger ag-del" data-i="' + i + '">Supprimer</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary ag-test" data-i="' + i + '">Tester</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-primary ag-edit" data-i="' + i + '">Modifier</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-danger ag-del" data-i="' + i + '">Supprimer</button>' +
         '</div></div>';
     });
     $('#ag-list').html(h);
@@ -455,11 +454,10 @@
     G.devs = null;
     A.setContent(
       '<div class="container py-4" id="ag-page">' +
-        '<h4 class="mb-1">Groupes d\'actions</h4>' +
+        A.uiHeader('Groupes d\'actions', '<button type="button" class="btn btn-primary" id="ag-new">Ajouter un groupe</button>') +
         '<p class="ag-muted">Un groupe rassemble plusieurs actions, sur des appareils différents, derrière un seul bouton ' +
           'affiché en haut de la page <b>Appareils › Synthèse</b>. Une règle peut aussi déclencher un groupe.</p>' +
         '<div id="ag-list">' + SPINNER + '</div>' +
-        '<button type="button" class="btn btn-primary" id="ag-new">Ajouter un groupe</button>' +
         '<div id="ag-editor" style="display:none;" class="ag-card mt-3"></div>' +
         '<div id="ag-icon-modal" class="agm-back" style="display:none"></div>' +
       '</div>');

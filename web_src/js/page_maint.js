@@ -214,8 +214,8 @@
 
   function pageBackup() {
     A.setContent(
-      '<div class="container py-4" style="max-width:860px">' +
-        '<h4 class="mb-4">Sauvegarde</h4>' +
+      '<div class="container py-4">' +
+        '<h4 class="mb-3">Sauvegarde</h4>' +
         '<div class="card p-4 mb-4">' +
           '<h5>Cr&eacute;er une sauvegarde</h5>' +
           '<p class="text-muted mb-2">Archive .tar de vos donn&eacute;es, utilisable pour une restauration ou lors d\'une mise &agrave; jour manuelle.</p>' +
@@ -371,8 +371,8 @@
 
   function pageUpdate() {
     A.setContent(
-      '<div class="container py-4" style="max-width:860px">' +
-        '<h4 class="mb-4">Mise &agrave; jour du firmware</h4>' +
+      '<div class="container py-4">' +
+        '<h4 class="mb-3">Mise &agrave; jour du firmware</h4>' +
         '<div class="card p-3 mb-4"><table class="table table-sm mb-0" id="up-info"><tbody>' +
           '<tr><td colspan="2" class="text-muted">Chargement...</td></tr></tbody></table></div>' +
         '<ul class="nav nav-tabs" role="tablist" id="up-tabs">' +

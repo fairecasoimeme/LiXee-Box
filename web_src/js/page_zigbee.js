@@ -1330,7 +1330,7 @@
 
   function pageZigbeeOta() {
     var ieee = String(A.params().ieee || A.params().id || '');
-    A.setContent('<div class="container" style="max-width:720px;margin-top:20px;" id="zb-ota-page"><div class="spinner-border"></div></div>');
+    A.setContent('<div class="container py-4" id="zb-ota-page"><div class="spinner-border"></div></div>');
     $.getJSON('/api/zigbee/device?ieee=' + encodeURIComponent(ieee)).done(function(d) {
       render(d);
     }).fail(function(xhr) {

@@ -37,11 +37,10 @@
 
   function pageThermostats() {
     A.setContent(
-      '<div class="container">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin:1rem 0;"><h3>Thermostats</h3>' +
-          '<a class="btn btn-outline-dark btn-sm" href="#configThermostats">R&eacute;gler les zones</a></div>' +
+      '<div class="container py-4">' +
+        A.uiHeader('Thermostats', '<a class="btn btn-outline-dark" href="#configThermostats">R&eacute;gler les zones</a>') +
         '<div class="row" id="thermoCards"></div>' +
-        '<div id="thermoEmpty" style="display:none;color:#888;">Aucune zone configur&eacute;e. <a href="#configThermostats">R&eacute;gler les zones</a> pour en cr&eacute;er une.</div>' +
+        '<div id="thermoEmpty" class="text-muted" style="display:none;">Aucune zone configur&eacute;e. <a href="#configThermostats">R&eacute;gler les zones</a> pour en cr&eacute;er une.</div>' +
       '</div>');
     tLoad();
     A.pageInterval(tLoad, 5000);
@@ -212,14 +211,13 @@
   function pageConfigThermostats() {
     $.getJSON('/api/thermostats/config').done(function(cfg) {
       var zones = (cfg && cfg.zones) || [];
-      var h = CFG_CSS + '<div class="container">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin:1rem 0;">' +
-        '<h3>Config Thermostats</h3>' +
-        '<a class="btn btn-outline-dark btn-sm ms-auto me-2" href="#thermostats">Voir les thermostats</a>';
+      var acts = '<div class="d-flex flex-wrap align-items-center gap-2">' +
+        '<a class="btn btn-outline-dark" href="#thermostats">Voir les thermostats</a>';
       if (zones.length < (cfg.max || 8)) {
-        h += '<a class="btn btn-primary" href="#editThermostat?id=new">' + SVG_PLUS + ' Ajouter une zone</a>';
+        acts += '<a class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico" href="#editThermostat?id=new">' + SVG_PLUS + 'Ajouter une zone</a>';
       }
-      h += '</div><div class="row g-4">';
+      var h = CFG_CSS + '<div class="container py-4">' + A.uiHeader('Config Thermostats', acts + '</div>') +
+        '<div class="row g-4">';
       zones.forEach(function(t) {
         var i = t.id;
         h += '<div class="col-12 col-sm-6 col-md-4"><div class="config-card p-3">';
@@ -252,13 +250,13 @@
           h += '</div>';
         }
         h += '<div class="btn-actions">';
-        h += '<a class="btn btn-info" href="#editThermostat?id=' + i + '" title="Modifier">' + SVG_PEN + '</a>';
-        h += '<button class="btn btn-danger th-del" data-id="' + i + '" data-name="' + esc(t.name) + '" title="Supprimer">' + SVG_TRASH + '</button>';
+        h += '<a class="btn btn-outline-info" href="#editThermostat?id=' + i + '" title="Modifier">' + SVG_PEN + '</a>';
+        h += '<button class="btn btn-outline-danger th-del" data-id="' + i + '" data-name="' + esc(t.name) + '" title="Supprimer">' + SVG_TRASH + '</button>';
         h += '</div></div></div>';
       });
       h += '</div>';
       if (!zones.length) {
-        h += '<div align="center" style="color:#888;margin-top:2rem;">Aucune zone configur&eacute;e. Cliquez sur &laquo; Ajouter une zone &raquo;.</div>';
+        h += '<p class="text-muted mt-3 mb-0">Aucune zone configur&eacute;e. Cliquez sur &laquo; Ajouter une zone &raquo;.</p>';
       }
       h += '</div>';
       A.setContent(h);
@@ -400,8 +398,8 @@
   }
 
   function renderEditForm(id, existing, t, opts) {
-    var h = "<div class='container' style='max-width:680px;margin-bottom:2rem;'>";
-    h += existing ? "<h3 class='mt-3'>Modifier : " + esc(t.name) + '</h3>' : "<h3 class='mt-3'>Nouvelle zone</h3>";
+    var h = "<div class='container py-4'>";
+    h += existing ? "<h4 class='mb-3'>Modifier : " + esc(t.name) + '</h4>' : "<h4 class='mb-3'>Nouvelle zone</h4>";
     h += "<form id='thermoForm' autocomplete='off'>";
 
     // Bloc 1 : identite + activation

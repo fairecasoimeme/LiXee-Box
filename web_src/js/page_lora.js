@@ -368,7 +368,7 @@
 
   function pageLoraOta() {
     var slot = parseInt(A.params().slot, 10);
-    A.setContent('<div class="container" style="max-width:720px;margin-top:20px;" id="lora-ota-page">' + SPINNER + '</div>');
+    A.setContent('<div class="container py-4" id="lora-ota-page">' + SPINNER + '</div>');
     $.getJSON('/api/lora/status', function(st) {
       var e = null, em = st.emitters || [];
       for (var i = 0; i < em.length; i++) if (em[i].slot === slot) e = em[i];
