@@ -44,12 +44,26 @@ static const char *TAG = "PWR_STATS";
 // ZLinky : min 60 s, max 61 s) ; un seuil de 60 s ecartait regulierement les
 // echantillons par phase.
 #define PS_HIST_FRESH_MS   90000u
+// Historique triphase, moyenne sur 1 min par phase : moyenne de la PAPP (qui
+// remonte toutes les 1 a 20 s) repartie selon les dernieres intensites, si
+// elles ont moins de 3 min. Avant, c'etait la moyenne des valeurs par phase,
+// un seul instantane de PAPP par minute : un pic de quelques secondes a
+// l'arrivee des intensites comptait pour la minute entiere, et la moyenne
+// disparaissait des qu'une intensite tardait.
+#define PS_HIST_SHARE_MS   180000u
+// Risque de coupure : derniere charge sur 1 min gardee 3 min au plus quand la
+// moyenne manque, plutot que de passer a l'instantane d'un releve a l'autre.
+#define PS_LOAD_HOLD_MS    180000u
 // Version du calcul par phase, rangee dans chaque jour et chaque mois crees
 // avec lui ("pc"). Historique triphase : jusqu'a la v3.2, IINST x 200 VA ; en
 // v3.3, PAPP repartie a chaque attribut (prorata parfois vieux d'une minute) ;
-// version 1 : PAPP repartie seulement a l'arrivee des intensites. Les jours et
-// mois sans marqueur sont signales ("legacy") dans /api/power/summary.
-#define PS_PHASE_CALC      1
+// version 1 : PAPP repartie seulement a l'arrivee des intensites (un pic de
+// quelques secondes a ce moment pesait une minute dans la moyenne et dans le
+// filtre du Linky) ; version 2 : moyenne et filtre suivent chaque PAPP,
+// repartie selon les dernieres intensites. Les jours et mois d'avant sont
+// signales ("legacy") dans /api/power/summary, et leur filtre par phase ne
+// juge plus l'abonnement (seulement "frequencyAll", avec leur moyenne 1 min).
+#define PS_PHASE_CALC      2
 #define PS_SAMPLES         128
 #define PS_MAX_TRANSITIONS 8            // bascules confirmees rendues au plus
 // Bascules tarifaires apprises : une bascule n'est retenue qu'apres avoir ete vue
@@ -132,6 +146,10 @@ static uint32_t s_phaseLastMs[PS_CH];
 static long     s_histLast[4];
 static uint32_t s_histLastMs[4];
 static uint32_t s_lastAvgMs, s_minuteMs;
+// Derniere charge sur 1 min valide (risque de coupure) et sa phase
+static int      s_loadPct = -1, s_loadPhase;
+static uint32_t s_loadMs;
+static bool     s_histTri;                      // Linky en historique triphase
 static bool     s_dirty;
 static uint32_t s_lastSave, s_lastTick;
 
@@ -407,6 +425,17 @@ static void push_sample(int c, long va)
     if (r->count < PS_SAMPLES) r->count++;
 }
 
+/** Filtre du Linky seul (memes limites que push_sample). */
+static void lk_feed(int c, long va)
+{
+    if (va < 0) va = 0;
+    long sub = chan_sub(c);
+    long phys = sub > 0 ? sub * 4 : 0;
+    if (phys < 25000) phys = 25000;
+    if (va > phys) return;
+    lk_sample(&s_rt[c], va, now_ms());
+}
+
 void power_stats_on_attribute(uint64_t ieee, uint16_t cluster, uint16_t attr, int64_t value)
 {
     if (!s_days || cluster != 0x0B04) return;
@@ -442,12 +471,33 @@ void power_stats_on_attribute(uint64_t ieee, uint16_t cluster, uint16_t attr, in
         // repartie a chaque PAPP, une hausse prenait l'ancien prorata (un four
         // sur la phase 2 comptait sur la phase 1 jusqu'a une minute). Les phases
         // ne sont donc echantillonnees qu'a l'arrivee des intensites, avec la
-        // PAPP du moment (une valeur par phase et par minute).
+        // PAPP du moment (une valeur par phase et par minute) : pics instantanes.
+        // Le filtre du Linky par phase suit en plus chaque PAPP, repartie selon
+        // les dernieres intensites (moins de PS_HIST_SHARE_MS) : tenue une
+        // minute, une valeur prise pendant un pic de quelques secondes pesait
+        // une minute entiere dans le filtre. La moyenne sur 1 min par phase
+        // suit le meme principe (hist_phase_average).
         int k = (attr == 1295) ? 0 : (attr == 1288) ? 1 : (attr == 2312) ? 2 : 3;
         if (k == 0) push_sample(0, (long)value);
         uint32_t now = now_ms();
         s_histLast[k] = (long)value;
         s_histLastMs[k] = now ? now : 1;
+        if (k == 0) {
+            long isum = 0;
+            bool shares = true;
+            for (int i = 1; i <= 3; i++) {
+                if (s_histLastMs[i] == 0 || now - s_histLastMs[i] > PS_HIST_SHARE_MS) { shares = false; break; }
+                isum += s_histLast[i];
+            }
+            if (shares) {
+                long papp = (long)value, rest = papp;
+                for (int p = 1; p <= 3; p++) {
+                    long va = (p == 3) ? rest : (isum > 0 ? (long)((long long)papp * s_histLast[p] / isum) : papp / 3);
+                    rest -= va;
+                    lk_feed(p, va);
+                }
+            }
+        }
         bool fresh = k != 0;
         long isum = 0;
         for (int i = 0; fresh && i < 4; i++) {
@@ -486,6 +536,23 @@ static long window_average(const chan_rt_t *r, uint32_t now)
         acc += (double)s->va * (age_start - age_end);
     }
     return (long)(acc / PS_WINDOW_MS);
+}
+
+/**
+ * Historique triphase : moyenne sur 1 min de la phase p, soit la moyenne de la
+ * PAPP (total) repartie selon les dernieres intensites IINST1..3 (moins de
+ * PS_HIST_SHARE_MS) ; parts egales si elles sont toutes nulles. -1 si inconnue.
+ */
+static long hist_phase_average(int p, long total_avg, uint32_t now)
+{
+    if (total_avg < 0) return -1;
+    long isum = 0;
+    for (int i = 1; i <= 3; i++) {
+        if (s_histLastMs[i] == 0 || now - s_histLastMs[i] > PS_HIST_SHARE_MS) return -1;
+        isum += s_histLast[i];
+    }
+    if (isum <= 0) return total_avg / 3;
+    return (long)((long long)total_avg * s_histLast[p] / isum);
 }
 
 static bool read_indexes(uint64_t z, int64_t *cons, int64_t *inj)
@@ -868,6 +935,7 @@ void power_stats_loop(void)
 
     lock();
     s_subVA = sub;
+    s_histTri = tri && !standard;
     bool created = false;
     day_stat_t *d = today(key, &created);
     if (!d) { unlock(); return; }
@@ -930,6 +998,7 @@ void power_stats_loop(void)
         }
         r->lkPending = -1;
         long avg = window_average(r, now);
+        if (c > 0 && tri && !standard) avg = hist_phase_average(c, s_rt[0].lastAvg, now);
         r->lastAvg = avg;
         long cs = chan_sub(c);
         if (avg > 0 && (cs <= 0 || avg <= cs * 3 / 2)) {
@@ -978,13 +1047,16 @@ void power_stats_flush(void)
     unlock();
 }
 
-int power_stats_minute_load_pct(void)
+int power_stats_minute_load_pct(int *phase)
 {
+    if (phase) *phase = 0;
     if (!s_days) return -1;
+    bool tri = is_tri(linky_mode(zlinky()));
     lock();
-    int r = -1;
-    if (now_ms() - s_lastAvgMs <= 2 * PS_TICK_MS && s_subVA > 0) {
-        if (!is_tri(linky_mode(zlinky()))) {
+    uint32_t now = now_ms();
+    int r = -1, ph = 0;
+    if (now - s_lastAvgMs <= 2 * PS_TICK_MS && s_subVA > 0) {
+        if (!tri) {
             long a = s_rt[0].lastAvg;
             r = a < 0 ? -1 : (int)(a * 100 / s_subVA);
         } else {
@@ -992,11 +1064,22 @@ int power_stats_minute_load_pct(void)
                 long a = s_rt[p].lastAvg;
                 if (a < 0 || chan_sub(p) <= 0) continue;
                 int pct = (int)(a * 100 / chan_sub(p));
-                if (pct > r) r = pct;
+                if (pct > r) { r = pct; ph = p; }
             }
         }
     }
+    if (r >= 0) {
+        s_loadPct = r;
+        s_loadPhase = ph;
+        s_loadMs = now ? now : 1;
+    } else if (s_loadPct >= 0 && s_loadMs && now - s_loadMs <= PS_LOAD_HOLD_MS && (s_loadPhase > 0) == tri) {
+        // Moyenne absente un instant (intensite en retard...) : la derniere,
+        // plutot qu'un autre calcul d'un releve a l'autre
+        r = s_loadPct;
+        ph = s_loadPhase;
+    }
     unlock();
+    if (phase) *phase = ph;
     return r;
 }
 
@@ -1092,6 +1175,7 @@ char *power_stats_peaks_json(int days)
     cJSON *root = cJSON_CreateObject();
     if (!s_days) return json_out(root);
     lock();
+    s_histTri = tri && !standard;                   // avant le premier tour de boucle
     cJSON_AddNumberToObject(root, "subscribedVA", s_subVA);
     cJSON_AddBoolToObject(root, "triphase", tri);
     if (tri) cJSON_AddNumberToObject(root, "phaseSubscribedVA", s_subVA / 3);
@@ -1165,12 +1249,14 @@ static int32_t chan_field(const chan_day_t *c, int f) { return f == 0 ? c->instV
  * Plus fort appel du jour au sens du Linky (filtre de coupure) : SMAXSN du
  * compteur en Standard (total en monophase, SMAXSNx-1 par phase en triphase),
  * sinon le meme filtre calcule par la box. -1 si inconnu (jours mesures avant
- * ce calcul, en Historique).
+ * ce calcul, en Historique ; historique triphase : phases calculees avant
+ * PS_PHASE_CALC).
  */
 static int32_t day_linky(const day_stat_t *d, int c)
 {
     if (!d->tri && c == 0 && d->meterVA[0] > 0) return d->meterVA[0];
     if (d->tri && c >= 1 && d->meterVA[c - 1] > 0) return d->meterVA[c - 1];
+    if (d->tri && c >= 1 && s_histTri && d->pc < PS_PHASE_CALC) return -1;
     return d->ch[c].vaLk;
 }
 
@@ -1185,7 +1271,9 @@ static int32_t month_linky(const month_stat_t *m, int c)
         int32_t v = day_linky(&s_days[i], c);
         if (v > best) best = v;
     }
-    return have_days ? best : m->ch[c].vaLk;
+    if (have_days) return best;
+    if (m->tri && c >= 1 && s_histTri && m->pc < PS_PHASE_CALC) return -1;
+    return m->ch[c].vaLk;
 }
 
 /**
@@ -1284,6 +1372,7 @@ char *power_stats_summary_json(void)
     cJSON *root = cJSON_CreateObject();
     if (!s_days) return json_out(root);
     lock();
+    s_histTri = hist_tri;                           // avant le premier tour de boucle
     cJSON_AddNumberToObject(root, "subscribedVA", s_subVA);
     cJSON_AddBoolToObject(root, "triphase", tri);
     if (tri) cJSON_AddNumberToObject(root, "phaseSubscribedVA", s_subVA / 3);

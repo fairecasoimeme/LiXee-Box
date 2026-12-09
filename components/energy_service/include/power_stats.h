@@ -41,8 +41,12 @@ char *power_stats_peaks_json(int days);
 char *power_stats_floor_json(int days);
 char *power_stats_summary_json(void);
 
-/** Charge de la derniere minute en % de la limite (phase la plus chargee en triphase), -1 si inconnue. */
-int power_stats_minute_load_pct(void);
+/**
+ * Charge de la derniere minute en % de la limite (phase la plus chargee en
+ * triphase, rendue dans *phase, 1..3 ; 0 en monophase), -1 si inconnue. Une
+ * moyenne absente un instant est remplacee par la derniere, 3 min au plus.
+ */
+int power_stats_minute_load_pct(int *phase);
 
 /**
  * Filtre de coupure du Linky (meme calcul que le compteur) : sortie du filtre

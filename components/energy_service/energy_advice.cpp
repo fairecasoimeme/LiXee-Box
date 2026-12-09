@@ -418,20 +418,23 @@ static int cut_risk(const energy_live_t *L, cJSON *root)
 {
     if (!L->valid) return -1;
     // Charge de la derniere minute, deja rapportee a la limite de la phase la plus chargee
-    int load = power_stats_minute_load_pct();
+    // (triphase : avec sa phase, moyenne ou instantane)
+    int load_phase = 0;
+    int load = power_stats_minute_load_pct(&load_phase);
     double ratio;
     bool averaged = load >= 0;
     int phase = 0;
     if (L->tri) {
         long limit = L->goal_va > 0 ? L->goal_va / 3 : 0;
-        if (limit <= 0) {
-            if (load < 0) return -1;
+        if (load >= 0) {
             ratio = load / 100.0;
+            phase = load_phase;
         } else {
+            if (limit <= 0) return -1;
             int worst = 0;
             for (int i = 1; i < 3; i++) if (L->phase_va[i] > L->phase_va[worst]) worst = i;
-            ratio = load >= 0 ? load / 100.0 : (double)L->phase_va[worst] / limit;
-            if (load < 0) phase = worst + 1;
+            ratio = (double)L->phase_va[worst] / limit;
+            phase = worst + 1;
         }
     } else if (load >= 0) {
         ratio = load / 100.0;
@@ -1113,6 +1116,9 @@ static cJSON *tariffs_compute(const energy_live_t *L, int family)
     double avg = kwh / nd;
     double best_year = -1, cur_year = -1;
     int best_opt = -1;
+    // Moins chere sur les jours releves, et total de chaque option sur ces jours
+    double best_per = -1, per_total[3] = { -1, -1, -1 };
+    int best_per_opt = -1;
     for (int opt = 0; opt < 3; opt++) {
         int ti = opt_tier(&g, (option_t)opt, kva);
         if (ti < 0) continue;
@@ -1156,21 +1162,42 @@ static cJSON *tariffs_compute(const energy_live_t *L, int family)
         double ty = ey + abo;
         if (best_year < 0 || ty < best_year) { best_year = ty; best_opt = opt; }
         if (opt == current) cur_year = ty;
+        double tp = ep + abo * nd / 365.0;
+        per_total[opt] = tp;
+        if (best_per < 0 || tp < best_per) { best_per = tp; best_per_opt = opt; }
     }
     free(days);
+    // Le gagnant ("cheapest") est juge sur un an : la moyenne des jours releves
+    // appliquee a toute l'annee. Le moins cher sur les jours releves
+    // ("cheapestPeriod") peut differer : le texte le dit, sinon il contredit le
+    // tableau de la periode affiche juste a cote.
     if (best_opt >= 0) cJSON_AddStringToObject(o, "cheapest", OPT_KEY[best_opt]);
-    char text[220];
+    if (best_per_opt >= 0) cJSON_AddStringToObject(o, "cheapestPeriod", OPT_KEY[best_per_opt]);
+    char text[400];
+    int n = 0;
     if (best_opt >= 0 && cur_year > 0 && best_opt != current && cur_year - best_year >= 1) {
         cJSON_AddNumberToObject(o, "savingYear", round(cur_year - best_year));
-        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s vous aurait coûté environ %.0f € de moins sur un an.",
-                 OPT_LABEL[best_opt], cur_year - best_year);
+        n = snprintf(text, sizeof(text),
+                     "Au tarif réglementé, l'option %s vous aurait coûté environ %.0f € de moins sur un an, "
+                     "d'après votre consommation des %d derniers jours.",
+                     OPT_LABEL[best_opt], cur_year - best_year, nd);
     } else if (best_opt >= 0 && best_opt == current) {
-        snprintf(text, sizeof(text), "Au tarif réglementé, votre option actuelle (%s) est la moins chère pour votre consommation.",
-                 OPT_LABEL[best_opt]);
+        n = snprintf(text, sizeof(text),
+                     "Au tarif réglementé, votre option actuelle (%s) serait la moins chère sur un an, "
+                     "d'après votre consommation des %d derniers jours.", OPT_LABEL[best_opt], nd);
     } else if (best_opt >= 0) {
-        snprintf(text, sizeof(text), "Au tarif réglementé, l'option %s serait la moins chère pour votre consommation.", OPT_LABEL[best_opt]);
+        n = snprintf(text, sizeof(text),
+                     "Au tarif réglementé, l'option %s serait la moins chère sur un an, "
+                     "d'après votre consommation des %d derniers jours.", OPT_LABEL[best_opt], nd);
     } else {
         text[0] = '\0';
+    }
+    if (best_opt >= 0 && best_per_opt >= 0 && best_per_opt != best_opt && n > 0 && n < (int)sizeof(text)) {
+        double gap = per_total[best_opt] - best_per;
+        if (gap >= 1) {
+            snprintf(text + n, sizeof(text) - n, " Sur ces %d jours, %s aurait coûté %.0f € de moins que %s.",
+                     nd, OPT_LABEL[best_per_opt], gap, OPT_LABEL[best_opt]);
+        }
     }
     if (text[0]) cJSON_AddStringToObject(o, "text", text);
     return o;

@@ -663,7 +663,8 @@
     }
     function rows(list, yearly) {
       return (list || []).map(function(o) {
-        var best = o.option === t.cheapest, cur = o.option === t.current;
+        // Periode : la moins chere sur ces jours (peut differer du gagnant sur un an)
+        var best = o.option === (yearly ? t.cheapest : (t.cheapestPeriod || t.cheapest)), cur = o.option === t.current;
         return '<tr' + (best ? ' class="table-success"' : '') + '><td>' + esc(o.label) + (cur ? ' <span class="badge bg-secondary">actuelle</span>' : '') +
                '<div class="small text-muted">' + o.kva + ' kVA</div></td>' +
                '<td class="text-end">' + eur(o.energy, yearly ? 0 : 2) + '</td><td class="text-end">' + eur(o.subscription, yearly ? 0 : 2) + '</td>' +
