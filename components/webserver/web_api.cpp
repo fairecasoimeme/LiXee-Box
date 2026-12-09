@@ -666,6 +666,101 @@ static esp_err_t api_matter_open_window_handler(httpd_req_t *req)
 }
 
 // ============================================================================
+// GET /api/matter/fabrics - controleurs associes (#149)
+// POST /api/matter/fabrics/remove {"index":2} - retire un controleur
+// ============================================================================
+
+// Entrees NVS d'un nouveau controleur : ~77 mesurees par lboue (#149) pour un
+// fabric complet avec ses droits, reprises de session et abonnements ; un
+// fabric juste appaire en occupe moins (41 sur la Pro).
+#define MATTER_FABRIC_NEED_ENTRIES 77
+
+static esp_err_t api_matter_fabrics_handler(httpd_req_t *req)
+{
+    int max = matter_bridge_max_fabrics();
+    matter_fabric_info_t *fl = (matter_fabric_info_t *)calloc(max > 0 ? max : 1, sizeof(matter_fabric_info_t));
+    chip_kvs_stat_t *cks = (chip_kvs_stat_t *)calloc(1, sizeof(chip_kvs_stat_t));
+    if (!fl || !cks) {
+        free(fl);
+        free(cks);
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"M\u00e9moire insuffisante\"}");
+    }
+    int n = matter_bridge_list_fabrics(fl, max);
+
+    // Entrees NVS par fabric (cles "f/<n>/..." de CHIP_KVS)
+    cks->next_index = -1;
+    nvs_handle_t h = 0;
+    if (nvs_open_from_partition("nvs", "CHIP_KVS", NVS_READONLY, &h) != ESP_OK) h = 0;
+    nvs_iterator_t it = NULL;
+    esp_err_t res = nvs_entry_find("nvs", "CHIP_KVS", NVS_TYPE_ANY, &it);
+    while (res == ESP_OK) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        chip_kvs_account(cks, h, &info);
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+    if (h) nvs_close(h);
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "started", n >= 0);
+    cJSON_AddNumberToObject(root, "max", max);
+    cJSON *arr = cJSON_AddArrayToObject(root, "fabrics");
+    for (int i = 0; i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "index", fl[i].index);
+        cJSON_AddNumberToObject(o, "vendor", fl[i].vendor_id);
+        char vid[8];
+        snprintf(vid, sizeof(vid), "0x%04X", fl[i].vendor_id);
+        cJSON_AddStringToObject(o, "vendorId", vid);
+        cJSON_AddStringToObject(o, "label", fl[i].label);
+        for (int k = 0; k < cks->n_fabrics; k++) {
+            if (cks->fabrics[k].index == fl[i].index) cJSON_AddNumberToObject(o, "entries", cks->fabrics[k].c.entries);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    nvs_stats_t st = {};
+    if (nvs_get_stats("nvs", &st) == ESP_OK) cJSON_AddNumberToObject(root, "nvsAvailable", st.available_entries);
+    cJSON_AddNumberToObject(root, "neededEntries", MATTER_FABRIC_NEED_ENTRIES);
+    cJSON_AddBoolToObject(root, "room", n >= 0 && n < max && st.available_entries >= MATTER_FABRIC_NEED_ENTRIES);
+    free(fl);
+    free(cks);
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_sendstr(req, json ? json : "{}");
+    free(json);
+    return err;
+}
+
+static esp_err_t api_matter_fabric_remove_handler(httpd_req_t *req)
+{
+    cJSON *j = read_json_body(req, 256);
+    if (!j) return ESP_FAIL;
+    const cJSON *v = cJSON_GetObjectItem(j, "index");
+    int index = cJSON_IsNumber(v) ? (int)v->valuedouble : -1;
+    cJSON_Delete(j);
+    httpd_resp_set_type(req, "application/json");
+    if (index < 1 || index > 254) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Num\u00e9ro de contr\u00f4leur invalide\"}");
+    }
+    esp_err_t e = matter_bridge_remove_fabric((uint8_t)index);
+    if (e == ESP_ERR_NOT_FOUND) {
+        httpd_resp_set_status(req, "404 Not Found");
+        return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Ce contr\u00f4leur n'est plus associ\u00e9\"}");
+    }
+    if (e != ESP_OK) {
+        httpd_resp_set_status(req, e == ESP_ERR_INVALID_STATE ? "409 Conflict" : "500 Internal Server Error");
+        return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Retrait impossible (Matter non d\u00e9marr\u00e9 ?)\"}");
+    }
+    return httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"Contr\u00f4leur retir\u00e9\"}");
+}
+
+// ============================================================================
 // POST /api/matter/config - Active/desactive Matter (necessite reboot)
 // Body: {"enabled": true/false}
 // ============================================================================
@@ -2389,6 +2484,14 @@ esp_err_t web_api_register_handlers(httpd_handle_t server)
 
     uri = { .uri = "/api/matter/open-window", .method = HTTP_POST,
             .handler = api_matter_open_window_handler, .user_ctx = NULL };
+    web_server_register_uri(server, &uri);
+
+    uri = { .uri = "/api/matter/fabrics", .method = HTTP_GET,
+            .handler = api_matter_fabrics_handler, .user_ctx = NULL };
+    web_server_register_uri(server, &uri);
+
+    uri = { .uri = "/api/matter/fabrics/remove", .method = HTTP_POST,
+            .handler = api_matter_fabric_remove_handler, .user_ctx = NULL };
     web_server_register_uri(server, &uri);
 
     uri = { .uri = "/api/matter/factory_reset", .method = HTTP_POST,

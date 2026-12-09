@@ -2953,6 +2953,102 @@
       'Le téléphone doit avoir le Bluetooth activé si la passerelle n’est pas encore sur le réseau.'));
   }
 
+  // Controleurs associes (fabrics, #149) : nom deduit du fabricant (Vendor ID
+  // du registre de la CSA), libelle donne par le controleur, memoire NVS, et
+  // retrait d'un controleur precis.
+  var MATTER_VENDORS = {
+    0x1349: 'Apple Maison', 0x6006: 'Google Home', 0x134B: 'Home Assistant', 0x1217: 'Amazon Alexa',
+    0x10E1: 'SmartThings', 0x115F: 'Aqara', 0x100B: 'Philips Hue', 0x117C: 'IKEA', 0x130A: 'Eve',
+    0x125D: 'Tuya', 0x115A: 'Nanoleaf',
+    0xFFF1: 'Contrôleur de test', 0xFFF2: 'Contrôleur de test', 0xFFF3: 'Contrôleur de test', 0xFFF4: 'Contrôleur de test'
+  };
+
+  function matterVendorName(f) {
+    return MATTER_VENDORS[f.vendor] || ('Contrôleur ' + f.vendorId);
+  }
+
+  function loadMatterFabrics() {
+    $.getJSON('/api/matter/fabrics', function(d) {
+      if (!d.started) { $('#matter-fabrics-card').hide(); return; }
+      var list = d.fabrics || [];
+      $('#matter-fabrics-card').show();
+      $('#matter-fabrics-count').text('(' + list.length + ' sur ' + d.max + ')');
+      var h = '';
+      if (!list.length) {
+        h = '<p class="text-muted mb-2">Aucun contrôleur associé : la passerelle attend son appairage.</p>';
+      } else {
+        h = '<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr>' +
+            '<th>Contrôleur</th><th>Nom donné</th><th class="text-end">Mémoire</th><th></th></tr></thead><tbody>';
+        list.forEach(function(f) {
+          h += '<tr><td><strong>' + escHtml(matterVendorName(f)) + '</strong>' +
+               '<div class="small text-muted">n° ' + f.index + ' · fournisseur ' + escHtml(f.vendorId) + '</div></td>' +
+               '<td>' + (f.label ? escHtml(f.label) : '<span class="text-muted">–</span>') + '</td>' +
+               '<td class="text-end small">' + (f.entries != null ? f.entries + ' entrées' : '–') + '</td>' +
+               '<td class="text-end"><button class="btn btn-sm btn-outline-danger" data-fabric="' + f.index + '">Retirer</button></td></tr>';
+        });
+        h += '</tbody></table></div>';
+      }
+      if (d.nvsAvailable != null) {
+        var pct = Math.min(100, Math.round(100 * d.neededEntries / Math.max(1, d.nvsAvailable)));
+        var full = list.length >= d.max;
+        h += '<div class="small text-muted">Place pour un nouveau contrôleur : environ ' + d.neededEntries +
+             ' entrées nécessaires, ' + d.nvsAvailable + ' libres</div>' +
+             '<div class="progress my-1" style="height:8px;"><div class="progress-bar ' + (d.room ? 'bg-primary' : 'bg-danger') +
+             '" style="width:' + pct + '%;"></div></div>';
+        if (d.room) {
+          h += '<div class="small text-success">Un nouveau contrôleur peut être ajouté.</div>';
+        } else {
+          h += '<div class="alert alert-warning small py-2 mt-2 mb-0">' +
+               (full ? 'La passerelle a atteint le nombre maximal de contrôleurs (' + d.max + ').'
+                     : 'La mémoire ne suffit pas pour un contrôleur de plus.') +
+               ' Retirez un contrôleur dont vous ne vous servez plus avant d’en ajouter un.</div>';
+        }
+      }
+      $('#matter-fabrics').html(h);
+      $('#matter-fabrics [data-fabric]').on('click', function() {
+        var idx = parseInt($(this).attr('data-fabric'), 10);
+        var f = list.filter(function(x) { return x.index === idx; })[0];
+        if (f) confirmFabricRemoval(f, list.length === 1);
+      });
+    }).fail(function() { $('#matter-fabrics-card').hide(); });
+  }
+
+  function confirmFabricRemoval(f, last) {
+    var name = matterVendorName(f);
+    $('#fabric-modal-title').text('Retirer ' + name + ' ?');
+    var body;
+    if (last) {
+      body = '<p class="mt-0">C’est le dernier contrôleur associé. Après le retrait, la passerelle n’est plus associée ' +
+             'à aucun contrôleur et redevient appairable comme au premier jour, avec le même code.</p>' +
+             '<div class="small text-muted">Les appareils Zigbee et la configuration de la box ne sont pas touchés.</div>';
+    } else {
+      body = '<ul class="mb-2">' +
+             '<li>' + escHtml(name) + ' ne pourra plus piloter la passerelle ni voir ses appareils.</li>' +
+             '<li>Les autres contrôleurs ne sont pas touchés, et les appareils Zigbee restent appairés à la box.</li>' +
+             '<li>La passerelle restera affichée dans l’application de ce contrôleur : supprimez-la aussi de son côté.</li>' +
+             '</ul><div class="small text-muted">Pour la réassocier plus tard, ouvrez la fenêtre d’appairage depuis cette page.</div>';
+    }
+    $('#fabric-modal-body').html(body);
+    var el = document.getElementById('fabric-modal');
+    var modal = (el && window.bootstrap && bootstrap.Modal) ? bootstrap.Modal.getOrCreateInstance(el) : null;
+    $('#fabric-modal-ok').prop('disabled', false).off('click').on('click', function() {
+      $(this).prop('disabled', true);
+      postJSON('/api/matter/fabrics/remove', { index: f.index }).then(function() {
+        if (modal) modal.hide();
+        showAlert(escHtml(name) + ' retiré de la passerelle.');
+        // Le retrait se fait dans la tache Matter, juste apres la reponse ;
+        // la fenetre d'appairage se rouvre 2 s plus tard s'il n'en reste aucun
+        setTimeout(function() { if ($('#matter-fabrics-card').length) pageMatter(); }, 3000);
+      }, function(xhr) {
+        if (modal) modal.hide();
+        showAlert(apiErrorMsg(xhr), 'danger');
+        loadMatterFabrics();
+      });
+    });
+    if (modal) modal.show();
+    else if (confirm('Retirer ' + name + ' ?')) $('#fabric-modal-ok').trigger('click');
+  }
+
   // Appareils du pont : Zigbee, LoRa et thermostats virtuels, avec leur
   // presence dans Matter (interrupteur : retirer / remettre)
   function loadMatterDevices() {
@@ -3076,6 +3172,10 @@
                 '<h5>Statut</h5>' +
                 '<div id="matter-status"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
               '</div>' +
+              '<div class="card p-4 mb-4" id="matter-fabrics-card" style="display:none;">' +
+                '<h5>Contr&ocirc;leurs associ&eacute;s <small class="text-muted fs-6" id="matter-fabrics-count"></small></h5>' +
+                '<div id="matter-fabrics"></div>' +
+              '</div>' +
               '<div class="card p-4">' +
                 '<h5>Appareils pont&eacute;s</h5>' +
                 '<div id="matter-devices"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
@@ -3098,6 +3198,19 @@
           '<div class="alert alert-info">' +
             'Matter est d&eacute;sactiv&eacute;. Activez-le ci-dessus et red&eacute;marrez pour d&eacute;marrer la passerelle Matter.' +
           '</div>' +
+        '</div>' +
+
+        // Confirmation du retrait d'un controleur
+        '<div class="modal fade" id="fabric-modal" tabindex="-1" aria-labelledby="fabric-modal-title" aria-hidden="true">' +
+          '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+            '<div class="modal-header"><h5 class="modal-title" id="fabric-modal-title"></h5>' +
+              '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button></div>' +
+            '<div class="modal-body" id="fabric-modal-body"></div>' +
+            '<div class="modal-footer">' +
+              '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>' +
+              '<button type="button" class="btn btn-danger" id="fabric-modal-ok">Retirer</button>' +
+            '</div>' +
+          '</div></div>' +
         '</div>' +
 
       '</div>'
@@ -3124,6 +3237,7 @@
         $('#matter-status').html(html);
 
         renderMatterPairing(data);
+        loadMatterFabrics();
         loadMatterDevices();
       } else {
         $('#matter-details').hide();

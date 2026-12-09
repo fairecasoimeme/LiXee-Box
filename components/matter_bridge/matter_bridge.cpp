@@ -2616,6 +2616,60 @@ int matter_bridge_fabric_count(void)
     return n;
 }
 
+int matter_bridge_list_fabrics(matter_fabric_info_t *out, int max)
+{
+    if (!s_matter_started) return -1;
+    bool held;
+    if (!stack_lock(&held)) return -1;
+    int n = 0;
+    for (const chip::FabricInfo &fb : chip::Server::GetInstance().GetFabricTable()) {
+        if (n >= max) break;
+        matter_fabric_info_t *f = &out[n++];
+        f->index = fb.GetFabricIndex();
+        f->vendor_id = (uint16_t)fb.GetVendorId();
+        chip::CharSpan l = fb.GetFabricLabel();
+        size_t len = l.size() < sizeof(f->label) - 1 ? l.size() : sizeof(f->label) - 1;
+        memcpy(f->label, l.data(), len);
+        f->label[len] = '\0';
+    }
+    stack_unlock(held);
+    return n;
+}
+
+int matter_bridge_max_fabrics(void)
+{
+    return CHIP_CONFIG_MAX_FABRICS;
+}
+
+// Dans la tache CHIP (verrou tenu) : comme la commande RemoveFabric d'un
+// controleur. FabricTable::Delete previent ses delegues (droits d'acces,
+// groupes, reprises de session, annonce mDNS, evenement kFabricRemoved qui
+// rouvre la fenetre d'appairage s'il n'en reste aucun) ; les sessions
+// ouvertes sont expirees a part, comme le fait la commande.
+static void remove_fabric_work(intptr_t arg)
+{
+    chip::FabricIndex idx = (chip::FabricIndex)arg;
+    chip::Server &srv = chip::Server::GetInstance();
+    CHIP_ERROR err = srv.GetFabricTable().Delete(idx);
+    if (err == CHIP_NO_ERROR) srv.GetSecureSessionManager().ExpireAllSessionsForFabric(idx);
+    ESP_LOGI(TAG, "Controleur %u retire depuis la box (%" CHIP_ERROR_FORMAT ")", (unsigned)idx, err.Format());
+}
+
+esp_err_t matter_bridge_remove_fabric(uint8_t index)
+{
+    if (!s_matter_started) return ESP_ERR_INVALID_STATE;
+    bool held;
+    if (!stack_lock(&held)) return ESP_ERR_TIMEOUT;
+    bool found = chip::IsValidFabricIndex(index) &&
+                 chip::Server::GetInstance().GetFabricTable().FindFabricWithIndex(index) != nullptr;
+    stack_unlock(held);
+    if (!found) return ESP_ERR_NOT_FOUND;
+    // Tache CHIP : la suppression ecrit en NVS (pile interne) et ses delegues
+    // attendent d'y etre appeles
+    CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(remove_fabric_work, (intptr_t)index);
+    return err == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL;
+}
+
 esp_err_t matter_bridge_open_commissioning_window(uint16_t seconds)
 {
     if (!s_matter_started) return ESP_ERR_INVALID_STATE;

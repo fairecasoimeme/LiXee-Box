@@ -343,6 +343,28 @@ bool matter_bridge_is_commissioned(void);
 /** Nombre de controleurs (fabrics) associes, -1 si la pile n'est pas demarree. */
 int matter_bridge_fabric_count(void);
 
+/** Controleur associe (fabric) : numero, fabricant (Vendor ID) et libelle. */
+typedef struct {
+    uint8_t  index;
+    uint16_t vendor_id;
+    char     label[33];
+} matter_fabric_info_t;
+
+/** Controleurs associes (max au plus), -1 si la pile n'est pas demarree. */
+int matter_bridge_list_fabrics(matter_fabric_info_t *out, int max);
+
+/** Nombre maximal de controleurs (CONFIG_MAX_FABRICS). */
+int matter_bridge_max_fabrics(void);
+
+/**
+ * Retire un controleur (meme effet que sa commande RemoveFabric : droits
+ * d'acces, groupes, sessions et annonce mDNS nettoyes par la pile). Le
+ * retrait se fait dans la tache CHIP, juste apres le retour. Sans controleur
+ * restant, la fenetre d'appairage se rouvre. ESP_ERR_NOT_FOUND : numero
+ * inconnu ; ESP_ERR_INVALID_STATE : Matter non demarre.
+ */
+esp_err_t matter_bridge_remove_fabric(uint8_t index);
+
 /**
  * Ouvre la fenetre d'appairage (methode de base, code habituel du pont) pour
  * `seconds` secondes : ajout d'un second controleur (Apple Maison, Google...)
