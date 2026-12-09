@@ -234,7 +234,7 @@
       var id = String(d.id).toUpperCase();
       html += '<div class="col-12 col-sm-6 col-md-4 col-lg-3"><div class="card h-100 border-0 shadow-sm" style="border-radius:12px;">' +
         '<div class="card-header bg-white border-0 text-break" style="font-weight:600;font-size:14px;">' +
-          '<a href="' + fiche + '" style="color:#222;text-decoration:none;">' + cardIcon(d) + esc(d.alias || d.label) + '</a>' +
+          '<a href="' + fiche + '" style="color:var(--bs-body-color);text-decoration:none;">' + cardIcon(d) + esc(d.alias || d.label) + '</a>' +
         // Corps en colonne : barre de boutons poussee en bas, alignee d'une fiche a l'autre
         '</div><div class="card-body d-flex flex-column" style="padding:12px 16px;min-width:0;overflow-wrap:anywhere;"><table style="width:100%;font-size:12px;">' +
         (m.vendor ? row('Fabricant', esc(m.vendor)) : '') +
@@ -266,7 +266,7 @@
         html += '<div class="zb-actions mt-2" style="padding:8px 0;background:none;border:none;">' + zb.actionsHtml(c) + '</div>';
       }
 
-      html += '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid #e9ecef;">' +
+      html += '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid var(--bs-border-color);">' +
           '<a href="' + fiche + '" class="btn btn-outline-info btn-sm" title="Fiche appareil">' + zi('card') + '</a>' +
           '<button class="btn btn-outline-warning btn-sm ipd-poll" data-id="' + esc(d.id) + '" title="Relever maintenant">' + zi('refresh') + '</button>' +
           (haOn ? '<button class="btn btn-outline-warning btn-sm ipd-disc" data-id="' + esc(d.id) + '" title="MQTT Discover (Home Assistant)">' + zi('mqtt') + '</button>' : '') +

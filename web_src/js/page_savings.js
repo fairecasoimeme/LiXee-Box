@@ -94,7 +94,7 @@
     var gauge =
       '<div class="position-relative mb-1" style="height:14px;">' +
         '<div class="d-flex h-100 rounded overflow-hidden">' +
-          '<div style="width:70%;background:#d5f5e3;"></div><div style="width:20%;background:#fdebd0;"></div><div style="width:10%;background:#fadbd8;"></div>' +
+          '<div style="width:70%;background:rgba(39,174,96,.22);"></div><div style="width:20%;background:rgba(214,137,16,.25);"></div><div style="width:10%;background:rgba(192,57,43,.25);"></div>' +
         '</div>' +
         '<div class="position-absolute top-0 h-100 rounded" style="left:0;width:' + pct + '%;background:' + c + ';opacity:0.85;"></div>' +
       '</div>' +
@@ -446,7 +446,7 @@
       (v.mode === 'month' ? '<div class="small text-muted">Comparaison au mois précédent : la box n\'a pas encore un an d\'historique.</div>' : '') +
       canvas('sv-dju-v', 150) +
       '<div class="row g-2 mt-1">' + tiles.map(function(t) {
-        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:#f4f6f7;"><div class="small text-muted">' + t[0] + '</div>' +
+        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:var(--bs-tertiary-bg);"><div class="small text-muted">' + t[0] + '</div>' +
                '<div class="fw-semibold">' + t[1] + '</div></div></div>';
       }).join('') + '</div></div><hr class="my-3">';
   }
@@ -531,7 +531,7 @@
     }
     if (tiles.length) {
       b += '<div class="row g-2 mb-1">' + tiles.map(function(t) {
-        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:#f4f6f7;"><div class="small text-muted">' + t[0] + '</div>' +
+        return '<div class="col"><div class="rounded-3 p-2 h-100" style="background:var(--bs-tertiary-bg);"><div class="small text-muted">' + t[0] + '</div>' +
                '<div class="fs-5 fw-semibold">' + t[1] + '</div>' + (t[2] ? '<div class="small text-muted">' + t[2] + '</div>' : '') + '</div></div>';
       }).join('') + '</div>';
     }

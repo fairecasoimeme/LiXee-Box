@@ -27,21 +27,21 @@
 
   var CSS =
     '<style>' +
-    '.zb-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}' +
+    '.zb-card{background:var(--bs-body-bg);border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}' +
     '.zb-head{padding:12px 16px;display:flex;align-items:center;gap:10px}' +
-    '.zb-head a{color:#222;text-decoration:none;font-weight:600;font-size:15px;display:flex;align-items:center;gap:10px;min-width:0;flex:1}' +
+    '.zb-head a{color:var(--bs-body-color);text-decoration:none;font-weight:600;font-size:15px;display:flex;align-items:center;gap:10px;min-width:0;flex:1}' +
     '.zb-head a:hover{color:#6c757d}' +
     '.zb-head img{height:48px;width:48px;object-fit:contain;flex-shrink:0}' +
     '.zb-name{overflow:hidden;text-overflow:ellipsis}' +
-    '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:#6c757d;background:#f1f3f5;border-radius:10px;padding:3px 8px}' +
+    '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:#6c757d;background:var(--bs-tertiary-bg);border-radius:10px;padding:3px 8px}' +
     '.zb-radio{display:inline-flex;cursor:help}.zb-radio svg{width:18px;height:18px;fill:#0F70B7}#zb-radio svg{width:20px;height:20px}.zb-radio:empty{display:none}' +
     '.zb-body{padding:8px 16px}' +
-    '.zb-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #e9ecef;gap:8px}' +
+    '.zb-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--bs-border-color);gap:8px}' +
     '.zb-row:last-child{border-bottom:none}' +
     '.zb-attr{color:#6c757d;font-size:13px;font-weight:500}' +
-    '.zb-val{font-family:"Courier New",monospace;font-size:14px;font-weight:600;color:#212529;text-align:right;word-break:break-all}' +
+    '.zb-val{font-family:"Courier New",monospace;font-size:14px;font-weight:600;color:var(--bs-body-color);text-align:right;word-break:break-all}' +
     '.zb-unit{color:#adb5bd;font-size:12px;margin-left:4px}' +
-    '.zb-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;background:#f8f9fa;border-top:1px solid #e9ecef}' +
+    '.zb-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;background:var(--bs-tertiary-bg);border-top:1px solid var(--bs-border-color)}' +
     '.zb-actions:empty{display:none}' +
     '.zb-temps{display:flex;flex-wrap:wrap;gap:8px;width:100%}' +
     '.zb-temps .input-group{width:auto;flex-wrap:nowrap}' +
@@ -53,17 +53,17 @@
     '.zb-cover input{flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent;accent-color:#0F70B7;height:24px;cursor:pointer}' +
     '.zb-cover-val{font-family:"Courier New",monospace;font-size:13px;font-weight:600;min-width:44px;text-align:right}' +
     '.zb-changed{animation:zbFlash 2s ease-out}' +
-    '@keyframes zbFlash{0%{background-color:#fff3cd}100%{background-color:transparent}}' +
+    '@keyframes zbFlash{0%{background-color:rgba(255,193,7,.3)}100%{background-color:transparent}}' +
     '.zb-badge{color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-family:monospace}' +
-    '.zb-info td:first-child{font-weight:600;color:#555;width:40%}' +
+    '.zb-info td:first-child{font-weight:600;color:var(--bs-secondary-color);width:40%}' +
     '.zb-info td:last-child{font-family:"Courier New",monospace;text-align:right;word-break:break-all}' +
     '.zb-gauge{height:150px}' +
     // Page Zigbee (configDevices / configZigbee de la LiXee-Box)
     '.zbc-cont{padding:8px}' +
-    '.zbc-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);transition:transform .2s,box-shadow .2s;overflow:hidden;height:100%;display:flex;flex-direction:column}' +
+    '.zbc-card{background:var(--bs-body-bg);border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);transition:transform .2s,box-shadow .2s;overflow:hidden;height:100%;display:flex;flex-direction:column}' +
     '.zbc-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
-    '.zbc-head{background:#fff;padding:12px 16px;display:flex;align-items:center;gap:8px}' +
-    '.zbc-head a{color:#222;text-decoration:none;font-weight:600;font-size:14px;display:flex;align-items:center;flex:1;min-width:0}' +
+    '.zbc-head{background:var(--bs-body-bg);padding:12px 16px;display:flex;align-items:center;gap:8px}' +
+    '.zbc-head a{color:var(--bs-body-color);text-decoration:none;font-weight:600;font-size:14px;display:flex;align-items:center;flex:1;min-width:0}' +
     '.zbc-head a:hover{color:#6c757d;opacity:.95}' +
     '.zbc-head img{height:64px;margin-right:8px;flex-shrink:0}' +
     '.zbc-body{padding:12px 16px;flex:1;display:flex;flex-direction:column}' +
@@ -71,7 +71,7 @@
     '.zbc-k{color:#6c757d;font-weight:500}' +
     '.zbc-v{font-family:"Courier New",monospace;text-align:right}' +
     '.zbc-v a{cursor:pointer;color:inherit}' +
-    '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid #e9ecef}' +
+    '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid var(--bs-border-color)}' +
     '.zbc-btns .btn{padding:6px 10px;display:inline-flex;align-items:center;justify-content:center}' +
     '.zbc-btns .btn svg{width:16px;height:16px;flex-shrink:0}' +
     '@media(max-width:576px){.zbc-card{border-radius:10px}.zbc-head{padding:10px 12px}.zbc-head a{font-size:13px}.zbc-btns{justify-content:center}.zbc-btns .btn{padding:5px 8px}.zbc-btns .btn svg{width:14px;height:14px}}' +
@@ -777,9 +777,11 @@
           return;
         }
         try {
+          var tc = A.themeColors();
           var opt = {
             id: g.id, value: Math.min(Math.max(v, min), max), min: min, max: max,
-            label: s.u, relativeGaugeSize: true, gaugeWidthScale: 0.6, decimals: (v % 1) ? 1 : 0
+            label: s.u, relativeGaugeSize: true, gaugeWidthScale: 0.6, decimals: (v % 1) ? 1 : 0,
+            valueFontColor: tc.gaugeValue, labelFontColor: tc.gaugeLabel, gaugeColor: tc.gaugeBg
           };
           if (s.j === 'battery') opt.levelColors = ['#dc3545', '#f9c802', '#28a745'];
           else opt.pointer = true;

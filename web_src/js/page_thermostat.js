@@ -94,7 +94,7 @@
       stat = t.actualOn ? act + ' (' + t.duty + '%)' : 'R&eacute;gule';
     }
 
-    var bs = 'display:inline-flex;align-items:center;gap:4px;background:#f5f6f8;border-radius:14px;padding:3px 8px;font-size:11px;color:#495057;white-space:nowrap;';
+    var bs = 'display:inline-flex;align-items:center;gap:4px;background:var(--bs-tertiary-bg);border-radius:14px;padding:3px 8px;font-size:11px;color:var(--bs-secondary-color);white-space:nowrap;';
     var ig = '#6c757d';
     var icP = "<svg width='13' height='13' viewBox='0 0 16 16' fill='" + ig + "'><path d='" + ICON_PERSON + "'/></svg>";
     var icD = "<svg width='13' height='13' viewBox='0 0 16 16' fill='" + ig + "'>" + ICON_DOOR + "</svg>";
@@ -135,7 +135,7 @@
     h += "<div style='margin-top:8px;line-height:0;'>" + icon + '</div>';
     h += "<div style='margin-top:4px;font-size:12px;color:#888;'>" + stat + '</div>';
     h += '</div></div>';
-    h += "<div style='text-align:center;font-size:13px;color:#6c757d;margin-top:2px;'>Actuelle : <b style='color:#343a40;'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
+    h += "<div style='text-align:center;font-size:13px;color:#6c757d;margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
     h += "<div style='display:flex;justify-content:center;align-items:center;gap:24px;margin-top:8px;'>";
     h += "<button class='btn btn-outline-secondary' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",-0.5)'>&minus;</button>";
     h += "<button class='btn btn-outline-secondary' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",0.5)'>+</button></div>";
@@ -143,19 +143,19 @@
       var hm = t.heating ? 1 : 0;
       var mb = function(x, l) {
         var on = (hm == x);
-        return "<button onclick='tMode(" + t.id + ',' + x + ")' style='flex:1;border:1px solid #dee2e6;background:" + (on ? (x ? '#e67e22' : '#2980b9') : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
+        return "<button onclick='tMode(" + t.id + ',' + x + ")' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? (x ? '#e67e22' : '#2980b9') : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
       };
       h += "<div style='display:flex;border-radius:8px;overflow:hidden;margin-top:12px;'>" + mb(1, 'Chaud') + mb(0, 'Froid') + '</div>';
     }
     var fm = t.forceMode || 0;
     var fb = function(m, l) {
       var on = (fm == m);
-      return "<button onclick='tForce(" + t.id + ',' + m + ")' style='flex:1;border:1px solid #dee2e6;background:" + (on ? '#6c757d' : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
+      return "<button onclick='tForce(" + t.id + ',' + m + ")' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? '#6c757d' : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
     };
     var fr = fb(0, 'Auto') + fb(1, 'Marche') + fb(2, 'Arr&ecirc;t');
     if (t.heating) {
       var gon = (t.frostMode == 1);
-      fr += "<button onclick='tFrost(" + t.id + ',' + (gon ? 0 : 1) + ")' title='Bascule la consigne sur le hors-gel' style='flex:1;border:1px solid #dee2e6;background:" + (gon ? '#5dade2' : '#fff') + ';color:' + (gon ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>Hors-gel</button>";
+      fr += "<button onclick='tFrost(" + t.id + ',' + (gon ? 0 : 1) + ")' title='Bascule la consigne sur le hors-gel' style='flex:1;border:1px solid var(--bs-border-color);background:" + (gon ? '#5dade2' : '#fff') + ';color:' + (gon ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>Hors-gel</button>";
     }
     h += "<div style='display:flex;border-radius:8px;overflow:hidden;margin-top:8px;'>" + fr + '</div>';
     h += "<div style='display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:6px;margin-top:10px;overflow-x:auto;'>" + b + '</div>';
@@ -193,10 +193,10 @@
   // Config -> Thermostat (handleConfigThermostats)
   // ==========================================================================
   var CFG_CSS = '<style>' +
-    '.config-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08);transition:transform .2s,box-shadow .2s;height:100%}' +
+    '.config-card{background:var(--bs-body-bg);border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08);transition:transform .2s,box-shadow .2s;height:100%}' +
     '.config-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,0.12)}' +
     '.config-card table td{padding:6px 4px;border:none}' +
-    '.config-card .btn-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid #e9ecef}' +
+    '.config-card .btn-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--bs-border-color)}' +
     '.config-card .btn{padding:6px 10px;display:inline-flex;align-items:center;justify-content:center}' +
     '.config-card .btn svg{width:16px;height:16px;flex-shrink:0}' +
     '</style>';
@@ -240,11 +240,11 @@
         h += '<tr><td style="color:#6c757d;">Ouvertures</td><td style="text-align:right;">' + (t.openSensors || []).length + '</td></tr>';
         h += '</table>';
         if ((t.customPresets || []).length) {
-          h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e9ecef;font-size:12px;">';
+          h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--bs-border-color);font-size:12px;">';
           h += '<div style="color:#6c757d;margin-bottom:4px;">Presets personnalis&eacute;s (Matter)</div>';
           t.customPresets.forEach(function(p) {
             var on = (p.handle === t.activeCustomHandle);
-            h += '<div style="display:flex;justify-content:space-between;' + (on ? 'font-weight:600;color:#5dade2;' : 'color:#495057;') + '">' +
+            h += '<div style="display:flex;justify-content:space-between;' + (on ? 'font-weight:600;color:#5dade2;' : 'color:var(--bs-secondary-color);') + '">' +
                  '<span>' + esc(p.name) + (on ? ' &#9679;' : '') + '</span><span>' + Number(p.setpoint).toFixed(1) + ' &deg;C</span></div>';
           });
           h += '</div>';
@@ -350,7 +350,7 @@
     return out;
   }
   function schedRowHtml(p) {
-    var h = "<div class='sched-row d-flex flex-wrap align-items-center gap-2 mb-2' style='border:1px solid #dee2e6;border-radius:8px;padding:8px;'>";
+    var h = "<div class='sched-row d-flex flex-wrap align-items-center gap-2 mb-2' style='border:1px solid var(--bs-border-color);border-radius:8px;padding:8px;'>";
     h += "<div class='btn-group btn-group-sm' role='group'>";
     for (var d = 1; d <= 7; d++) {
       var on = p.days.indexOf(String(d)) >= 0;
@@ -432,7 +432,7 @@
     h += "<button type='button' class='btn btn-sm btn-outline-primary' id='schedAdd'>+ Ajouter une plage</button>";
     h += "<div class='form-text'>Pour chaque plage, cochez les <b>jours</b> puis l'heure de d&eacute;but et de fin (d&eacute;but = fin : toute la journ&eacute;e ; une plage peut passer minuit). La zone r&eacute;gule uniquement pendant ces plages (le hors-gel reste actif).</div></div>";
     h += "<div id='tarifRow' style='display:none;'><label class='form-label'>P&eacute;riodes tarifaires actives</label>" +
-         "<div style='border:1px solid #dee2e6;border-radius:8px;padding:10px;'>" + tariffChecks(opts, t.tariffPeriods) + '</div>' +
+         "<div style='border:1px solid var(--bs-border-color);border-radius:8px;padding:10px;'>" + tariffChecks(opts, t.tariffPeriods) + '</div>' +
          "<div class='form-text'>La zone r&eacute;gule pendant les p&eacute;riodes <b>coch&eacute;es</b> (le hors-gel reste actif). " +
          'Les p&eacute;riodes propos&eacute;es d&eacute;pendent de votre abonnement Linky (Base, HC/HP, Tempo Bleu/Blanc/Rouge).</div></div>';
     h += '</div>';
@@ -444,7 +444,7 @@
     h += "<label class='form-label'>" + IC_PLUG + "Appareil pilot&eacute; principal</label><select class='form-select' id='actSel'>" + deviceOptions(opts.actuators, t.actuatorIEEE) + '</select>';
     h += "<div class='form-text mb-3'>Prise, relais, climatiseur ou radiateur fil pilote qui chauffe / refroidit la zone. C'est lui qui d&eacute;finit les actions ci-dessous.</div>";
     h += "<label class='form-label'>" + IC_PLUG + "Prises suppl&eacute;mentaires <span class='text-muted'>(optionnel)</span></label>" +
-         "<div id='xactBox' style='border:1px solid #dee2e6;border-radius:8px;padding:10px;margin-bottom:4px;'>" +
+         "<div id='xactBox' style='border:1px solid var(--bs-border-color);border-radius:8px;padding:10px;margin-bottom:4px;'>" +
          deviceChecks(opts.actuators, 'xact', t.actuatorsExtra, null, 'Aucune prise suppl&eacute;mentaire disponible.') + '</div>';
     h += "<div class='form-text mb-3'>Prises/relais pilot&eacute;s <b>en parall&egrave;le</b> du principal (m&ecirc;me marche/arr&ecirc;t). Utile pour chauffer une zone avec plusieurs appareils.</div>";
     h += "<div id='climWarn' class='alert alert-warning py-2 small mb-3' style='display:none;'>&#9888;&#65039; <b>Climatiseur / PAC air-air</b> : ne le pilotez pas comme une simple prise on/off. Couper l'alimentation d'un compresseur en marche (plut&ocirc;t que de lui envoyer sa commande Arr&ecirc;t) peut l'endommager et d&eacute;clencher ses s&eacute;curit&eacute;s. V&eacute;rifiez que l'action <b>Froid</b> ci-dessous pilote bien la t&eacute;l&eacute;commande/API de la clim, pas une coupure de courant.</div>";
@@ -467,7 +467,7 @@
     h += "<input class='form-control' type='number' step='0.5' id='thUnocc' value='" + Number(t.heating ? t.unoccupiedTemp : t.unoccupiedCoolTemp).toFixed(1) + "'>";
     h += "<div class='form-text'>Si activ&eacute; : en l'absence de pr&eacute;sence, la zone chauffe (ou refroidit, selon le mode) vers cette consigne r&eacute;duite au lieu d'&ecirc;tre coup&eacute;e &mdash; le hors-gel reste prioritaire en chauffage. D&eacute;sactiv&eacute; par d&eacute;faut (comportement historique : coupure compl&egrave;te en l'absence de pr&eacute;sence). R&eacute;glable aussi via Matter (UnoccupiedHeatingSetpoint / UnoccupiedCoolingSetpoint) ou l'API.</div></div>";
     h += "<label class='form-label'>" + IC_DOOR + "Capteurs d'ouverture <span class='text-muted'>(optionnel, plusieurs possibles)</span></label>" +
-         "<div style='border:1px solid #dee2e6;border-radius:8px;padding:10px;'>" +
+         "<div style='border:1px solid var(--bs-border-color);border-radius:8px;padding:10px;'>" +
          deviceChecks(opts.contacts, 'open', t.openSensors, null, "Aucun capteur d'ouverture d&eacute;tect&eacute;.") + '</div>';
     h += "<div class='form-text'>Si une porte / fen&ecirc;tre est ouverte, la chauffe est suspendue.</div></div>";
 

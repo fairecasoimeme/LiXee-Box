@@ -59,7 +59,7 @@
       libPromises[src] = new Promise(function(resolve, reject) {
         var s = document.createElement('script');
         s.src = src;
-        s.onload = resolve;
+        s.onload = function() { if (/chart\.umd/.test(src)) applyChartTheme(); resolve(); };
         s.onerror = function() { delete libPromises[src]; reject(new Error(src)); };
         document.head.appendChild(s);
       });
@@ -74,6 +74,49 @@
   }
   var CHART_LIBS = ['js/raphael-min.js', 'js/justgage.min.js', 'js/morris.min.js',
                     'js/chart.umd.min.js', 'js/chart-zoom.min.js'];
+
+  // Theme clair / sombre (#146). index.html le pose avant l'affichage ; le
+  // choix est propre a ce navigateur (localStorage lxTheme : auto | light |
+  // dark, reglable dans Config generale > Interface).
+  function themePref() {
+    try { return localStorage.getItem('lxTheme') || 'auto'; } catch (e) { return 'auto'; }
+  }
+  function isDark() { return document.documentElement.getAttribute('data-bs-theme') === 'dark'; }
+  // Couleurs passees en options aux graphiques, que le CSS ne touche pas :
+  // Chart.js (textes, quadrillage), JustGage et Morris (SVG Raphael)
+  function themeColors() {
+    var d = isDark();
+    return {
+      text: d ? '#adb5bd' : '#666', grid: d ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)',
+      gaugeValue: d ? '#f8f9fa' : '#010101', gaugeLabel: d ? '#adb5bd' : '#b3b3b3', gaugeBg: d ? '#343a40' : '#edebeb',
+      cardBg: d ? '#212529' : '#ffffff', donutLabel: d ? '#dee2e6' : '#000000'
+    };
+  }
+  function applyChartTheme() {
+    if (!window.Chart || !Chart.defaults) return;
+    var c = themeColors();
+    Chart.defaults.color = c.text;
+    Chart.defaults.borderColor = c.grid;
+  }
+  function applyTheme(pref) {
+    var dark = pref === 'dark' ||
+      (pref === 'auto' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var changed = isDark() !== dark;
+    document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+    applyChartTheme();
+    if (changed && document.getElementById('page-content')) navigate();   // jauges, camembert et graphiques redessines
+  }
+  function setThemePref(pref) {
+    try { localStorage.setItem('lxTheme', pref); } catch (e) {}
+    applyTheme(pref);
+  }
+  // Mode automatique : suit le reglage clair / sombre de l'appareil
+  if (window.matchMedia) {
+    var themeMq = window.matchMedia('(prefers-color-scheme: dark)');
+    var onThemeMq = function() { if (themePref() === 'auto') applyTheme('auto'); };
+    if (themeMq.addEventListener) themeMq.addEventListener('change', onThemeMq);
+    else if (themeMq.addListener) themeMq.addListener(onThemeMq);
+  }
 
   // Parametres de la route courante : "#files?dir=config" -> {dir:'config'}
   var routeParams = {};
@@ -130,6 +173,9 @@
     uiSaveBar: uiSaveBar,
     uiDangerZone: uiDangerZone,
     uiSubnav: uiSubnav,
+    themeColors: themeColors,
+    themePref: themePref,
+    setThemePref: setThemePref,
     postJSON: postJSON,
     apiErrorText: apiErrorText,
     apiErrorMsg: apiErrorMsg,
@@ -978,10 +1024,10 @@
   // Tableau de repartition (summary.breakdown), au format de getDatasPower de
   // la LiXee-Box : carre de couleur, energie, cout, puis le total. Le serveur
   // ne transmet que les lignes a afficher (index et sous-compteurs non nuls).
-  var BD_ICON_BOLT = "<svg fill='#000000' style='width:16px;' width='24px' height='24px' viewBox='-3.2 -3.2 38.40 38.40' version='1.1' xmlns='http://www.w3.org/2000/svg' stroke='#000000'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round' stroke='#CCCCCC' stroke-width='0.384'></g><g id='SVGRepo_iconCarrier'> <path d='M18.605 2.022v0zM18.605 2.022l-2.256 11.856 8.174 0.027-11.127 16.072 2.257-13.043-8.174-0.029zM18.606 0.023c-0.054 0-0.108 0.002-0.161 0.006-0.353 0.028-0.587 0.147-0.864 0.333-0.154 0.102-0.295 0.228-0.419 0.373-0.037 0.043-0.071 0.088-0.103 0.134l-11.207 14.832c-0.442 0.607-0.508 1.407-0.168 2.076s1.026 1.093 1.779 1.099l5.773 0.042-1.815 10.694c-0.172 0.919 0.318 1.835 1.18 2.204 0.257 0.11 0.527 0.163 0.793 0.163 0.629 0 1.145-0.294 1.533-0.825l11.22-16.072c0.442-0.607 0.507-1.408 0.168-2.076-0.34-0.669-1.026-1.093-1.779-1.098l-5.773-0.010 1.796-9.402c0.038-0.151 0.057-0.308 0.057-0.47 0-1.082-0.861-1.964-1.939-1.999-0.024-0.001-0.047-0.001-0.071-0.001v0z'></path> </g></svg>";
-  var BD_ICON_COIN = "<svg style='width:16px;' width='24px' height='24px' viewBox='0 0 1024 1024' class='icon' version='1.1' xmlns='http://www.w3.org/2000/svg' fill='#000000'><g id='SVGRepo_bgCarrier' stroke-width='0'/><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'/><g id='SVGRepo_iconCarrier'><path d='M951.87 253.86c0-82.18-110.05-144.14-256-144.14s-256 61.96-256 144.14c0 0.73 0.16 1.42 0.18 2.14h-0.18v109.71h73.14v-9.06c45.77 25.81 109.81 41.33 182.86 41.33 67.39 0 126.93-13.33 171.71-35.64 6.94 7.18 11.15 14.32 11.15 20.58 0 28.25-72.93 70.98-182.86 70.98h-73.12v73.14h73.12c67.4 0 126.96-13.33 171.74-35.65 6.95 7.17 11.11 14.31 11.11 20.6 0 28.27-72.93 71-182.86 71l-25.89 0.12c-15.91 0.14-31.32 0.29-46.34-0.11l-1.79 73.11c8.04 0.2 16.18 0.27 24.48 0.27 7.93 0 16-0.05 24.2-0.12l25.34-0.12c67.44 0 127.02-13.35 171.81-35.69 6.97 7.23 11.04 14.41 11.04 20.62 0 28.27-72.93 71-182.86 71h-73.12v73.14h73.12c67.44 0 127.01-13.35 171.81-35.69 6.98 7.22 11.05 14.4 11.05 20.62 0 28.27-72.93 71-182.86 71h-73.12v73.14h73.12c145.95 0 256-61.96 256-144.14 0-0.68-0.09-1.45-0.11-2.14h0.11V256h-0.18c0.03-0.72 0.2-1.42 0.2-2.14z m-438.86 0c0-28.27 72.93-71 182.86-71s182.86 42.73 182.86 71c0 28.25-72.93 70.98-182.86 70.98s-182.86-42.73-182.86-70.98z' fill='currentColor'/><path d='M330.15 365.71c-145.95 0-256 61.96-256 144.14 0 0.73 0.16 1.42 0.18 2.14h-0.18v256c0 82.18 110.05 144.14 256 144.14s256-61.96 256-144.14V512h-0.18c0.02-0.72 0.18-1.42 0.18-2.14 0-82.18-110.05-144.15-256-144.15zM147.29 638.93c0-6.32 4.13-13.45 11.08-20.62 44.79 22.33 104.36 35.67 171.78 35.67 67.39 0 126.93-13.33 171.71-35.64 6.94 7.18 11.15 14.32 11.15 20.58 0 28.25-72.93 70.98-182.86 70.98s-182.86-42.72-182.86-70.97z m182.86-200.07c109.93 0 182.86 42.73 182.86 71 0 28.25-72.93 70.98-182.86 70.98s-182.86-42.73-182.86-70.98c0-28.27 72.93-71 182.86-71z m0 400.14c-109.93 0-182.86-42.73-182.86-71 0-6.29 4.17-13.43 11.11-20.6 44.79 22.32 104.34 35.66 171.75 35.66 67.4 0 126.96-13.33 171.74-35.65 6.95 7.17 11.11 14.31 11.11 20.6 0.01 28.26-72.92 70.99-182.85 70.99z' fill='currentColor'/></g></svg>";
-  var BD_ICON_SOLAR = "<svg fill='#000000' style='width:16px;' width='24px' height='24px' viewBox='0 -64 640 640' xmlns='http://www.w3.org/2000/svg'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'></g><g id='SVGRepo_iconCarrier'><path d='M431.98 448.01l-47.97.05V416h-128v32.21l-47.98.05c-8.82.01-15.97 7.16-15.98 15.99l-.05 31.73c-.01 8.85 7.17 16.03 16.02 16.02l223.96-.26c8.82-.01 15.97-7.16 15.98-15.98l.04-31.73c.01-8.85-7.17-16.03-16.02-16.02zM585.2 26.74C582.58 11.31 568.99 0 553.06 0H86.93C71 0 57.41 11.31 54.79 26.74-3.32 369.16.04 348.08.03 352c-.03 17.32 14.29 32 32.6 32h574.74c18.23 0 32.51-14.56 32.59-31.79.02-4.08 3.35 16.95-54.76-325.47zM259.83 64h120.33l9.77 96H250.06l9.77-96zm-75.17 256H71.09L90.1 208h105.97l-11.41 112zm16.29-160H98.24l16.29-96h96.19l-9.77 96zm32.82 160l11.4-112h149.65l11.4 112H233.77zm195.5-256h96.19l16.29 96H439.04l-9.77-96zm26.06 256l-11.4-112H549.9l19.01 112H455.33z'></path></g></svg>";
-  var BD_ICON_FLAME = "<svg fill='#000000' style='width:16px;' width='24px' height='24px' viewBox='0 0 32 32' version='1.1' xmlns='http://www.w3.org/2000/svg'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'></g><g id='SVGRepo_iconCarrier'> <title>flame-symbol</title> <path d='M10.375 7.562c0 5.625 5.625 6.563 5.625 11.25 0 1.875-1.875 4.687-4.687 4.687s-4.687-2.813-2.813-7.5c-2.813 1.875-3.75 3.75-3.75 5.625 0 4.688 4.687 9.375 11.25 9.375s11.25-2.812 11.25-8.438c0.042-8.32-9.587-11.1-12.188-15-1.875-2.813-0.937-4.688 0.937-6.563-3.75 0.938-5.625 3.563-5.625 6.563v0z'></path> </g></svg>";
+  var BD_ICON_BOLT = "<svg fill='currentColor' style='width:16px;' width='24px' height='24px' viewBox='-3.2 -3.2 38.40 38.40' version='1.1' xmlns='http://www.w3.org/2000/svg' stroke='currentColor'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round' stroke='#CCCCCC' stroke-width='0.384'></g><g id='SVGRepo_iconCarrier'> <path d='M18.605 2.022v0zM18.605 2.022l-2.256 11.856 8.174 0.027-11.127 16.072 2.257-13.043-8.174-0.029zM18.606 0.023c-0.054 0-0.108 0.002-0.161 0.006-0.353 0.028-0.587 0.147-0.864 0.333-0.154 0.102-0.295 0.228-0.419 0.373-0.037 0.043-0.071 0.088-0.103 0.134l-11.207 14.832c-0.442 0.607-0.508 1.407-0.168 2.076s1.026 1.093 1.779 1.099l5.773 0.042-1.815 10.694c-0.172 0.919 0.318 1.835 1.18 2.204 0.257 0.11 0.527 0.163 0.793 0.163 0.629 0 1.145-0.294 1.533-0.825l11.22-16.072c0.442-0.607 0.507-1.408 0.168-2.076-0.34-0.669-1.026-1.093-1.779-1.098l-5.773-0.010 1.796-9.402c0.038-0.151 0.057-0.308 0.057-0.47 0-1.082-0.861-1.964-1.939-1.999-0.024-0.001-0.047-0.001-0.071-0.001v0z'></path> </g></svg>";
+  var BD_ICON_COIN = "<svg style='width:16px;' width='24px' height='24px' viewBox='0 0 1024 1024' class='icon' version='1.1' xmlns='http://www.w3.org/2000/svg' fill='currentColor'><g id='SVGRepo_bgCarrier' stroke-width='0'/><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'/><g id='SVGRepo_iconCarrier'><path d='M951.87 253.86c0-82.18-110.05-144.14-256-144.14s-256 61.96-256 144.14c0 0.73 0.16 1.42 0.18 2.14h-0.18v109.71h73.14v-9.06c45.77 25.81 109.81 41.33 182.86 41.33 67.39 0 126.93-13.33 171.71-35.64 6.94 7.18 11.15 14.32 11.15 20.58 0 28.25-72.93 70.98-182.86 70.98h-73.12v73.14h73.12c67.4 0 126.96-13.33 171.74-35.65 6.95 7.17 11.11 14.31 11.11 20.6 0 28.27-72.93 71-182.86 71l-25.89 0.12c-15.91 0.14-31.32 0.29-46.34-0.11l-1.79 73.11c8.04 0.2 16.18 0.27 24.48 0.27 7.93 0 16-0.05 24.2-0.12l25.34-0.12c67.44 0 127.02-13.35 171.81-35.69 6.97 7.23 11.04 14.41 11.04 20.62 0 28.27-72.93 71-182.86 71h-73.12v73.14h73.12c67.44 0 127.01-13.35 171.81-35.69 6.98 7.22 11.05 14.4 11.05 20.62 0 28.27-72.93 71-182.86 71h-73.12v73.14h73.12c145.95 0 256-61.96 256-144.14 0-0.68-0.09-1.45-0.11-2.14h0.11V256h-0.18c0.03-0.72 0.2-1.42 0.2-2.14z m-438.86 0c0-28.27 72.93-71 182.86-71s182.86 42.73 182.86 71c0 28.25-72.93 70.98-182.86 70.98s-182.86-42.73-182.86-70.98z' fill='currentColor'/><path d='M330.15 365.71c-145.95 0-256 61.96-256 144.14 0 0.73 0.16 1.42 0.18 2.14h-0.18v256c0 82.18 110.05 144.14 256 144.14s256-61.96 256-144.14V512h-0.18c0.02-0.72 0.18-1.42 0.18-2.14 0-82.18-110.05-144.15-256-144.15zM147.29 638.93c0-6.32 4.13-13.45 11.08-20.62 44.79 22.33 104.36 35.67 171.78 35.67 67.39 0 126.93-13.33 171.71-35.64 6.94 7.18 11.15 14.32 11.15 20.58 0 28.25-72.93 70.98-182.86 70.98s-182.86-42.72-182.86-70.97z m182.86-200.07c109.93 0 182.86 42.73 182.86 71 0 28.25-72.93 70.98-182.86 70.98s-182.86-42.73-182.86-70.98c0-28.27 72.93-71 182.86-71z m0 400.14c-109.93 0-182.86-42.73-182.86-71 0-6.29 4.17-13.43 11.11-20.6 44.79 22.32 104.34 35.66 171.75 35.66 67.4 0 126.96-13.33 171.74-35.65 6.95 7.17 11.11 14.31 11.11 20.6 0.01 28.26-72.92 70.99-182.85 70.99z' fill='currentColor'/></g></svg>";
+  var BD_ICON_SOLAR = "<svg fill='currentColor' style='width:16px;' width='24px' height='24px' viewBox='0 -64 640 640' xmlns='http://www.w3.org/2000/svg'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'></g><g id='SVGRepo_iconCarrier'><path d='M431.98 448.01l-47.97.05V416h-128v32.21l-47.98.05c-8.82.01-15.97 7.16-15.98 15.99l-.05 31.73c-.01 8.85 7.17 16.03 16.02 16.02l223.96-.26c8.82-.01 15.97-7.16 15.98-15.98l.04-31.73c.01-8.85-7.17-16.03-16.02-16.02zM585.2 26.74C582.58 11.31 568.99 0 553.06 0H86.93C71 0 57.41 11.31 54.79 26.74-3.32 369.16.04 348.08.03 352c-.03 17.32 14.29 32 32.6 32h574.74c18.23 0 32.51-14.56 32.59-31.79.02-4.08 3.35 16.95-54.76-325.47zM259.83 64h120.33l9.77 96H250.06l9.77-96zm-75.17 256H71.09L90.1 208h105.97l-11.41 112zm16.29-160H98.24l16.29-96h96.19l-9.77 96zm32.82 160l11.4-112h149.65l11.4 112H233.77zm195.5-256h96.19l16.29 96H439.04l-9.77-96zm26.06 256l-11.4-112H549.9l19.01 112H455.33z'></path></g></svg>";
+  var BD_ICON_FLAME = "<svg fill='currentColor' style='width:16px;' width='24px' height='24px' viewBox='0 0 32 32' version='1.1' xmlns='http://www.w3.org/2000/svg'><g id='SVGRepo_bgCarrier' stroke-width='0'></g><g id='SVGRepo_tracerCarrier' stroke-linecap='round' stroke-linejoin='round'></g><g id='SVGRepo_iconCarrier'> <title>flame-symbol</title> <path d='M10.375 7.562c0 5.625 5.625 6.563 5.625 11.25 0 1.875-1.875 4.687-4.687 4.687s-4.687-2.813-2.813-7.5c-2.813 1.875-3.75 3.75-3.75 5.625 0 4.688 4.687 9.375 11.25 9.375s11.25-2.812 11.25-8.438c0.042-8.32-9.587-11.1-12.188-15-1.875-2.813-0.937-4.688 0.937-6.563-3.75 0.938-5.625 3.563-5.625 6.563v0z'></path> </g></svg>";
   function bdValueKwh(wh) {                                            // getValuekWh
     var n = Math.round(num(wh)), a = Math.abs(n);
     if (a >= 1000000) return (n < 0 ? '-' : '') + (a / 1000000).toFixed(2) + ' MWh';
@@ -1047,7 +1093,7 @@
     if (nbDays < 2) return '';
     var projWh = num(wh) / nbDays * 30;
     var pe = (projEur != null && isFinite(Number(projEur))) ? Number(projEur) : num(totalEur) / nbDays * 30;
-    return '<div style="font-size:10px;color:#666;">Projection : ~' + fmtWh(projWh) + ' / ~' + fmtNum(pe, 2) + ' &euro;</div>';
+    return '<div style="font-size:10px;color:var(--bs-secondary-color);">Projection : ~' + fmtWh(projWh) + ' / ~' + fmtNum(pe, 2) + ' &euro;</div>';
   }
   // Barre de budget : vert < 75 %, orange < 100 %, rouge au-dela
   function budgetBarHtml(totalEur, budget, pct) {
@@ -1057,7 +1103,7 @@
     var color = p < 75 ? '#27ae60' : (p < 100 ? '#f39c12' : '#e74c3c');
     var w = Math.max(0, Math.min(p, 100));
     return '<div style="margin-top:3px;" title="Budget">' +
-             '<div style="background:#eee;border-radius:3px;height:8px;width:100%;">' +
+             '<div style="background:var(--bs-tertiary-bg);border-radius:3px;height:8px;width:100%;">' +
                '<div style="background:' + color + ';border-radius:3px;height:100%;width:' + w.toFixed(0) + '%;"></div>' +
              '</div>' +
              '<span style="font-size:10px;">Budget : ' + fmtNum(totalEur, 2) + ' / ' + fmtNum(budget, 0) + ' &euro; (' + fmtNum(p, 0) + ' %)</span> ' +
@@ -1084,7 +1130,7 @@
         html += '<p class="text-muted">En attente de données du ZLinky...</p>';
       } else {
         html += '<table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:4px;">' +
-                '<tr style="border-bottom:1px solid #eee;"><th></th><th>kWh</th><th>&euro;</th></tr>';
+                '<tr style="border-bottom:1px solid var(--bs-border-color);"><th></th><th>kWh</th><th>&euro;</th></tr>';
         rows.forEach(function(r, i) {
           r = r || {};
           var c = r.cost || {};
@@ -1157,7 +1203,7 @@
     // Equivalent journalier de la derniere puissance mesuree
     if (num(st.last) > 0) {
       var kwhDay = num(st.last) * 24 / 1000;
-      html += '<br><span style="font-size:12px;color:#666;">&asymp; ' + fmtNum(kwhDay, 1) + ' kWh/j' +
+      html += '<br><span style="font-size:12px;color:var(--bs-secondary-color);">&asymp; ' + fmtNum(kwhDay, 1) + ' kWh/j' +
               (priceKwh > 0 ? ' (~' + fmtNum(kwhDay * (priceKwh + (cspe || 0)) + (aboDay || 0), 2) + ' &euro;/j)' : '') + '</span>';
     }
     html += '</div></div>';
@@ -1233,8 +1279,10 @@
       var gauge = energyGauges.list[i];
       if (rebuild && typeof JustGage !== 'undefined') {
         try {
+          var tc = themeColors();
           gauge = new JustGage({
             id: 'energy-gauge-' + i,
+            valueFontColor: tc.gaugeValue, labelFontColor: tc.gaugeLabel, gaugeColor: tc.gaugeBg,
             value: v, min: 0, max: m,
             label: s.label,
             customSectors: s.sectors ? { percents: true, ranges: [
@@ -1244,7 +1292,7 @@
             pointer: true,
             textRenderer: (function(unit) { return function(val) { return gaugeText(val, unit); }; })(s.unit),
             pointerOptions: { toplength: -15, bottomlength: 10, bottomwidth: 12, color: '#8e8e93',
-                              stroke: '#ffffff', stroke_width: 3, stroke_linecap: 'round' },
+                              stroke: tc.cardBg, stroke_width: 3, stroke_linecap: 'round' },
             relativeGaugeSize: true,
             refreshAnimationTime: 1000
           });
@@ -1297,6 +1345,7 @@
     try {
       donutChart = Morris.Donut({
         element: 'donut-chart',
+        labelColor: themeColors().donutLabel,
         data: rows,
         colors: colors,
         formatter: function(value, d) {
@@ -3327,7 +3376,13 @@
             '<div class="card shadow-sm border-top-0"><div class="card-body">' +
               '<form id="general-form">' +
                 uiSection('Interface',
-                  '<div class="form-check form-switch mb-2"><input type="checkbox" class="form-check-input" id="cfg-devmode"><label class="form-check-label" for="cfg-devmode">Mode d&eacute;veloppeur</label></div>') +
+                  '<div class="form-check form-switch mb-3"><input type="checkbox" class="form-check-input" id="cfg-devmode"><label class="form-check-label" for="cfg-devmode">Mode d&eacute;veloppeur</label></div>' +
+                  '<label class="form-label mb-1">Th&egrave;me de l&rsquo;interface</label>' +
+                  [['auto', 'Automatique (comme le t&eacute;l&eacute;phone ou l&rsquo;ordinateur)'], ['light', 'Clair'], ['dark', 'Sombre']].map(function(t) {
+                    return '<div class="form-check"><input class="form-check-input" type="radio" name="cfg-theme" id="cfg-theme-' + t[0] + '" value="' + t[0] + '">' +
+                           '<label class="form-check-label" for="cfg-theme-' + t[0] + '">' + t[1] + '</label></div>';
+                  }).join('') +
+                  '<div class="form-text mb-2">R&eacute;glage propre &agrave; ce navigateur, appliqu&eacute; tout de suite.</div>') +
                 uiSaveBar() +
               '</form>' +
             '</div></div>' +
@@ -3346,6 +3401,9 @@
     );
     // /getConfig, /saveConfigGeneral et /saveDebug n'existent pas cote
     // serveur : tout passe par /api/config/general, avec ses noms de cles.
+    // Theme : enregistre dans ce navigateur, applique sans le bouton Enregistrer
+    $('#cfg-theme-' + themePref()).prop('checked', true);
+    $('input[name="cfg-theme"]').on('change', function() { setThemePref(this.value); });
     $.getJSON('/api/config/general', function(cfg) {
       $('#cfg-devmode').prop('checked', !!cfg.developerMode);
       $('#cfg-debug-serial').prop('checked', !!cfg.enableDebug);
@@ -4302,10 +4360,10 @@
   var TOOLS_CSS =
     '<style>' +
     '.tools-section{margin-bottom:30px;}' +
-    '.tools-section-title{font-size:14px;font-weight:600;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:15px;padding-bottom:10px;border-bottom:1px solid #dee2e6;}' +
+    '.tools-section-title{font-size:14px;font-weight:600;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:15px;padding-bottom:10px;border-bottom:1px solid var(--bs-border-color);}' +
     '.tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:15px;}' +
-    '.tool-card{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 15px;background:#fff;border-radius:12px;border:1px solid #dee2e6;text-decoration:none;color:#333;transition:all 0.2s ease;min-height:120px;}' +
-    '.tool-card:hover{transform:translateY(-3px);box-shadow:0 8px 25px rgba(0,0,0,0.1);border-color:#0d6efd;text-decoration:none;color:#333;}' +
+    '.tool-card{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 15px;background:var(--bs-body-bg);border-radius:12px;border:1px solid var(--bs-border-color);text-decoration:none;color:var(--bs-body-color);transition:all 0.2s ease;min-height:120px;}' +
+    '.tool-card:hover{transform:translateY(-3px);box-shadow:0 8px 25px rgba(0,0,0,0.1);border-color:#0d6efd;text-decoration:none;color:var(--bs-body-color);}' +
     '.tool-card:active{transform:translateY(0);}' +
     '.tool-card .icon{width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:12px;}' +
     '.tool-card .icon svg{width:24px;height:24px;}' +
@@ -4423,43 +4481,43 @@
   var FE_CSS =
     '<style>' +
     '.fe .fe-container{display:flex;height:calc(100vh - 120px);gap:0;overflow:hidden;}' +
-    '.fe .fe-sidebar{width:280px;min-width:280px;background:#fff;border-right:1px solid #dee2e6;display:flex;flex-direction:column;transition:margin-left 0.3s;}' +
+    '.fe .fe-sidebar{width:280px;min-width:280px;background:var(--bs-body-bg);border-right:1px solid var(--bs-border-color);display:flex;flex-direction:column;transition:margin-left 0.3s;}' +
     '.fe .fe-sidebar.collapsed{margin-left:-280px;}' +
-    '.fe .fe-sidebar-header{padding:15px;border-bottom:1px solid #dee2e6;background:#f8f9fa;}' +
+    '.fe .fe-sidebar-header{padding:15px;border-bottom:1px solid var(--bs-border-color);background:var(--bs-tertiary-bg);}' +
     '.fe .fe-search{position:relative;}' +
     '.fe .fe-search input{width:100%;padding:8px 12px 8px 35px;border:1px solid #ced4da;border-radius:6px;font-size:14px;}' +
     '.fe .fe-list{flex:1;overflow-y:auto;padding:10px;}' +
-    '.fe .fe-item{display:flex;align-items:center;padding:10px 12px;margin-bottom:6px;background:#f8f9fa;border-radius:8px;cursor:pointer;transition:all 0.2s;border:2px solid transparent;}' +
-    '.fe .fe-item:hover{background:#e9ecef;transform:translateX(3px);}' +
-    '.fe .fe-item.active{background:#e7f1ff;border-color:#0d6efd;}' +
+    '.fe .fe-item{display:flex;align-items:center;padding:10px 12px;margin-bottom:6px;background:var(--bs-tertiary-bg);border-radius:8px;cursor:pointer;transition:all 0.2s;border:2px solid transparent;}' +
+    '.fe .fe-item:hover{background:var(--bs-secondary-bg);transform:translateX(3px);}' +
+    '.fe .fe-item.active{background:rgba(13,110,253,.15);border-color:#0d6efd;}' +
     '.fe .fe-item .name{font-weight:500;font-size:14px;flex:1;word-break:break-all;}' +
     '.fe .fe-item .size{font-size:12px;color:#6c757d;margin-left:8px;white-space:nowrap;}' +
-    '.fe .fe-main{flex:1;display:flex;flex-direction:column;overflow:hidden;background:#fff;}' +
-    '.fe .fe-toolbar{display:flex;align-items:center;gap:10px;padding:12px 15px;background:#f8f9fa;border-bottom:1px solid #dee2e6;flex-wrap:wrap;}' +
+    '.fe .fe-main{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bs-body-bg);}' +
+    '.fe .fe-toolbar{display:flex;align-items:center;gap:10px;padding:12px 15px;background:var(--bs-tertiary-bg);border-bottom:1px solid var(--bs-border-color);flex-wrap:wrap;}' +
     '.fe .fe-toolbar-title{font-weight:600;font-size:16px;margin-right:auto;}' +
     '.fe .fe-toolbar .btn{padding:6px 12px;font-size:13px;}' +
     '.fe .fe-editor-container{flex:1;display:flex;overflow:hidden;}' +
     '.fe .fe-editor-pane{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0;}' +
     '.fe .fe-editor-pane.split{flex:0 0 50%;}' +
-    '.fe .fe-preview-pane{flex:0 0 50%;border-left:1px solid #dee2e6;display:none;flex-direction:column;overflow:hidden;}' +
+    '.fe .fe-preview-pane{flex:0 0 50%;border-left:1px solid var(--bs-border-color);display:none;flex-direction:column;overflow:hidden;}' +
     '.fe .fe-preview-pane.visible{display:flex;}' +
-    '.fe .fe-pane-header{padding:8px 15px;background:#e9ecef;font-weight:500;font-size:13px;border-bottom:1px solid #dee2e6;}' +
+    '.fe .fe-pane-header{padding:8px 15px;background:var(--bs-secondary-bg);font-weight:500;font-size:13px;border-bottom:1px solid var(--bs-border-color);}' +
     '.fe .fe-editor-wrapper{flex:1;position:relative;overflow:hidden;}' +
     '.fe #fe-file{width:100%;height:100%;border:none;resize:none;padding:15px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.5;tab-size:2;background:#1e1e1e;color:#d4d4d4;}' +
     '.fe .fe-preview-content{flex:1;overflow-y:auto;padding:15px;}' +
-    '.fe .model-section{margin-bottom:20px;border:1px solid #dee2e6;border-radius:8px;overflow:hidden;}' +
-    '.fe .model-header{background:#f8f9fa;padding:10px 15px;font-weight:600;border-bottom:1px solid #dee2e6;display:flex;align-items:center;gap:10px;}' +
+    '.fe .model-section{margin-bottom:20px;border:1px solid var(--bs-border-color);border-radius:8px;overflow:hidden;}' +
+    '.fe .model-header{background:var(--bs-tertiary-bg);padding:10px 15px;font-weight:600;border-bottom:1px solid var(--bs-border-color);display:flex;align-items:center;gap:10px;}' +
     '.fe .model-body{padding:15px;}' +
     '.fe .section-group{margin-bottom:15px;}' +
-    '.fe .section-title{font-weight:500;color:#495057;margin-bottom:8px;display:flex;align-items:center;gap:8px;}' +
+    '.fe .section-title{font-weight:500;color:var(--bs-secondary-color);margin-bottom:8px;display:flex;align-items:center;gap:8px;}' +
     '.fe .section-title .badge{font-size:11px;}' +
-    '.fe .item-card{background:#f8f9fa;border-radius:6px;padding:10px;margin-bottom:8px;font-size:12px;word-break:break-all;}' +
+    '.fe .item-card{background:var(--bs-tertiary-bg);border-radius:6px;padding:10px;margin-bottom:8px;font-size:12px;word-break:break-all;}' +
     '.fe .item-card .label{color:#6c757d;font-size:11px;}' +
     '.fe .item-card .value{font-weight:500;}' +
-    '.fe .rule-card{background:#f8f9fa;border-radius:6px;padding:10px;margin-bottom:8px;}' +
+    '.fe .rule-card{background:var(--bs-tertiary-bg);border-radius:6px;padding:10px;margin-bottom:8px;}' +
     '.fe .rule-name{font-weight:600;font-size:13px;}' +
     '.fe .rule-detail{font-size:12px;color:#6c757d;}' +
-    '.fe .fe-validation{padding:10px 15px;background:#f8f9fa;border-top:1px solid #dee2e6;font-size:13px;}' +
+    '.fe .fe-validation{padding:10px 15px;background:var(--bs-tertiary-bg);border-top:1px solid var(--bs-border-color);font-size:13px;}' +
     '.fe .validation-success{color:#198754;}' +
     '.fe .validation-error{color:#dc3545;}' +
     '.fe .fe-toggle-sidebar{display:none;position:fixed;bottom:20px;left:20px;z-index:1000;width:50px;height:50px;border-radius:50%;box-shadow:0 2px 10px rgba(0,0,0,0.2);}' +
@@ -4482,7 +4540,7 @@
       '.fe .fe-toolbar-title{width:100%;font-size:14px;margin-bottom:5px;}' +
       '.fe .fe-toolbar .btn{padding:5px 8px;font-size:12px;}' +
       '.fe .fe-editor-pane.split{flex:1;}' +
-      '.fe .fe-preview-pane{position:fixed;top:0;left:0;right:0;bottom:0;z-index:1001;border:none;flex:none;width:100%;height:100%;background:#fff;}' +
+      '.fe .fe-preview-pane{position:fixed;top:0;left:0;right:0;bottom:0;z-index:1001;border:none;flex:none;width:100%;height:100%;background:var(--bs-body-bg);}' +
       '.fe .fe-preview-pane .fe-pane-header{display:flex;justify-content:space-between;align-items:center;padding:12px 15px;background:#0d6efd;color:#fff;}' +
       '.fe .close-preview{display:block;}' +
     '}' +

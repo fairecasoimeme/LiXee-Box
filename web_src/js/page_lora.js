@@ -165,7 +165,7 @@
       html += '<div class="col-12 col-sm-6 col-md-4 col-lg-3"><div class="card h-100 border-0 shadow-sm" style="border-radius:12px;">' +
         '<div class="card-header bg-white border-0" style="font-weight:600;font-size:14px;">' +
           // Fiche de l'appareil, comme /configDevice?id= de la LiXee-Box
-          '<a href="' + fiche + '" style="color:#222;text-decoration:none;">' +
+          '<a href="' + fiche + '" style="color:var(--bs-body-color);text-decoration:none;">' +
           '<img src="' + icon + '" height="48" class="me-2" data-alt="' + iconAlt + '" onerror="window._loraImgErr(this)">' +
           esc(deviceName(e, dev)) + '</a>' +
         '</div><div class="card-body d-flex flex-column" style="padding:12px 16px;"><table style="width:100%;font-size:12px;">' +
@@ -174,7 +174,7 @@
         row('Device Id', devHex) +
         row('MAC', esc(e.mac)) +
         row('Firmware', e.version ? esc(e.version) : '&hellip;') +
-        '<tr><td colspan="2" style="padding-top:10px;border-top:1px solid #e9ecef;color:#0f70b7;font-weight:600;">Lien LoRa</td></tr>' +
+        '<tr><td colspan="2" style="padding-top:10px;border-top:1px solid var(--bs-border-color);color:#0f70b7;font-weight:600;">Lien LoRa</td></tr>' +
         row('RSSI', e.rx ? esc(e.rssi) + ' dBm' : '&ndash;') +
         row('SNR', e.rx ? esc(e.snr) + ' dB' : '&ndash;') +
         row('PDR', esc(e.pdr) + ' %') +
@@ -201,7 +201,7 @@
       }
 
       html += '<div id="lora-ota-' + e.slot + '" class="lora-ota" style="display:none;margin-top:10px;font-size:12px;"></div>' +
-        '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid #e9ecef;">' +
+        '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid var(--bs-border-color);">' +
           '<a href="' + fiche + '" class="btn btn-outline-info btn-sm" title="Fiche appareil">' + ICON_PEN + '</a>' +
           (loraHa ? '<button class="btn btn-outline-warning btn-sm lora-disc" data-ieee="' + esc(e.ieee) + '" title="MQTT Discover">' + ICON_MQTT + '</button>' : '') +
           '<a href="#loraOta?slot=' + e.slot + '" class="btn btn-outline-warning btn-sm" title="Mise &agrave; jour du firmware (OTA)">' + ICON_OTA + '</a>' +

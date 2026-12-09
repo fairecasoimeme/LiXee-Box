@@ -5,7 +5,7 @@
 
 .morris-hover.morris-default-style {     border-radius:10px;
   padding:6px;
-  color:#666;
+  color:var(--bs-secondary-color);
   background:rgba(255, 255, 255, 0.8);
   border:solid 2px rgba(230, 230, 230, 0.8);
   font-family:sans-serif;
@@ -37,7 +37,7 @@ svg { width: 100%; }
 
 #file-input {
   padding: 0;
-  border: 1px solid #ddd;
+  border: 1px solid var(--bs-border-color);
   line-height: 44px;
   text-align: left;
   display: block;
@@ -61,7 +61,7 @@ svg { width: 100%; }
 }
 
 form#upload_form {
-  background: #fff;
+  background: var(--bs-body-bg);
   max-width: 408px;
   margin: 75px auto;
   padding: 30px;
@@ -119,7 +119,7 @@ form#upload_form {
 .navbar-fixed-left .navbar-nav .open .dropdown-menu {
     position: absolute;
     float: left;
-    background-color: #fff;
+    background-color: var(--bs-body-bg);
     min-width: 160px;
     /*
     padding: 5px 0;
@@ -175,12 +175,12 @@ form#upload_form {
 
 @media (max-width: 767px) {
   .navbar-fixed-left .navbar-nav .open .dropdown-menu > li > a {
-    color: #333;
+    color: var(--bs-body-color);
   }
   .navbar-fixed-left .navbar-nav .open .dropdown-menu > li > a:hover,
   .navbar-fixed-left .navbar-nav .open .dropdown-menu > li > a:focus {
     color: #262626;
-    background-color: #f5f5f5;
+    background-color: var(--bs-tertiary-bg);
   }
   .navbar-fixed-left .navbar-nav .open .dropdown-menu > .active > a,
   .navbar-fixed-left .navbar-nav .open .dropdown-menu > .active > a:hover,
@@ -197,3 +197,37 @@ form#upload_form {
 }
 /* Onglets des pages Appareils et bouton Ajouter (lot UI-3) : icones a 16 px */
 .ui-subnav svg, .ui-btn-ico svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+/* ===================================================================
+   Theme sombre (#146) : Bootstrap 5.3 (data-bs-theme) fait l'essentiel ;
+   ici le fond de page, le logo et les classes Bootstrap qui restent
+   claires en sombre (bg-light, bg-white, text-dark, table-light,
+   btn-outline-dark).
+   =================================================================== */
+:root { --lx-page-bg: #f7f9fc; }
+[data-bs-theme=dark] { --lx-page-bg: #16191d; }
+.lx-logo-dark { display: none; }
+[data-bs-theme=dark] .lx-logo-light { display: none; }
+[data-bs-theme=dark] .lx-logo-dark { display: inline; }
+[data-bs-theme=dark] .bg-white { background-color: var(--bs-body-bg) !important; }
+[data-bs-theme=dark] .bg-light { background-color: var(--bs-tertiary-bg) !important; color: var(--bs-body-color); }
+[data-bs-theme=dark] .bg-light.text-dark,
+[data-bs-theme=dark] .text-dark:not([class*="bg-"]) { color: var(--bs-body-color) !important; }
+[data-bs-theme=dark] .table-light { --bs-table-bg: var(--bs-tertiary-bg); --bs-table-color: var(--bs-body-color); --bs-table-border-color: var(--bs-border-color); }
+[data-bs-theme=dark] .btn-outline-dark { --bs-btn-color: #dee2e6; --bs-btn-border-color: #6c757d; --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #495057; --bs-btn-hover-border-color: #6c757d; --bs-btn-active-color: #212529; --bs-btn-active-bg: #dee2e6; --bs-btn-active-border-color: #dee2e6; }
+[data-bs-theme=dark] .card { box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+/* energy.css (fenetres d'aide, etiquette energetique) en sombre */
+[data-bs-theme=dark] .popup-content { background: var(--bs-body-bg); color: var(--bs-body-color); }
+[data-bs-theme=dark] .info-list li { background: var(--bs-tertiary-bg); }
+[data-bs-theme=dark] .info-list li:hover { background: var(--bs-secondary-bg); }
+[data-bs-theme=dark] .highlight { color: #212529; }
+[data-bs-theme=dark] .cursor-horizontal { color: var(--bs-body-color); }
+/* Lignes de tableau colorees (table-success...) : fixes et claires dans Bootstrap 5.3.0, teintees en sombre */
+[data-bs-theme=dark] .table-success { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(25,135,84,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(25,135,84,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(25,135,84,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(25,135,84,.3); --bs-table-hover-color: var(--bs-body-color); }
+[data-bs-theme=dark] .table-warning { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(255,193,7,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(255,193,7,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(255,193,7,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(255,193,7,.3); --bs-table-hover-color: var(--bs-body-color); }
+[data-bs-theme=dark] .table-danger { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(220,53,69,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(220,53,69,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(220,53,69,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(220,53,69,.3); --bs-table-hover-color: var(--bs-body-color); }
+[data-bs-theme=dark] .table-info { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(13,202,240,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(13,202,240,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(13,202,240,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(13,202,240,.3); --bs-table-hover-color: var(--bs-body-color); }
+[data-bs-theme=dark] .table-primary { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(13,110,253,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(13,110,253,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(13,110,253,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(13,110,253,.3); --bs-table-hover-color: var(--bs-body-color); }
+[data-bs-theme=dark] .table-secondary { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(108,117,125,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(108,117,125,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(108,117,125,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(108,117,125,.3); --bs-table-hover-color: var(--bs-body-color); }
+/* Bouton plein fonce (option selectionnee : Heure / Jour..., Historique) : inverse en sombre */
+[data-bs-theme=dark] .btn-dark { --bs-btn-color: #212529; --bs-btn-bg: #dee2e6; --bs-btn-border-color: #dee2e6; --bs-btn-hover-color: #212529; --bs-btn-hover-bg: #f8f9fa; --bs-btn-hover-border-color: #f8f9fa; --bs-btn-active-color: #212529; --bs-btn-active-bg: #f8f9fa; --bs-btn-active-border-color: #f8f9fa; --bs-btn-disabled-color: #212529; --bs-btn-disabled-bg: #adb5bd; --bs-btn-disabled-border-color: #adb5bd; }
