@@ -55,6 +55,7 @@ idf_component_register(
         mqtt_manager
         thermostat
         delestage
+        plug_guard
         packages
         solar_router
         ocpp

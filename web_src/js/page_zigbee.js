@@ -33,6 +33,14 @@
     '.zb-head a:hover{color:#6c757d}' +
     '.zb-head img{height:48px;width:48px;object-fit:contain;flex-shrink:0}' +
     '.zb-name{overflow:hidden;text-overflow:ellipsis}' +
+    '.pg-pill{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:500;padding:3px 9px;border-radius:6px;' +
+      'background:var(--bs-warning-bg-subtle);color:var(--bs-warning-text-emphasis)}' +
+    '.pg-pill.pg-trip{background:var(--bs-danger-bg-subtle);color:var(--bs-danger-text-emphasis)}' +
+    '.pg-item{border-top:1px solid var(--bs-border-color-translucent);padding:12px 0}' +
+    '.pg-item .form-check-label{font-weight:500}' +
+    '.pg-sub{font-size:12.5px;color:var(--bs-secondary-color);margin:2px 0 0 2.5em}' +
+    '.pg-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 0 2.5em;font-size:13px}' +
+    '.pg-ctl input[type=number]{width:84px}' +
     '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:#6c757d;background:var(--bs-tertiary-bg);border-radius:10px;padding:3px 8px}' +
     '.zb-radio{display:inline-flex;cursor:help}.zb-radio svg{width:18px;height:18px;fill:#0F70B7}#zb-radio svg{width:20px;height:20px}.zb-radio:empty{display:none}' +
     '.zb-body{padding:8px 16px}' +
@@ -76,6 +84,66 @@
     '.zbc-btns .btn svg{width:16px;height:16px;flex-shrink:0}' +
     '@media(max-width:576px){.zbc-card{border-radius:10px}.zbc-head{padding:10px 12px}.zbc-head a{font-size:13px}.zbc-btns{justify-content:center}.zbc-btns .btn{padding:5px 8px}.zbc-btns .btn svg{width:14px;height:14px}}' +
     '</style>';
+
+  // Icone "Minuterie" (timer-outline) du catalogue des groupes d'actions (agicons.js)
+  var SVG_TIMER = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z"/></svg>';
+
+  // --------------------------------------------------------------------------
+  // Minuterie et protections des prises (/api/plugguard, plug_guard.h)
+  // --------------------------------------------------------------------------
+
+  function pgDur(sec) {
+    if (sec < 60) return sec + ' s';
+    var m = Math.ceil(sec / 60);
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + ' h ' + ('0' + (m % 60)).slice(-2);
+  }
+
+  /** Texte de l'etat (pastille), '' si rien en cours. */
+  function pgPill(st, short) {
+    if (!st) return '';
+    if (st.tripped) return '<span class="pg-pill pg-trip">' + SVG_TIMER + (short ? 'Coup\u00e9e (puissance)' : 'Coup\u00e9e par la protection de puissance') + '</span>';
+    if (st.offIn >= 0) return '<span class="pg-pill">' + SVG_TIMER + (short ? 'Arr\u00eat dans ' : 'Arr\u00eat automatique dans ') + pgDur(st.offIn) + '</span>';
+    if (st.onIn >= 0) return '<span class="pg-pill">' + SVG_TIMER + (short ? 'Rallumage dans ' : 'Rallumage automatique dans ') + pgDur(st.onIn) + '</span>';
+    return '';
+  }
+
+  function pgHasOnOff(d) { return (d.states || []).some(function(x) { return x.cl === 6 && x.at === 0; }); }
+  function pgHasPower(d) { return (d.states || []).some(function(x) { return x.cl === 0x0B04 && x.at === 0x050B; }); }
+
+  function pgFormHtml(d, g) {
+    var c = g.cfg || { offOn: false, offMin: 30, onOn: false, onMin: 1, pwrOn: false, maxW: 2500, maxS: 10, notify: true };
+    function sw(id, on, label) {
+      return '<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="' + id + '"' +
+        (on ? ' checked' : '') + '><label class="form-check-label" for="' + id + '">' + label + '</label></div>';
+    }
+    var h = '<div class="pg-item" style="border-top:none;padding-top:0">' + sw('pg-off', c.offOn, 'Arr\u00eat automatique') +
+        '<div class="pg-sub">\u00c9teint la prise apr\u00e8s un temps allum\u00e9e ; relanc\u00e9 \u00e0 chaque allumage.</div>' +
+        '<div class="pg-ctl">apr\u00e8s <input type="number" class="form-control form-control-sm" id="pg-offmin" min="1" max="1440" value="' + c.offMin + '"> min</div></div>' +
+      '<div class="pg-item">' + sw('pg-on', c.onOn, 'Rallumage automatique') +
+        '<div class="pg-sub">Rallume la prise apr\u00e8s un temps \u00e9teinte (red\u00e9marrer une box internet\u2026). Jamais apr\u00e8s une coupure par la protection.</div>' +
+        '<div class="pg-ctl">apr\u00e8s <input type="number" class="form-control form-control-sm" id="pg-onmin" min="1" max="1440" value="' + c.onMin + '"> min</div></div>';
+    if (pgHasPower(d)) {
+      h += '<div class="pg-item">' + sw('pg-pwr', c.pwrOn, 'Protection de puissance') +
+        '<div class="pg-sub" id="pg-power">' + (g.power >= 0 ? 'Puissance mesur\u00e9e : ' + g.power + ' W' : 'Puissance pas encore re\u00e7ue') + '</div>' +
+        '<div class="pg-ctl">couper au-del\u00e0 de <input type="number" class="form-control form-control-sm" id="pg-maxw" min="1" max="25000" value="' + c.maxW + '"> W pendant ' +
+          '<input type="number" class="form-control form-control-sm" id="pg-maxs" min="1" max="300" value="' + c.maxS + '" style="width:70px"> s</div>' +
+        '<div class="pg-ctl"><div class="form-check m-0"><input class="form-check-input" type="checkbox" id="pg-notify"' + (c.notify ? ' checked' : '') + '>' +
+          '<label class="form-check-label fw-normal" for="pg-notify">Me pr\u00e9venir (notification) quand elle coupe la prise</label></div></div></div>';
+    }
+    if (g.zigbee) {
+      h += '<div class="pg-item" id="pg-su-row"' + (g.startup >= 0 ? '' : ' style="display:none"') + '><div style="font-weight:500">Au retour du courant</div>' +
+        '<div class="pg-sub" style="margin-left:0">R\u00e9glage de la prise elle-m\u00eame (Zigbee StartUpOnOff).</div>' +
+        '<div class="pg-ctl" style="margin-left:0"><select class="form-select form-select-sm" id="pg-startup" style="width:170px">' +
+          [[255, 'Dernier \u00e9tat'], [0, '\u00c9teinte'], [1, 'Allum\u00e9e'], [2, 'Invers\u00e9e']].map(function(o) {
+            return '<option value="' + o[0] + '"' + (o[0] === g.startup ? ' selected' : '') + '>' + o[1] + '</option>';
+          }).join('') + '</select></div></div>';
+    }
+    h += '<div class="d-flex justify-content-between align-items-center gap-2 pt-3" style="border-top:1px solid var(--bs-border-color-translucent)">' +
+      '<span class="small text-muted">G\u00e9r\u00e9 par la box : prises Zigbee, Tuya et IP, sans \u00e9crire de r\u00e8gle.</span>' +
+      '<button class="btn btn-primary btn-sm" id="pg-save">Enregistrer</button></div>';
+    return h;
+  }
 
   var SVG_ZB = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M11.988 0a11.85 11.85 0 00-8.617 3.696c7.02-.875 11.401-.583 13.289-.34 3.752.583 3.558 3.404 3.558 3.404L8.237 19.112c2.299.22 6.897.366 13.796-.631a11.86 11.86 0 001.912-6.469C23.945 5.374 18.595 0 11.988 0zm.232 4.31c-2.451-.014-5.772.146-9.963.723C.854 7.003.055 9.41.055 12.012.055 18.626 5.38 24 11.988 24c3.63 0 6.85-1.63 9.053-4.182-7.286.948-11.813.631-13.75.388-3.775-.56-3.557-3.404-3.557-3.404L15.691 4.474a38.635 38.635 0 00-3.471-.163Z"/></svg>';
 
@@ -397,7 +465,7 @@
              : d.lora ? '<span class="zb-tag" title="Re\u00e7u par radio LoRa 2.4 GHz">LoRa</span>'
                     : '<span class="zb-tag" title="Re\u00e7u par Zigbee">' + SVG_ZB + 'Zigbee</span>') +
             '<span class="zb-radio" id="zb-radio-' + esc(d.ieee) + '">' + radioIcon(d.radio, d) + '</span></div>' +
-          '<div class="zb-body">';
+          '<div class="zb-body"><div class="pg-tile pt-2" id="pg-t-' + esc(d.ieee) + '" style="display:none"></div>';
         if (!d.tmpl) {
           h += '<div class="text-muted small py-2">Pas de template pour ce mod\u00e8le (' + esc(d.model || '?') + ')</div>';
         }
@@ -411,11 +479,27 @@
       $('#zb-grid').html(h);
       bindActions($('#page-content'));
       masonry('#zb-grid');
+      pgTiles();
     }).fail(function() {
       $('#zb-grid').html('<div class="col-12"><div class="alert alert-danger">Erreur de chargement des appareils.</div></div>');
     });
 
+    // Prises en compte a rebours ou coupees : pastille sous l'en-tete de la tuile
+    var pgShown = {};
+    function pgTiles() {
+      $.ajax({ url: '/api/plugguard', dataType: 'json', global: false }).done(function(r) {
+        var now = {};
+        (r.plugs || []).forEach(function(p) {
+          now[p.ieee] = 1;
+          $('#pg-t-' + p.ieee).html(pgPill(p, true)).show();
+        });
+        Object.keys(pgShown).forEach(function(k) { if (!now[k]) $('#pg-t-' + k).hide().empty(); });
+        pgShown = now;
+      });
+    }
+
     A.pageInterval(function() {
+      pgTiles();
       $.getJSON('/api/zigbee/values?since=' + since).done(function(r) {
         since = r.now || since;
         $.each(r.devices || {}, function(ieee, d) {
@@ -593,11 +677,36 @@
           ((d.actions || []).length || d.ir ? '<h5 class="mt-4" id="zb-actions-h"' + ((d.actions || []).length ? '' : ' style="display:none;"') + '>Actions</h5>' +
             '<div class="zb-actions rounded" id="zb-actions">' + actionsHtml(d) + '</div>' : '') +
           (d.ir ? '<h5 class="mt-4">T\u00e9l\u00e9commande infrarouge</h5><div id="zb-ir" class="zb-actions rounded p-3"></div>' : '') +
+          (pgHasOnOff(d) && !d.lora ? '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-4 mb-2">' +
+            '<h5 class="m-0">Minuterie et protections</h5><span id="pg-pill"></span></div><div id="pg-box"><div class="spinner-border spinner-border-sm"></div></div>' : '') +
           '<details class="mt-4"><summary class="fw-semibold">Valeurs brutes re\u00e7ues</summary><div id="zb-raw" class="mt-2">' + rawTable(d) + '</div></details>' +
         '</div>';
       $('#zb-dev').html(h);
       bindActions($('#page-content'));
       if (d.ir) irPanel(d.ieee);
+      if (pgHasOnOff(d) && !d.lora) pgLoad(true);
+    }
+
+    // Minuterie et protections : formulaire construit une fois, etat rafraichi
+    var pgTried = false;
+    function pgLoad(first) {
+      $.getJSON('/api/plugguard', { ieee: ieee }).done(function(g) {
+        if (first) $('#pg-box').html(pgFormHtml(cur, g));
+        $('#pg-pill').html(pgPill(g, false));
+        if (g.power >= 0) $('#pg-power').text('Puissance mesur\u00e9e : ' + g.power + ' W');
+        if (g.zigbee) {
+          if (g.startup >= 0) {
+            $('#pg-su-row').show();
+            var $s = $('#pg-startup');
+            if (document.activeElement !== $s[0] && !$s.data('busy')) $s.val(String(g.startup));
+          } else if (first && !pgTried) {
+            // Valeur inconnue : lecture demandee, la ligne n'apparait que si la prise repond
+            pgTried = true;
+            post('/api/plugguard', { op: 'startup', ieee: ieee });
+            setTimeout(function() { pgLoad(false); }, 2500);
+          }
+        }
+      }).fail(function() { if (first) $('#pg-box').html('<div class="text-muted small">R\u00e9glages indisponibles.</div>'); });
     }
 
     // Mise a jour sans reconstruire la page (champs en cours de saisie intacts)
@@ -723,8 +832,36 @@
         '/api/zigbee/delete', { ieee: ieee }, function() { window.location.hash = '#zigbee'; });
     });
 
+    $c.on('click.zbdev', '#pg-save', function() {
+      function n(id) { return Number($('#' + id).val()); }
+      var cfg = {
+        offOn: $('#pg-off').is(':checked'), offMin: n('pg-offmin'),
+        onOn: $('#pg-on').is(':checked'), onMin: n('pg-onmin'),
+        pwrOn: $('#pg-pwr').is(':checked'), maxW: $('#pg-maxw').length ? n('pg-maxw') : 2500,
+        maxS: $('#pg-maxs').length ? n('pg-maxs') : 10, notify: $('#pg-notify').is(':checked')
+      };
+      if (!(cfg.offMin >= 1 && cfg.offMin <= 1440) || !(cfg.onMin >= 1 && cfg.onMin <= 1440)) {
+        A.showAlert('Dur\u00e9es : de 1 \u00e0 1440 minutes', 'warning'); return;
+      }
+      if (!(cfg.maxW >= 1 && cfg.maxW <= 25000) || !(cfg.maxS >= 1 && cfg.maxS <= 300)) {
+        A.showAlert('Protection : de 1 \u00e0 25000 W, de 1 \u00e0 300 s', 'warning'); return;
+      }
+      var $b = $(this).prop('disabled', true);
+      post('/api/plugguard', { op: 'save', ieee: ieee, cfg: cfg })
+        .done(function() { A.showAlert('R\u00e9glages enregistr\u00e9s'); pgLoad(false); })
+        .fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); })
+        .always(function() { $b.prop('disabled', false); });
+    });
+    $c.on('change.zbdev', '#pg-startup', function() {
+      var $s = $(this).data('busy', 1);
+      post('/api/plugguard', { op: 'startup', ieee: ieee, value: Number($s.val()) })
+        .done(function() { A.showAlert('R\u00e9glage envoy\u00e9 \u00e0 la prise'); })
+        .fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); })
+        .always(function() { setTimeout(function() { $s.data('busy', 0); pgLoad(false); }, 2500); });
+    });
+
     load(true);
-    A.pageInterval(function() { load(false); }, 5000);
+    A.pageInterval(function() { load(false); if (cur && pgHasOnOff(cur) && !cur.lora) pgLoad(false); }, 5000);
   }
 
   // --------------------------------------------------------------------------

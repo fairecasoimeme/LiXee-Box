@@ -15,6 +15,9 @@
 #include "temp_history.h"
 #include "onoff_history.h"
 #include "delestage.h"
+#include "plug_guard.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "config_manager.h"
 #include "zigate_devices.h"
 #include "device_data.h"
@@ -641,6 +644,45 @@ static esp_err_t delestage_config_handler(httpd_req_t *req)
     return send_status(req, "200 OK", msg);
 }
 
+// GET /api/plugguard?ieee= : reglages et etat d'une prise ; sans ieee : prises
+// avec un compte a rebours ou coupees (badges de la page Synthese)
+static esp_err_t plugguard_get_handler(httpd_req_t *req)
+{
+    char v[24];
+    query_param(req, "ieee", v, sizeof(v), "");
+    uint64_t ieee = v[0] ? strtoull(v, NULL, 16) : 0;
+    return send_json_owned(req, ieee ? plug_guard_device_json(ieee) : plug_guard_status_json());
+}
+
+// POST /api/plugguard {"op":"save","ieee","cfg":{...}} | {"op":"startup","ieee"[,"value"]}
+// (startup sans value : lecture de StartUpOnOff ; avec : ecriture puis relecture)
+static esp_err_t plugguard_post_handler(httpd_req_t *req)
+{
+    cJSON *j = read_body_json(req);
+    if (!j) return send_status(req, "400 Bad Request", "JSON invalide");
+    const char *op = cJSON_GetStringValue(cJSON_GetObjectItem(j, "op"));
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(j, "ieee"));
+    uint64_t ieee = id ? strtoull(id, NULL, 16) : 0;
+    char msg[96] = "";
+    esp_err_t e = ESP_ERR_INVALID_ARG;
+    if (op && !strcmp(op, "save")) {
+        e = plug_guard_save(ieee, cJSON_GetObjectItem(j, "cfg"), msg, sizeof(msg));
+        if (e == ESP_OK) strlcpy(msg, "R\xC3\xA9glages enregistr\xC3\xA9s", sizeof(msg));
+    } else if (op && !strcmp(op, "startup")) {
+        const cJSON *val = cJSON_GetObjectItem(j, "value");
+        e = cJSON_IsNumber(val) ? plug_guard_startup_write(ieee, (int)val->valuedouble) : ESP_OK;
+        if (e == ESP_OK) {
+            if (cJSON_IsNumber(val)) vTaskDelay(pdMS_TO_TICKS(400));    // ecriture avant la relecture
+            e = plug_guard_startup_read(ieee);
+        }
+        snprintf(msg, sizeof(msg), "%s", e == ESP_OK ? "Envoy\xC3\xA9" : esp_err_to_name(e));
+    } else {
+        strlcpy(msg, "op attendu : save ou startup", sizeof(msg));
+    }
+    cJSON_Delete(j);
+    return send_status(req, e == ESP_OK ? "200 OK" : "400 Bad Request", msg);
+}
+
 void web_energy_register(httpd_handle_t server)
 {
     static const struct { const char *uri; httpd_method_t method; esp_err_t (*fn)(httpd_req_t *); } routes[] = {
@@ -670,6 +712,8 @@ void web_energy_register(httpd_handle_t server)
         { "/api/delestage",                 HTTP_GET,  delestage_get_handler },
         { "/api/delestage/restore",         HTTP_POST, delestage_restore_handler },
         { "/api/delestage/config",          HTTP_POST, delestage_config_handler },
+        { "/api/plugguard",                 HTTP_GET,  plugguard_get_handler },
+        { "/api/plugguard",                 HTTP_POST, plugguard_post_handler },
         { "/api/energy/submeters",          HTTP_GET,  submeters_get_handler },
         { "/api/energy/submeters",          HTTP_POST, submeters_post_handler },
         { "/api/energy/submeters/eligible", HTTP_GET,  submeters_eligible_handler },

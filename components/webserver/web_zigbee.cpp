@@ -56,6 +56,7 @@
 #include "device_setup.h"
 #include "mqtt_manager.h"
 #include "config_manager.h"
+#include "plug_guard.h"
 #include "matter_device_manager.h"
 #include "lora.h"
 #include "ip_devices.h"
@@ -1592,6 +1593,7 @@ void web_zigbee_remove_device_local(uint64_t ieee)
     unlink(path);                                // copie de sauvegarde eventuelle
     zigate_devices_remove(ieee);
     cfg_general_forget_device(ieee);             // prises suivies (frise marche / arret)
+    plug_guard_forget(ieee);                     // minuterie et protections
     ESP_LOGI(TAG, "Appareil %016llX supprime", (unsigned long long)ieee);
 }
 

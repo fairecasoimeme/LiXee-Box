@@ -1,0 +1,17 @@
+idf_component_register(
+    SRCS
+        "plug_guard.cpp"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        esp_common
+        json
+    PRIV_REQUIRES
+        log
+        vfs
+        esp_timer
+        zigate
+        device_data
+        notifications
+        ip_devices
+)

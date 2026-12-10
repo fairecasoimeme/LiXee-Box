@@ -46,6 +46,7 @@
 #include "zigate_actions.h"
 #include "thermostat.h"
 #include "delestage.h"
+#include "plug_guard.h"
 #include "solar_router.h"
 #include "ocpp.h"
 #include "web_zigbee_remove.h"
@@ -836,6 +837,7 @@ static void on_ip_report(const ipdev_report_t *r)
 static void on_lora_removed(uint64_t ieee)
 {
     matter_device_manager_unmap_device(ieee);
+    plug_guard_forget(ieee);
     cfg_general_forget_device(ieee);     // prises suivies (frise marche / arret)
 }
 
@@ -843,6 +845,7 @@ static void on_lora_removed(uint64_t ieee)
 static void on_ip_removed(uint64_t ieee)
 {
     matter_device_manager_unmap_device(ieee);
+    plug_guard_forget(ieee);
     cfg_general_forget_device(ieee);     // prises suivies (frise marche / arret)
 }
 
@@ -1771,6 +1774,7 @@ extern "C" void app_main(void)
     thermostat_init();          // thermostats virtuels (lit thermostats.json, regulation 30 s)
     onoff_history_init(onoff_name);   // frise marche / arret des prises (/littlefs/hst/onoff.bin)
     delestage_init();           // delestage des prises sur depassement de puissance souscrite
+    plug_guard_init();          // minuterie et protections des prises (plugguard.json, tache 1 s)
     solar_router_init();        // routeur solaire tout ou rien (routeur.json, tache 5 s)
     {
         // Module LoRa : absent sur la plupart des cartes (ESP_ERR_NOT_FOUND, sans gravite)

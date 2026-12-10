@@ -28,6 +28,7 @@ idf_component_register(
         energy_service
         thermostat
         delestage
+        plug_guard
         solar_router
         ocpp
         zigate
