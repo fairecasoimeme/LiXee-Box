@@ -22,6 +22,7 @@
 // ============================================================================
 
 #include "ip_devices.h"
+#include "lora.h"
 #include "rules_internal.h"
 #include "action_groups.h"
 #include "config_manager.h"
@@ -2041,6 +2042,16 @@ char *rules_devices_json(void)
         ipdev_info_t ipi;
         if (!ip_devices_get(i, &ipi)) continue;
         rules_device_entry(&sb, ipi.ieee, NULL, ipi.model, "IP", 0, 1);
+    }
+    // Emetteurs LoRa (ZLinky LoRa) : leurs releves passent deja par
+    // rules_on_attribute(), il manquait seulement leur place dans l'editeur
+    for (int i = 0; i < LORA_MAX_EMITTERS; i++) {       // i = slot
+        lora_emitter_info_t li;
+        if (!lora_get_emitter(i, &li) || !li.ieee) continue;
+        if (zigate_devices_find_by_ieee(li.ieee)) continue;    // deja liste
+        char model[40];
+        snprintf(model, sizeof(model), "%s LoRa", li.model[0] ? li.model : "ZLinky");
+        rules_device_entry(&sb, li.ieee, NULL, model, "LiXee", atoi(li.device_id), 1);
     }
     sb_close(&sb, '}');
     return sb_take(&sb);

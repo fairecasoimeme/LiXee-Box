@@ -18,6 +18,9 @@
 - **Historique triphasé, charge par phase** : la moyenne sur une minute d'une phase est la puissance apparente moyenne répartie selon les dernières intensités, et le filtre de coupure par phase suit chaque puissance apparente reçue. Avant, un pic de quelques secondes tombé à l'arrivée des intensités comptait pour une minute entière dans les deux. Les jours mesurés avant ne jugent plus l'abonnement (ils restent affichés comme ancien calcul) : le jugement repart sur 14 jours
 - **Comparaison des tarifs** : le verdict dit qu'il juge sur un an, d'après les jours relevés ; quand une autre option est la moins chère sur ces jours, il l'écrit aussi, et le tableau de la période la met en vert (`cheapestPeriod` dans `/api/energy/advice`)
 
+### Règles
+- **Émetteurs LoRa dans l'éditeur de règles** : le ZLinky LoRa (et ZiPulses LoRa) se choisit maintenant comme déclencheur, dans les conditions et comme source d'une valeur dynamique. Ses relevés déclenchaient déjà les règles, mais l'éditeur ne listait que les appareils Zigbee et IP
+
 ### Matter
 - **Retrait d'un contrôleur précis** (#149) : Passerelle → Matter liste les contrôleurs associés (Apple Maison, Google Home, Home Assistant…, avec le nom qu'ils ont donné à la box et la mémoire occupée) et permet d'en retirer un seul, sans réinitialiser Matter. Une jauge indique s'il reste de la place pour un contrôleur de plus (environ 77 entrées NVS). Routes `/api/matter/fabrics` et `/api/matter/fabrics/remove`
 

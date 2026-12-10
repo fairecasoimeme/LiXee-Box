@@ -7,6 +7,7 @@
 #include "rules_internal.h"
 #include "status_led.h"
 #include "zigate_devices.h"
+#include "lora.h"
 #include "ntp_sync.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -621,6 +622,10 @@ void rules_device_label(const char *ieee_str, char *out, size_t len)
         jcopy(out, len, dd->info.alias);
     } else if (z && usable(z->model)) {
         jcopy(out, len, z->model);
+    } else if (ieee && lora_find_slot_by_ieee(ieee) >= 0) {
+        lora_emitter_info_t li;
+        if (lora_get_emitter(lora_find_slot_by_ieee(ieee), &li) && li.model[0]) snprintf(out, len, "%s LoRa", li.model);
+        else jcopy(out, len, "ZLinky LoRa");
     } else {
         char tmp[12];
         jcopy(tmp, sizeof(tmp), ieee_str ? ieee_str : "?");

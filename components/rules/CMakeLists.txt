@@ -19,4 +19,5 @@ idf_component_register(
         ntp_sync
         board
         ip_devices
+        lora
 )
