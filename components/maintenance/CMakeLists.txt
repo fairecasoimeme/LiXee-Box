@@ -5,6 +5,7 @@ idf_component_register(
         "maint_restore.cpp"
         "maint_backup.cpp"
         "maint_auto.cpp"
+        "panic_record.c"
     INCLUDE_DIRS
         "include"
     PRIV_REQUIRES
@@ -23,3 +24,6 @@ idf_component_register(
         config_manager
         joltwallet__littlefs
 )
+
+# Enregistreur de plantage (panic_record.c) : enveloppe esp_panic_handler()
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler" "-Wl,-u,__wrap_esp_panic_handler")

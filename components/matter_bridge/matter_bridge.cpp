@@ -256,6 +256,13 @@ static LinkyTariffDelegate *s_tariff_delegates[MATTER_BRIDGE_MAX_ENDPOINTS] = {}
 static CommodityTariff::Instance *s_tariff_instances[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_tariff_ep_ids[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_tariff_count = 0;
+// Calendrier deja valide par CommitUpdate() : seule une telle Instance peut
+// etre resynchronisee. Le SDK n'initialise jamais mServerTariffAttrsCtx
+// (pointeur mTariffProvider) dans le constructeur d'Instance : avant le premier
+// TariffDataUpdatedCb, il contient ce que le tas avait a cet endroit, et
+// TariffTimeAttrsSync() le suivait (LoadStoreError dans FindDay, tache main,
+// vers 90 s apres le demarrage : premier tour de 60 s de la boucle).
+static bool s_tariff_committed[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 
 // Energie cumulee : un acces partage pour tous les endpoints compteur, et
 // l'etat des index Zigbee par endpoint.
@@ -1838,6 +1845,11 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
             CommodityTariff::Attributes::TariffPeriods::Id,
         };
         delegate->CommitUpdate(ids, sizeof(ids) / sizeof(ids[0]));
+        // mServerTariffAttrsCtx est maintenant initialise (DeinitCurrentAttrs
+        // puis, si le calendrier est complet, InitCurrentAttrs)
+        for (int i = 0; i < s_tariff_count; i++) {
+            if (s_tariff_delegates[i] == delegate) s_tariff_committed[i] = true;
+        }
     }
 
 out:
@@ -1938,7 +1950,7 @@ void matter_bridge_tariff_time_sync_tick(void)
     bool held;
     if (!stack_lock(&held)) return;
     for (int i = 0; i < s_tariff_count; i++) {
-        if (s_tariff_instances[i]) s_tariff_instances[i]->TariffTimeAttrsSync();
+        if (s_tariff_instances[i] && s_tariff_committed[i]) s_tariff_instances[i]->TariffTimeAttrsSync();
     }
     stack_unlock(held);
 }

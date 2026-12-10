@@ -22,6 +22,8 @@
 - **Émetteurs LoRa dans l'éditeur de règles** : le ZLinky LoRa (et ZiPulses LoRa) se choisit maintenant comme déclencheur, dans les conditions et comme source d'une valeur dynamique. Ses relevés déclenchaient déjà les règles, mais l'éditeur ne listait que les appareils Zigbee et IP
 
 ### Matter
+- **Correctif : plantage vers 90 s après le démarrage** : avec un ZLinky en HC/HP, la resynchronisation horaire du calendrier tarifaire (CommodityTariff, #140) suivait un pointeur que le SDK Matter n'initialise pas tant qu'aucun calendrier n'est publié. Selon le contenu de la mémoire, la box redémarrait en boucle au premier tour de minute (souvent juste après une mise à jour), jusqu'à ce que Matter soit sauté. La resynchronisation n'a plus lieu qu'après la publication d'un calendrier
+- **Diagnostic des plantages** : la tâche, la raison et la pile d'appels du dernier plantage sont gardées en mémoire RTC et rendues par `/api/system/info` (`lastPanic`) au démarrage suivant
 - **Retrait d'un contrôleur précis** (#149) : Passerelle → Matter liste les contrôleurs associés (Apple Maison, Google Home, Home Assistant…, avec le nom qu'ils ont donné à la box et la mémoire occupée) et permet d'en retirer un seul, sans réinitialiser Matter. Une jauge indique s'il reste de la place pour un contrôleur de plus (environ 77 entrées NVS). Routes `/api/matter/fabrics` et `/api/matter/fabrics/remove`
 
 ### Réseau et interface

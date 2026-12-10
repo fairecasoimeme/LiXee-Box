@@ -39,6 +39,7 @@
 #include "mqtt_manager.h"
 #include "web_compat.h"
 #include "maintenance.h"
+#include "panic_record.h"
 #include "zigate_health.h"
 #include "board.h"
 #include "status_led.h"
@@ -915,6 +916,27 @@ static esp_err_t api_system_info_handler(httpd_req_t *req)
     }
     cJSON_AddNumberToObject(root, "uptime", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddStringToObject(root, "resetReason", reset_reason_str(esp_reset_reason()));
+    // Dernier plantage enregistre (RTC) : adresses a decoder avec addr2line
+    {
+        panic_record_t pr;
+        if (panic_record_get(&pr)) {
+            cJSON *lp = cJSON_AddObjectToObject(root, "lastPanic");
+            cJSON_AddStringToObject(lp, "task", pr.task);
+            cJSON_AddStringToObject(lp, "reason", pr.reason);
+            cJSON_AddStringToObject(lp, "description", pr.description);
+            cJSON_AddNumberToObject(lp, "core", pr.core);
+            cJSON_AddNumberToObject(lp, "uptimeMs", pr.uptime_ms);
+            char hx[12];
+            snprintf(hx, sizeof(hx), "0x%08lx", (unsigned long)pr.excvaddr);
+            cJSON_AddStringToObject(lp, "excvaddr", hx);
+            cJSON_AddNumberToObject(lp, "exccause", pr.exccause);
+            cJSON *bt = cJSON_AddArrayToObject(lp, "backtrace");
+            for (int i = 0; i < pr.depth && i < PANIC_REC_DEPTH; i++) {
+                snprintf(hx, sizeof(hx), "0x%08lx", (unsigned long)pr.pc[i]);
+                cJSON_AddItemToArray(bt, cJSON_CreateString(hx));
+            }
+        }
+    }
 
     // Memoire : la RAM interne est la ressource critique du pont
     cJSON_AddNumberToObject(root, "psramSize", heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
