@@ -1265,6 +1265,154 @@ static char *tool_scenes(const cJSON *args, char *err, size_t err_len)
     return owned(mask_webhooks(action_groups_list_json()), err, err_len, "Scènes");
 }
 
+/**
+ * Scene (groupe d'actions) par nom, insensible a la casse : objet complet
+ * (non masque, a liberer avec cJSON_Delete) et son index, NULL si inconnue.
+ */
+static cJSON *scene_find(const char *name, int *index)
+{
+    if (!name || !name[0]) return NULL;
+    char *js = action_groups_list_json();
+    cJSON *d = js ? cJSON_Parse(js) : NULL;
+    free(js);
+    cJSON *g, *found = NULL;
+    cJSON_ArrayForEach(g, cJSON_GetObjectItem(d, "groups")) {
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItem(g, "name"));
+        if (n && !strcasecmp(n, name)) {
+            found = cJSON_Duplicate(g, true);
+            if (index) *index = (int)cJSON_GetNumberValue(cJSON_GetObjectItem(g, "index"));
+            break;
+        }
+    }
+    cJSON_Delete(d);
+    return found;
+}
+
+static const char *ag_res_text(rules_res_t r)
+{
+    switch (r) {
+    case RULES_RES_FULL:      return "Nombre maximal de scènes atteint (8)";
+    case RULES_RES_NOT_FOUND: return "Scène introuvable";
+    case RULES_RES_NO_MEM:    return "Mémoire insuffisante";
+    case RULES_RES_IO:        return "Écriture en flash impossible";
+    default:                  return "Scène invalide";
+    }
+}
+
+/** Enregistre l'objet scene (index >= 0 : remplacement) ; renvoie la scene relue, masquee. */
+static char *scene_store(cJSON *body, const char *name, int index, char *err, size_t err_len)
+{
+    if (index >= 0) cJSON_AddNumberToObject(body, "index", index);
+    char *txt = cJSON_PrintUnformatted(body);
+    if (!txt) { snprintf(err, err_len, "Mémoire insuffisante"); return NULL; }
+    char rerr[96] = "";
+    rules_res_t res = action_groups_save_json(txt, strlen(txt), rerr, sizeof(rerr));
+    cJSON_free(txt);
+    if (res != RULES_RES_OK) {
+        snprintf(err, err_len, "%s%s%s", ag_res_text(res), rerr[0] ? " : " : "", rerr);
+        return NULL;
+    }
+    cJSON *saved = scene_find(name, NULL);
+    if (saved) {
+        char *js = cJSON_PrintUnformatted(saved);
+        cJSON_Delete(saved);
+        js = mask_webhooks(js);
+        saved = js ? cJSON_Parse(js) : NULL;
+        free(js);
+    }
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "saved", true);
+    cJSON_AddItemToObject(doc, "scene", saved ? saved : cJSON_CreateNull());
+    return finish(doc);
+}
+
+static char *tool_save_scene(const cJSON *args, char *err, size_t err_len)
+{
+    const cJSON *sc = cJSON_GetObjectItem(args, "scene");
+    const char *nm = cJSON_GetStringValue(cJSON_GetObjectItem(sc, "name"));
+    if (!cJSON_IsObject(sc) || !nm || !nm[0]) {
+        snprintf(err, err_len, "'scene' doit être un objet avec un 'name'");
+        return NULL;
+    }
+    const cJSON *acts = cJSON_GetObjectItem(sc, "actions");
+    if (!cJSON_IsArray(acts) || cJSON_GetArraySize(acts) == 0 ||
+        cJSON_GetArraySize(acts) > ACTION_GROUPS_MAX_ACTIONS) {
+        snprintf(err, err_len, "'actions' : de 1 à %d actions", ACTION_GROUPS_MAX_ACTIONS);
+        return NULL;
+    }
+    const char *old = arg_str(args, "replace");
+    int idx = -1, dup = -1;
+    cJSON *cur = (old && old[0]) ? scene_find(old, &idx) : NULL;
+    if (old && old[0] && !cur) { snprintf(err, err_len, "Scène '%s' à remplacer inconnue (voir list_scenes)", old); return NULL; }
+    cJSON *other = scene_find(nm, &dup);
+    cJSON_Delete(other);
+    if (other && dup != idx) {
+        cJSON_Delete(cur);
+        snprintf(err, err_len, "Une scène '%s' existe : passer replace = \"%s\" pour la remplacer", nm, nm);
+        return NULL;
+    }
+    cJSON *body = cJSON_Duplicate(sc, true);
+    // Identite Matter et icone : jamais fixees par l'IA (gardees en remplacement)
+    cJSON_DeleteItemFromObject(body, "index");
+    cJSON_DeleteItemFromObject(body, "matterUid");
+    cJSON_DeleteItemFromObject(body, "matterEp");
+    cJSON_DeleteItemFromObject(body, "icon");
+    if (cur) {
+        const char *ic = cJSON_GetStringValue(cJSON_GetObjectItem(cur, "icon"));
+        if (ic) cJSON_AddStringToObject(body, "icon", ic);
+    }
+    if (webhook_headers_walk(body, true)) {
+        char *cj = cur ? cJSON_PrintUnformatted(cur) : NULL;
+        bool ok = cj && webhook_headers_restore(body, cj);
+        cJSON_free(cj);
+        if (!ok) {
+            cJSON_Delete(cur);
+            cJSON_Delete(body);
+            snprintf(err, err_len, "En-têtes de webhook masqués sans action de même méthode et URL dans la scène "
+                     "remplacée : les en-têtes ne se saisissent que dans l'éditeur de la box");
+            return NULL;
+        }
+    }
+    cJSON_Delete(cur);
+    ESP_LOGI(TAG, "%s : scene '%s' %s", mcp_caller_name(), nm, idx >= 0 ? "modifiee" : "creee");
+    char *out = scene_store(body, nm, idx, err, err_len);
+    cJSON_Delete(body);
+    return out;
+}
+
+static char *tool_delete_scene(const cJSON *args, char *err, size_t err_len)
+{
+    const char *nm = arg_str(args, "name");
+    int idx = -1;
+    cJSON *cur = scene_find(nm, &idx);
+    if (!cur) { snprintf(err, err_len, "Scène '%s' inconnue (voir list_scenes)", nm ? nm : ""); return NULL; }
+    cJSON_Delete(cur);
+    rules_res_t res = action_groups_remove(idx);
+    if (res != RULES_RES_OK) { snprintf(err, err_len, "%s", ag_res_text(res)); return NULL; }
+    ESP_LOGI(TAG, "%s : scene '%s' supprimee", mcp_caller_name(), nm);
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "deleted", true);
+    cJSON_AddStringToObject(doc, "name", nm);
+    return finish(doc);
+}
+
+static char *tool_enable_scene(const cJSON *args, char *err, size_t err_len)
+{
+    const char *nm = arg_str(args, "name");
+    const cJSON *en = cJSON_GetObjectItem(args, "enabled");
+    if (!cJSON_IsBool(en)) { snprintf(err, err_len, "'enabled' (booléen) requis"); return NULL; }
+    int idx = -1;
+    cJSON *cur = scene_find(nm, &idx);
+    if (!cur) { snprintf(err, err_len, "Scène '%s' inconnue (voir list_scenes)", nm ? nm : ""); return NULL; }
+    cJSON_ReplaceItemInObject(cur, "enabled", cJSON_CreateBool(cJSON_IsTrue(en)));
+    cJSON_DeleteItemFromObject(cur, "index");
+    char name[RULES_NAME_LEN];
+    snprintf(name, sizeof(name), "%s", cJSON_GetStringValue(cJSON_GetObjectItem(cur, "name")));
+    char *out = scene_store(cur, name, idx, err, err_len);
+    cJSON_Delete(cur);
+    return out;
+}
+
 // ----------------------------------------------------------------------------
 // Avance (lot 4) : requetes Zigbee
 // ----------------------------------------------------------------------------
@@ -1767,6 +1915,34 @@ static const mcp_tool_t TOOLS[] = {
       "{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"string\","
       "\"description\":\"Nom de la scène\"}},\"required\":[\"scene\"],\"additionalProperties\":false}",
       true, tool_run_scene },
+    { "save_scene", "Créer ou modifier une scène",
+      "Crée une scène (groupe d'actions : un bouton de la page Appareils, lancé aussi par run_scene ou une "
+      "règle), ou remplace la scène nommée dans 'replace'. 8 scènes au plus, 10 actions par scène. Format (celui "
+      "de list_scenes) : {\"name\", \"enabled\": true, \"color\": \"#0d6efd\" (bouton), \"matter\": false (publier "
+      "comme interrupteur Matter), \"matterOff\": nom de la scène lancée à l'extinction (vide : bouton poussoir), "
+      "\"actions\": [...]}. Actions : {\"type\":\"device\", IEEE, actionName (nom d'action de get_device), "
+      "endpoint (0 = celui de l'action), value (pour les actions à valeur)} ; {\"type\":\"notification\", title, "
+      "message} ; {\"type\":\"webhook\", method, url, headers, body} (variables {rule} = nom de la scène, {date} "
+      "{time} {ts} ; les en-têtes relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box) ; "
+      "{\"type\":\"led\", mode (off, on, blink, breathe), color \"#RRGGBB\", brightness 0-100, period ms, duration s} "
+      "(LED de la LiXee-Box Pro). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
+      "Résumer la scène à l'utilisateur avant de l'enregistrer.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"scene\":{\"type\":\"object\",\"description\":\"La scène complète\"},"
+      "\"replace\":{\"type\":\"string\",\"description\":\"Nom de la scène existante à remplacer (facultatif)\"}},"
+      "\"required\":[\"scene\"],\"additionalProperties\":false}",
+      MCP_RIGHT_ADMIN, tool_save_scene },
+    { "delete_scene", "Supprimer une scène",
+      "Supprime définitivement une scène (list_scenes), et son interrupteur Matter s'il est publié. Demander "
+      "confirmation à l'utilisateur avant.",
+      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],"
+      "\"additionalProperties\":false}",
+      MCP_RIGHT_ADMIN, tool_delete_scene },
+    { "enable_scene", "Activer ou désactiver une scène",
+      "Active ou désactive une scène sans la supprimer (désactivée : ni bouton, ni run_scene, ni règle).",
+      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"enabled\":{\"type\":\"boolean\"}},"
+      "\"required\":[\"name\",\"enabled\"],\"additionalProperties\":false}",
+      MCP_RIGHT_ADMIN, tool_enable_scene },
     { "set_heating", "Régler le chauffage",
       "Règle une zone des thermostats virtuels (get_heating) : consigne en °C, mode forcé (auto = suit la "
       "programmation, on = chauffe, off = arrêt), hors-gel.",
