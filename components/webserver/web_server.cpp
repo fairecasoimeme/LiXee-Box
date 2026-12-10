@@ -725,10 +725,13 @@ static const char LOGIN_HTML[] =
     "  <meta name='viewport' content='width=device-width, initial-scale=1'>\n"
     "  <title>Box - Connexion</title>\n"
     "  <link rel='icon' type='image/x-icon' href='/favicon.ico'>\n"
+    "  " "<script>(function(){var p='auto';try{p=localStorage.getItem('lxTheme')||'auto'}catch(e){}var d=p==='dark'||(p==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-bs-theme',d?'dark':'light')})()</script>\n"
     "  <link href='/css/bootstrap.min.css' rel='stylesheet'>\n"
     "  <style>\n"
     "    body { background-color: #f7f9fc; font-family: 'Inter', sans-serif; min-height: 100vh;"
     " display: flex; align-items: center; justify-content: center; }\n"
+    "    [data-bs-theme=dark] body { background-color: #16191d; }\n"
+    "    .lg-d { display: none; } [data-bs-theme=dark] .lg-l { display: none; } [data-bs-theme=dark] .lg-d { display: inline; }\n"
     "    .login-card { width: 100%%; max-width: 400px; border-radius: 1rem; box-shadow: 0 4px 24px rgba(0,0,0,0.10); }\n"
     "    .login-logo { text-align: center; margin-bottom: 1.5rem; }\n"
     "    .login-logo img { height: 48px; }\n"
@@ -737,7 +740,8 @@ static const char LOGIN_HTML[] =
     "  <div class='card login-card'>\n"
     "    <div class='card-body p-4'>\n"
     "      <div class='login-logo'>\n"
-    "        <img src='/img/logo.png' alt='Box' onerror=\"this.style.display='none'\">\n"
+    "        <img class='lg-l' src='/img/logo.png' alt='Box' onerror=\"this.style.display='none'\">\n"
+    "        <img class='lg-d' src='/img/logo_dark.png' alt='Box' onerror=\"this.style.display='none'\">\n"
     "        <h4 class='mt-2'>Box</h4>\n"
     "      </div>\n"
     "      <div id='error' class='alert alert-danger %s'>%s</div>\n"
@@ -797,6 +801,7 @@ static void attr_escape(const char *in, char *out, size_t len)
 static bool login_asset(const char *uri)
 {
     return !strcmp(uri, "/css/bootstrap.min.css") || !strcmp(uri, "/img/logo.png") ||
+           !strcmp(uri, "/img/logo_dark.png") ||
            !strcmp(uri, "/favicon.ico");
 }
 

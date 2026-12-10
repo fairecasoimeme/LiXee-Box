@@ -590,11 +590,12 @@ static esp_err_t error_page(httpd_req_t *req, const char *status, const char *ms
     httpd_resp_set_status(req, status);
     char m[256];
     html_esc(m, sizeof(m), msg);
-    char html[1024];
+    char html[1536];
     snprintf(html, sizeof(html),
              "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+             "<script>(function(){var p='auto';try{p=localStorage.getItem('lxTheme')||'auto'}catch(e){}var d=p==='dark'||(p==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-bs-theme',d?'dark':'light')})()</script>"
              "<title>LiXee-Box</title><link href='/css/bootstrap.min.css' rel='stylesheet'></head>"
-             "<body class='bg-light'><div class='container py-5' style='max-width:480px'>"
+             "<body class='bg-body-tertiary'><div class='container py-5' style='max-width:480px'>"
              "<div class='alert alert-danger'><b>Autorisation impossible</b><br>%s</div></div></body></html>", m);
     return httpd_resp_sendstr(req, html);
 }
@@ -611,7 +612,7 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
     mcp_journal_detail("page d'autorisation : %.32s%s%.30s", c->name, error ? " ; " : "", error ? error : "");
     mcp_journal_status(200);
     page_headers(req);
-    size_t cap = 8192;
+    size_t cap = 10240;
     char *html = (char *)heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
     consent_esc_t *x = (consent_esc_t *)heap_caps_malloc(sizeof(consent_esc_t), MALLOC_CAP_SPIRAM);
     if (!html || !x) {
@@ -640,11 +641,14 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         "<title>LiXee-Box - Autorisation</title>"
+        "<script>(function(){var p='auto';try{p=localStorage.getItem('lxTheme')||'auto'}catch(e){}var d=p==='dark'||(p==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-bs-theme',d?'dark':'light')})()</script>"
         "<link href='/css/bootstrap.min.css' rel='stylesheet'>"
         "<style>body{background:#f7f9fc;min-height:100vh;display:flex;align-items:center;justify-content:center}"
+        "[data-bs-theme=dark] body{background:#16191d}.lg-d{display:none}[data-bs-theme=dark] .lg-l{display:none}[data-bs-theme=dark] .lg-d{display:inline}"
         ".c{width:100%%;max-width:440px;border-radius:1rem;box-shadow:0 4px 24px rgba(0,0,0,.1)}</style></head><body>"
         "<div class='card c m-3'><div class='card-body p-4'>"
-        "<div class='text-center mb-3'><img src='/img/logo.png' alt='' style='height:44px' onerror=\"this.style.display='none'\"></div>"
+        "<div class='text-center mb-3'><img class='lg-l' src='/img/logo.png' alt='' style='height:44px' onerror=\"this.style.display='none'\">"
+        "<img class='lg-d' src='/img/logo_dark.png' alt='' style='height:44px' onerror=\"this.style.display='none'\"></div>"
         "<h5 class='text-center mb-3'>Autoriser l'accès à votre LiXee-Box</h5>"
         "<p><b>%s</b> demande à accéder à votre box.</p>"
         "<p class='small text-muted'>Après votre réponse, vous serez renvoyé vers <b>%s</b>. "
