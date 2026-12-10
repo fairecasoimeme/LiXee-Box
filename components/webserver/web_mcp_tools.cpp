@@ -1161,6 +1161,98 @@ static char *mask_webhooks(char *js)
     return out;
 }
 
+/**
+ * Regle renvoyee par l'IA avec des en-tetes masques : chaque action webhook
+ * masquee reprend les en-tetes de l'action webhook de meme methode et de meme
+ * URL dans la regle enregistree (meme liste actions / elseActions). L'IA peut
+ * ainsi modifier une regle (seuil, horaire...) sans jamais voir le jeton.
+ * Vrai si tous les masques ont ete resolus.
+ */
+static bool webhook_headers_restore(cJSON *rule, const char *stored_js)
+{
+    cJSON *st = stored_js ? cJSON_Parse(stored_js) : NULL;
+    bool ok = true;
+    static const char *const LISTS[] = { "actions", "elseActions" };
+    for (int l = 0; l < 2; l++) {
+        cJSON *acts = cJSON_GetObjectItem(rule, LISTS[l]);
+        const cJSON *old = st ? cJSON_GetObjectItem(st, LISTS[l]) : NULL;
+        cJSON *a;
+        cJSON_ArrayForEach(a, acts) {
+            const cJSON *ty = cJSON_GetObjectItem(a, "type");
+            const cJSON *h = cJSON_GetObjectItem(a, "headers");
+            if (!cJSON_IsString(ty) || strcmp(ty->valuestring, "webhook") || !cJSON_IsString(h) ||
+                !strstr(h->valuestring, WH_HDR_MASK)) continue;
+            const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(a, "url"));
+            const char *m = cJSON_GetStringValue(cJSON_GetObjectItem(a, "method"));
+            const char *found = NULL;
+            const cJSON *o;
+            cJSON_ArrayForEach(o, old) {
+                const char *ot = cJSON_GetStringValue(cJSON_GetObjectItem(o, "type"));
+                const char *ou = cJSON_GetStringValue(cJSON_GetObjectItem(o, "url"));
+                const char *om = cJSON_GetStringValue(cJSON_GetObjectItem(o, "method"));
+                if (ot && !strcmp(ot, "webhook") && url && ou && !strcmp(url, ou) &&
+                    !strcasecmp(m ? m : "POST", om ? om : "POST")) {
+                    found = cJSON_GetStringValue(cJSON_GetObjectItem(o, "headers"));
+                    break;
+                }
+            }
+            if (!found) { ok = false; continue; }
+            cJSON_ReplaceItemInObject(a, "headers", cJSON_CreateString(found));
+        }
+    }
+    cJSON_Delete(st);
+    return ok;
+}
+
+/** Resultat d'un envoi : jamais d'en-tetes ni d'URL complete (hote seul). */
+static char *tool_webhook_results(const cJSON *args, char *err, size_t err_len)
+{
+    (void)args;
+    return owned(rules_webhook_results_json(0), err, err_len, "Webhooks");
+}
+
+static char *tool_test_webhook(const cJSON *args, char *err, size_t err_len)
+{
+    cJSON *a = cJSON_CreateObject();
+    const char *m = arg_str(args, "method");
+    const char *u = arg_str(args, "url");
+    const char *h = arg_str(args, "headers");
+    const char *b = arg_str(args, "body");
+    cJSON_AddStringToObject(a, "type", "webhook");
+    cJSON_AddStringToObject(a, "method", m && m[0] ? m : "POST");
+    cJSON_AddStringToObject(a, "url", u ? u : "");
+    cJSON_AddStringToObject(a, "headers", h ? h : "");
+    cJSON_AddStringToObject(a, "body", b ? b : "");
+    char *txt = cJSON_PrintUnformatted(a);
+    cJSON_Delete(a);
+    if (!txt) { snprintf(err, err_len, "Mémoire insuffisante"); return NULL; }
+    char werr[128] = "";
+    uint32_t id = rules_webhook_test(txt, strlen(txt), werr, sizeof(werr));
+    cJSON_free(txt);
+    if (!id) { snprintf(err, err_len, "%s", werr[0] ? werr : "Envoi refusé"); return NULL; }
+    ESP_LOGI(TAG, "%s : test webhook %lu", mcp_caller_name(), (unsigned long)id);
+    // Reponse en general en moins d'une seconde sur le reseau local ; au-dela
+    // de 3 s, le resultat se lit ensuite avec webhook_results
+    for (int i = 0; i < 12; i++) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        char *js = rules_webhook_results_json(id);
+        cJSON *d = js ? cJSON_Parse(js) : NULL;
+        free(js);
+        cJSON *w = cJSON_GetArrayItem(cJSON_GetObjectItem(d, "webhooks"), 0);
+        if (cJSON_IsTrue(cJSON_GetObjectItem(w, "done"))) {
+            cJSON *doc = cJSON_CreateObject();
+            cJSON_AddItemToObject(doc, "result", cJSON_Duplicate(w, true));
+            cJSON_Delete(d);
+            return finish(doc);
+        }
+        cJSON_Delete(d);
+    }
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddNumberToObject(doc, "id", id);
+    cJSON_AddStringToObject(doc, "status", "en cours : relire avec webhook_results");
+    return finish(doc);
+}
+
 static char *tool_rules(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
@@ -1383,20 +1475,26 @@ static char *tool_save_rule(const cJSON *args, char *err, size_t err_len)
         snprintf(err, err_len, "'rule' doit être un objet avec un 'name'");
         return NULL;
     }
-    if (webhook_headers_walk((cJSON *)rule, true)) {
-        snprintf(err, err_len, "Les en-têtes d'un webhook sont masqués : modifier cette règle dans l'éditeur de la box");
-        return NULL;
-    }
     const char *old = arg_str(args, "replace");
     bool found = false;
     char *cur = rules_get_json(old && old[0] ? old : nm->valuestring, &found);
-    free(cur);
-    if (old && old[0] && !found) { snprintf(err, err_len, "Règle '%s' à remplacer inconnue", old); return NULL; }
+    if (old && old[0] && !found) { free(cur); snprintf(err, err_len, "Règle '%s' à remplacer inconnue", old); return NULL; }
     if (!(old && old[0]) && found) {
+        free(cur);
         snprintf(err, err_len, "Une règle '%s' existe : passer replace = \"%s\" pour la remplacer", nm->valuestring, nm->valuestring);
         return NULL;
     }
     cJSON *body = cJSON_Duplicate(rule, true);
+    // En-tetes masques (relus par list_rules) : repris de la regle remplacee
+    if (body && webhook_headers_walk(body, true) &&
+        !(old && old[0] && webhook_headers_restore(body, cur))) {
+        free(cur);
+        cJSON_Delete(body);
+        snprintf(err, err_len, "En-têtes de webhook masqués sans action de même méthode et URL dans la règle "
+                 "remplacée : les en-têtes ne se saisissent que dans l'éditeur de la box");
+        return NULL;
+    }
+    free(cur);
     if (old && old[0]) cJSON_AddStringToObject(body, "oldName", old);
     char *txt = cJSON_PrintUnformatted(body);
     cJSON_Delete(body);
@@ -1714,7 +1812,9 @@ static const mcp_tool_t TOOLS[] = {
       "get_rule_catalog, entrée \"w\") ; {\"type\":\"webhook\", method (GET, POST, PUT, PATCH, DELETE), "
       "url (http:// ou https://), headers (\"Nom: valeur\", une ligne par en-tête, facultatif), body (corps, "
       "facultatif)} : requête HTTP vers un autre service ; variables {rule} {date} {time} {ts} {value} {device} "
-      "{threshold} {value_N} {device_N} remplacées (encodées dans l'URL, échappées dans un corps JSON). "
+      "{threshold} {value_N} {device_N} remplacées (encodées dans l'URL, échappées dans un corps JSON) ; "
+      "les en-têtes relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box (même méthode et URL), "
+      "ne jamais demander de jeton à l'utilisateur pour les y mettre. Vérifier une URL avec test_webhook. "
       "Résumer la règle à l'utilisateur avant de "
       "l'enregistrer.",
       "{\"type\":\"object\",\"properties\":{"
@@ -1722,6 +1822,21 @@ static const mcp_tool_t TOOLS[] = {
       "\"replace\":{\"type\":\"string\",\"description\":\"Nom de la règle existante à remplacer (facultatif)\"}},"
       "\"required\":[\"rule\"],\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_save_rule },
+    { "test_webhook", "Tester un webhook",
+      "Envoie une requête HTTP depuis la box (celle d'une action webhook) et rend le résultat : statut HTTP, "
+      "durée, erreur, début de la réponse. {rule} vaut \"test\". Les en-têtes masqués d'une règle ne sont pas "
+      "disponibles ici. Demander l'accord de l'utilisateur avant d'appeler un service externe.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"method\":{\"type\":\"string\",\"enum\":[\"GET\",\"POST\",\"PUT\",\"PATCH\",\"DELETE\"]},"
+      "\"url\":{\"type\":\"string\",\"description\":\"http:// ou https://\"},"
+      "\"headers\":{\"type\":\"string\",\"description\":\"Nom: valeur, une ligne par en-tête (facultatif)\"},"
+      "\"body\":{\"type\":\"string\",\"description\":\"Corps (facultatif)\"}},"
+      "\"required\":[\"url\"],\"additionalProperties\":false}",
+      MCP_RIGHT_ADMIN, tool_test_webhook },
+    { "webhook_results", "Résultats des webhooks",
+      "Derniers envois des actions webhook (règles, scènes, tests) : méthode, hôte, origine, statut HTTP, "
+      "durée, erreur, début de la réponse. Jamais les en-têtes ni l'URL complète.",
+      NO_ARGS, MCP_RIGHT_READ, tool_webhook_results },
     { "delete_rule", "Supprimer une règle",
       "Supprime définitivement une règle (list_rules). Demander confirmation à l'utilisateur avant.",
       "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],"

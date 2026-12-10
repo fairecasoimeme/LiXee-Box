@@ -1591,6 +1591,7 @@ void web_zigbee_remove_device_local(uint64_t ieee)
     snprintf(path, sizeof(path), "/littlefs/bk/%016llX.json", (unsigned long long)ieee);
     unlink(path);                                // copie de sauvegarde eventuelle
     zigate_devices_remove(ieee);
+    cfg_general_forget_device(ieee);             // prises suivies (frise marche / arret)
     ESP_LOGI(TAG, "Appareil %016llX supprime", (unsigned long long)ieee);
 }
 

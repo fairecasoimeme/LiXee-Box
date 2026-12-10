@@ -836,12 +836,14 @@ static void on_ip_report(const ipdev_report_t *r)
 static void on_lora_removed(uint64_t ieee)
 {
     matter_device_manager_unmap_device(ieee);
+    cfg_general_forget_device(ieee);     // prises suivies (frise marche / arret)
 }
 
 /** Appareil IP supprime (page Appareils IP) : son appareil Matter aussi. */
 static void on_ip_removed(uint64_t ieee)
 {
     matter_device_manager_unmap_device(ieee);
+    cfg_general_forget_device(ieee);     // prises suivies (frise marche / arret)
 }
 
 /**

@@ -323,6 +323,14 @@ void cfg_request_save_general(void);
 void cfg_save_general_if_requested(void);
 
 /**
+ * Appareil supprime (Zigbee, IP, LoRa) : retire son IEEE des listes de la
+ * config generale (prises suivies "Plugs"). Enregistrement demande a la
+ * boucle principale (cfg_request_save_general) : appelable de toute tache.
+ * Vrai si la config a change.
+ */
+bool cfg_general_forget_device(uint64_t ieee);
+
+/**
  * Sauvegarde la configuration WiFi dans LittleFS.
  */
 esp_err_t cfg_save_wifi(void);

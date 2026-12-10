@@ -585,6 +585,48 @@ void cfg_save_general_if_requested(void)
     if (s_save_general_requested) cfg_save_general();
 }
 
+bool cfg_general_forget_device(uint64_t ieee)
+{
+    if (!ieee) return false;
+    bool changed = false;
+    cfg_lock();
+    // "Plugs" : IEEE separes par des virgules ; les autres entrees gardees telles quelles
+    const char *s = g_general.plugs;
+    char out[sizeof(g_general.plugs)];
+    size_t o = 0;
+    out[0] = '\0';
+    while (*s) {
+        while (*s == ',' || *s == ' ') s++;
+        const char *b = s;
+        while (*s && *s != ',') s++;
+        size_t len = (size_t)(s - b);
+        while (len && b[len - 1] == ' ') len--;
+        if (!len) continue;
+        char tmp[24];
+        bool same = false;
+        if (len < sizeof(tmp)) {
+            memcpy(tmp, b, len);
+            tmp[len] = '\0';
+            char *end = NULL;
+            uint64_t v = strtoull(tmp, &end, 16);
+            same = end && *end == '\0' && v == ieee;
+        }
+        if (same) { changed = true; continue; }
+        if (o + (o ? 1 : 0) + len + 1 > sizeof(out)) break;     // ne peut pas grandir
+        if (o) out[o++] = ',';
+        memcpy(out + o, b, len);
+        o += len;
+        out[o] = '\0';
+    }
+    if (changed) {
+        strlcpy(g_general.plugs, out, sizeof(g_general.plugs));
+        cfg_request_save_general();
+    }
+    cfg_unlock();
+    if (changed) ESP_LOGI(TAG, "Appareil %016llX retire des prises suivies", (unsigned long long)ieee);
+    return changed;
+}
+
 static esp_err_t save_general_unlocked(void)
 {
     // Document de depart : le fichier existant, pour conserver les cles que
