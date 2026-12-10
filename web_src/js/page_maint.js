@@ -366,6 +366,10 @@
       var d = (x[i] || 0) - (y[i] || 0);
       if (d) return d;
     }
+    // Meme numero : un suffixe (3.5-beta) marque une pre-version, plus ancienne
+    // que la version publiee du meme numero (3.5)
+    var pa = /[a-z]/i.test(stripV(a)), pb = /[a-z]/i.test(stripV(b));
+    if (pa !== pb) return pa ? -1 : 1;
     return 0;
   }
 
