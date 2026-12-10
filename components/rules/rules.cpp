@@ -1366,6 +1366,10 @@ static bool token_value(const rule_t *r, const char *tok, char *out, size_t len)
         else jcopy(out, len, "");
         return true;
     }
+    if (!strcmp(tok, "ts")) {
+        snprintf(out, len, "%lld", (long long)time(NULL));
+        return true;
+    }
     int n = 1;
     const char *base = tok;
     char head[16];
@@ -1393,8 +1397,10 @@ static bool token_value(const rule_t *r, const char *tok, char *out, size_t len)
     return true;
 }
 
-/** Remplace {rule} {date} {time} {value} {device} {threshold} {value_N} {device_N}. */
-static void substitute(const rule_t *r, const char *in, char *out, size_t cap)
+/** Remplace {rule} {date} {time} {ts} {value} {device} {threshold} {value_N} {device_N}
+ *  (valeurs echappees selon esc : URL ou corps JSON d'un webhook). */
+static void substitute(const rule_t *r, const char *in, char *out, size_t cap,
+                       rules_esc_t esc = RULES_ESC_NONE)
 {
     size_t o = 0;
     const char *p = in;
@@ -1407,10 +1413,7 @@ static void substitute(const rule_t *r, const char *in, char *out, size_t cap)
                 memcpy(tok, p + 1, tl);
                 tok[tl] = '\0';
                 if (token_value(r, tok, val, sizeof(val))) {
-                    size_t vl = strlen(val);
-                    if (o + vl + 1 >= cap) vl = cap - o - 1;
-                    memcpy(out + o, val, vl);
-                    o += vl;
+                    o = rules_put_escaped(out, o, cap, val, esc);
                     p = e + 1;
                     continue;
                 }
@@ -1446,12 +1449,35 @@ static void notify_from_rule(const rule_t *r, const rule_action_t *a, eval_ctx_t
     rules_notify_post(title, msg);
 }
 
+static void webhook_from_rule(const rule_t *r, const rule_action_t *a)
+{
+    char err[96];
+    if (!rules_webhook_check(a, err, sizeof(err))) {
+        ESP_LOGW(TAG, "Webhook de la regle '%s' : %s", r->name, err);
+        return;
+    }
+    // Tampons de travail en PSRAM, propres a la tache "rules"
+    static char *url = NULL, *body = NULL;
+    if (!url)  url  = (char *)rules_psram_malloc(RULES_WH_URL_OUT);
+    if (!body) body = (char *)rules_psram_malloc(RULES_WH_BODY_OUT);
+    if (!url || !body) return;
+    substitute(r, a->url, url, RULES_WH_URL_OUT, RULES_ESC_URL);
+    substitute(r, a->message, body, RULES_WH_BODY_OUT, rules_webhook_body_esc(a->message));
+    if (rules_webhook_enqueue(a->method, url, a->headers, body, r->name)) {
+        ESP_LOGI(TAG, "Action : webhook %s (regle '%s')", a->method, r->name);
+    }
+    memset(url, 0, RULES_WH_URL_OUT);
+    memset(body, 0, RULES_WH_BODY_OUT);
+}
+
 static void dispatch_action(const rule_t *r, const rule_action_t *a, eval_ctx_t *x)
 {
     if (rule_action_is_radio(a)) {
         rules_job_enqueue(a, r->name);
     } else if (!strcmp(a->type, "notification")) {
         notify_from_rule(r, a, x);
+    } else if (!strcmp(a->type, "webhook")) {
+        webhook_from_rule(r, a);
     } else if (!strcmp(a->type, "led")) {
         esp_err_t e = rule_action_led(a);
         if (e == ESP_OK) ESP_LOGI(TAG, "Action : LED %s %s (regle '%s')", a->ledMode, a->color, r->name);

@@ -169,6 +169,17 @@ char *rules_devices_json(void);
  *  position n'est pas reglee ou l'heure inconnue. */
 bool rules_sun_today(int *rise_min, int *set_min);
 
+/**
+ * Bouton "Tester" d'une action webhook : json = l'action ({method, url, headers,
+ * body}), variables {rule} = "test", {date}, {time}, {ts}. Rend l'identifiant de
+ * la requete (resultat via rules_webhook_results_json), 0 + err si refusee.
+ */
+uint32_t rules_webhook_test(const char *json, size_t len, char *err, size_t errlen);
+
+/** {"webhooks":[{id,done,status,ms,time,method,host,origin,error,response}]},
+ *  derniers envois du plus recent au plus ancien ; id != 0 : celui-la seulement. */
+char *rules_webhook_results_json(uint32_t id);
+
 #ifdef __cplusplus
 }
 #endif

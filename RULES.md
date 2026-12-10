@@ -534,6 +534,35 @@ Commande la LED RGB d'état de la LiXee-Box Pro. Ce type n'est proposé que sur 
 ```
 `mode` : `on`, `blink`, `breathe` ou `off`.
 
+### 6.7 Requête HTTP (`webhook`)
+
+*À partir de la v3.5.*
+
+Envoie une requête HTTP ou HTTPS vers un autre service : Home Assistant (webhook), ntfy, Jeedom, n8n, IFTTT, un script maison...
+
+| Champ | Description |
+|---|---|
+| **Modèle** | Pré-remplit les champs : Home Assistant, ntfy, Jeedom ou Personnalisé (tout reste modifiable) |
+| **Méthode** | GET, POST, PUT, PATCH ou DELETE |
+| **URL** | `http://` ou `https://` (256 caractères au plus) |
+| **En-têtes** | Facultatif, un par ligne : `Nom: valeur` (192 caractères au plus) |
+| **Corps** | Facultatif (256 caractères au plus) ; ignoré en GET |
+
+**Bon à savoir :**
+- Les variables (section 8) sont remplacées dans l'URL (encodées) et dans le corps (échappées si le corps est du JSON). `{ts}` donne l'heure Unix en secondes
+- Un corps qui commence par `{` ou `[` part en `application/json`, sinon en texte ; un `Content-Type` donné dans les en-têtes l'emporte
+- Le bouton **Tester** envoie la requête tout de suite (`{rule}` vaut alors « test ») et affiche le code HTTP, la durée et le début de la réponse
+- L'envoi se fait en tâche de fond (8 requêtes en attente au plus, 8 s de délai) : une URL lente ne retarde pas les autres actions
+- Les certificats HTTPS sont vérifiés (magasin de certificats embarqué) : un serveur à certificat auto-signé n'est pas accepté, utilisez `http://` sur le réseau local
+- Les en-têtes sont masqués pour l'IA (MCP) : mettez-y les jetons (`Authorization: Bearer ...`) plutôt que dans l'URL. Une règle avec un en-tête se modifie dans l'éditeur de la box, pas par l'IA
+- Aussi disponible dans les groupes d'actions (variables `{rule}` = nom du groupe, `{date}`, `{time}`, `{ts}`)
+- Derniers envois (code HTTP, erreur) : `GET /api/rules/webhooks`
+
+**Format JSON :**
+```json
+{ "type": "webhook", "method": "POST", "url": "http://homeassistant.local:8123/api/webhook/lixee-box", "headers": "", "body": "{\"rule\":\"{rule}\",\"device\":\"{device}\",\"value\":\"{value}\"}" }
+```
+
 ---
 
 ## 7. Actions contraires (SINON)
@@ -554,12 +583,14 @@ Actions SINON → Désactiver ventilateur (OFF)
 
 ## 8. Variables dans les notifications
 
-Le titre et le message d'une notification peuvent contenir des variables remplacées dynamiquement :
+Le titre et le message d'une notification (et l'URL et le corps d'une requête HTTP) peuvent contenir des variables remplacées dynamiquement :
 
 | Variable | Contenu |
 |---|---|
 | `{rule}` | Nom de la règle |
 | `{date}` | Date et heure de déclenchement formatée |
+| `{time}` | Heure de déclenchement (HH:MM) |
+| `{ts}` | Heure Unix en secondes |
 | `{value}` | Valeur du 1er capteur (condition device) avec unité |
 | `{device}` | Alias/modèle du 1er appareil |
 | `{threshold}` | Seuil défini dans la 1ère condition device |

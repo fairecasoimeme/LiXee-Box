@@ -19,6 +19,7 @@
 - **Comparaison des tarifs** : le verdict dit qu'il juge sur un an, d'après les jours relevés ; quand une autre option est la moins chère sur ces jours, il l'écrit aussi, et le tableau de la période la met en vert (`cheapestPeriod` dans `/api/energy/advice`)
 
 ### Règles
+- **Action « Requête HTTP (webhook) »** : une règle ou un groupe d'actions peut appeler une URL quelconque (Home Assistant, ntfy, Jeedom, n8n...), en GET, POST, PUT, PATCH ou DELETE, HTTP ou HTTPS, avec en-têtes et corps. Les variables (`{rule}`, `{value}`, `{device}`... et la nouvelle `{ts}`) sont encodées dans l'URL et échappées dans un corps JSON. Modèles pré-remplis et bouton Tester dans l'éditeur ; envoi en tâche de fond (PSRAM) ; en-têtes masqués pour l'IA. Routes `/api/rules/webhook-test` et `/api/rules/webhooks`
 - **Émetteurs LoRa dans l'éditeur de règles** : le ZLinky LoRa (et ZiPulses LoRa) se choisit maintenant comme déclencheur, dans les conditions et comme source d'une valeur dynamique. Ses relevés déclenchaient déjà les règles, mais l'éditeur ne listait que les appareils Zigbee et IP
 
 ### Matter

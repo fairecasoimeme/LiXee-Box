@@ -1124,16 +1124,53 @@ static char *tool_heating(const cJSON *args, char *err, size_t err_len)
     return owned(thermostat_status_json(), err, err_len, "Chauffage");
 }
 
+// Les en-tetes d'un webhook portent souvent un jeton (Authorization) : jamais
+// montres a l'IA. Une regle relue puis renvoyee avec le masque est refusee.
+#define WH_HDR_MASK "(masqué)"
+
+/** Masque "headers" des actions webhook ; mode verification : vrai si un masque est trouve. */
+static bool webhook_headers_walk(cJSON *n, bool check)
+{
+    if (!n) return false;
+    if (cJSON_IsObject(n)) {
+        const cJSON *ty = cJSON_GetObjectItem(n, "type");
+        cJSON *h = cJSON_GetObjectItem(n, "headers");
+        if (cJSON_IsString(ty) && !strcmp(ty->valuestring, "webhook") && cJSON_IsString(h) && h->valuestring[0]) {
+            if (check) {
+                if (strstr(h->valuestring, WH_HDR_MASK)) return true;
+            } else {
+                cJSON_ReplaceItemInObject(n, "headers", cJSON_CreateString(WH_HDR_MASK));
+            }
+        }
+    }
+    for (cJSON *c = n->child; c; c = c->next) {
+        if (webhook_headers_walk(c, check)) return true;
+    }
+    return false;
+}
+
+static char *mask_webhooks(char *js)
+{
+    if (!js || !strstr(js, "\"webhook\"")) return js;
+    cJSON *d = cJSON_Parse(js);
+    free(js);
+    if (!d) return NULL;
+    webhook_headers_walk(d, false);
+    char *out = cJSON_PrintUnformatted(d);
+    cJSON_Delete(d);
+    return out;
+}
+
 static char *tool_rules(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
-    return owned(rules_list_json(), err, err_len, "Règles");
+    return owned(mask_webhooks(rules_list_json()), err, err_len, "Règles");
 }
 
 static char *tool_scenes(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
-    return owned(action_groups_list_json(), err, err_len, "Scènes");
+    return owned(mask_webhooks(action_groups_list_json()), err, err_len, "Scènes");
 }
 
 // ----------------------------------------------------------------------------
@@ -1346,6 +1383,10 @@ static char *tool_save_rule(const cJSON *args, char *err, size_t err_len)
         snprintf(err, err_len, "'rule' doit être un objet avec un 'name'");
         return NULL;
     }
+    if (webhook_headers_walk((cJSON *)rule, true)) {
+        snprintf(err, err_len, "Les en-têtes d'un webhook sont masqués : modifier cette règle dans l'éditeur de la box");
+        return NULL;
+    }
     const char *old = arg_str(args, "replace");
     bool found = false;
     char *cur = rules_get_json(old && old[0] ? old : nm->valuestring, &found);
@@ -1369,7 +1410,7 @@ static char *tool_save_rule(const cJSON *args, char *err, size_t err_len)
         return NULL;
     }
     ESP_LOGI(TAG, "%s : regle '%s' %s", mcp_caller_name(), nm->valuestring, old && old[0] ? "modifiee" : "creee");
-    char *saved = rules_get_json(nm->valuestring, &found);
+    char *saved = mask_webhooks(rules_get_json(nm->valuestring, &found));
     cJSON *doc = cJSON_CreateObject();
     cJSON_AddBoolToObject(doc, "saved", true);
     cJSON_AddItemToObject(doc, "rule", saved ? cJSON_Parse(saved) : cJSON_CreateNull());
@@ -1670,7 +1711,11 @@ static const mcp_tool_t TOOLS[] = {
       "{\"type\":\"actiongroup\", actionName (nom de scène)} ; {\"type\":\"write\", IEEE, cluster, attribute "
       "(décimal), zclType (type ZCL, ou type de DP Tuya si cluster 61184 = EF00), value (valeur brute, sans coefficient), "
       "endpoint (0 = auto), mfr (0)} : écrit un attribut (valeur réglable d'un appareil IP : cluster et attribut de "
-      "get_rule_catalog, entrée \"w\"). Résumer la règle à l'utilisateur avant de "
+      "get_rule_catalog, entrée \"w\") ; {\"type\":\"webhook\", method (GET, POST, PUT, PATCH, DELETE), "
+      "url (http:// ou https://), headers (\"Nom: valeur\", une ligne par en-tête, facultatif), body (corps, "
+      "facultatif)} : requête HTTP vers un autre service ; variables {rule} {date} {time} {ts} {value} {device} "
+      "{threshold} {value_N} {device_N} remplacées (encodées dans l'URL, échappées dans un corps JSON). "
+      "Résumer la règle à l'utilisateur avant de "
       "l'enregistrer.",
       "{\"type\":\"object\",\"properties\":{"
       "\"rule\":{\"type\":\"object\",\"description\":\"La règle complète\"},"

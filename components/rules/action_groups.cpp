@@ -284,6 +284,9 @@ static int run_locked(int idx)
                 free(msg);
             }
             sent++;
+        } else if (!strcmp(a->type, "webhook")) {
+            // {rule} = nom du groupe seul (origin porte "groupe \"...\"")
+            if (rules_webhook_run_simple(a, g->name)) sent++;
         } else if (!strcmp(a->type, "led")) {
             esp_err_t e = rule_action_led(a);
             if (e == ESP_OK) sent++;

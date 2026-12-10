@@ -109,7 +109,8 @@
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']
   ];
   var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
-                   ['actiongroup', 'Groupe d\'actions'], ['notification', 'Notification'], ['led', 'LED de la box']];
+                   ['actiongroup', 'Groupe d\'actions'], ['notification', 'Notification'], ['webhook', 'Requête HTTP (webhook)'],
+                   ['led', 'LED de la box']];
   var LED_MODES = [['on', 'Allumer'], ['blink', 'Clignoter'], ['breathe', 'Respiration (effet Wanadoo)'], ['off', 'Éteindre']];
   var OPS = [['==', '=='], ['!=', '!='], ['<', '&lt;'], ['<=', '&le;'], ['>', '&gt;'], ['>=', '&ge;']];
   var DAY_NAMES = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
@@ -703,6 +704,10 @@
           col(7, lbl('Message') + '<input type="text" class="form-control form-control-sm a-msg" maxlength="255" value="' + esc(d.message || '') + '">')) +
           '<div class="form-text small">Variables : {rule} {date} {time} {value} {device} {threshold} {value_N} {device_N}</div>');
         break;
+      case 'webhook':
+        w.html(window.LixeeWebhook.fieldsHtml(d, false));
+        card.find('.a-pos-col').hide();
+        break;
       case 'led': {
         var mode = d.mode || 'on';
         var color = /^#[0-9a-fA-F]{6}$/.test(d.color || '') ? d.color : '#0096D6';
@@ -804,6 +809,8 @@
       a.value = card.find('.a-onoff').val();
     } else if (t === 'actiongroup') {
       a.actionName = card.find('.a-group').val();
+    } else if (t === 'webhook') {
+      a = window.LixeeWebhook.collect(card.find('.wh-box'));
     } else if (t === 'led') {
       a.mode = card.find('.a-led-mode').val();
       a.color = String(card.find('.a-led-color').val() || '#FFFFFF').toUpperCase();
@@ -946,6 +953,7 @@
       case 'onoff':
         return (a.value === '1' ? 'allumer' : a.value === '0' ? 'éteindre' : 'basculer') + ' <i>' + esc(devLabel(a.IEEE)) + '</i>';
       case 'notification': return 'envoyer la notification « ' + esc(a.title || '...') + ' »';
+      case 'webhook': return window.LixeeWebhook.summary(a);
       case 'actiongroup': return 'déclencher le groupe d’actions <b>' + esc(a.actionName || '?') + '</b>';
       case 'led': {
         if (a.mode === 'off') return 'éteindre la LED de la box';
@@ -1080,6 +1088,7 @@
       card.find('.a-sat').html(attrOptions(card.find('.a-src').val(), $(this).val()));
     });
 
+    window.LixeeWebhook.bind(f, scheduleSummary);
     f.on('change', '#ruleRepeat', updateModeInfo);
     f.on('change input', 'select, input', scheduleSummary);
 

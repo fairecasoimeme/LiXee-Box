@@ -488,6 +488,13 @@ void rule_action_from_json(const cJSON *a, rule_action_t *act)
     act->wattr      = (int32_t)jint(a, "attribute", 0);
     act->wtype      = (int32_t)jint(a, "zclType", 0);
     act->wmfr       = (int32_t)jint(a, "mfr", 0);
+    if (!strcmp(act->type, "webhook")) {
+        jcopy(act->method, sizeof(act->method), jstr(a, "method", "POST"));
+        for (char *p = act->method; *p; p++) *p = (char)toupper((unsigned char)*p);
+        jcopy(act->url, sizeof(act->url), jstr(a, "url", ""));
+        jcopy(act->headers, sizeof(act->headers), jstr(a, "headers", ""));
+        jcopy(act->message, sizeof(act->message), jstr(a, "body", act->message));
+    }
 }
 
 bool rule_action_from_text(const char *text, size_t len, rule_action_t *act)
@@ -516,6 +523,14 @@ void rule_action_to_json(sb_t *sb, const rule_action_t *a, act_style_t style)
         sb_kint(sb, "command", a->command);
     }
     sb_kstr(sb, "value", a->value);
+    if (!strcmp(a->type, "webhook")) {
+        sb_kstr(sb, "method", a->method);
+        sb_kstr(sb, "url", a->url);
+        sb_kstr(sb, "headers", a->headers);
+        sb_kstr(sb, "body", a->message);
+        sb_close(sb, '}');
+        return;
+    }
     if (style != ACT_STYLE_GROUP_FILE || a->title[0])   sb_kstr(sb, "title", a->title);
     if (style != ACT_STYLE_GROUP_FILE || a->message[0]) sb_kstr(sb, "message", a->message);
     bool dyn = a->sourceIEEE[0] != '\0' || (style == ACT_STYLE_RULE && strcmp(a->type, "dynamic") == 0);

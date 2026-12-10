@@ -4,6 +4,7 @@ idf_component_register(
         "rules_exec.cpp"
         "rules_json.cpp"
         "action_groups.cpp"
+        "rules_webhook.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -20,4 +21,6 @@ idf_component_register(
         board
         ip_devices
         lora
+        esp_http_client
+        mbedtls
 )

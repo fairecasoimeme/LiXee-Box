@@ -210,6 +210,12 @@ static esp_err_t rules_get_handler(httpd_req_t *req)
     if (!strcmp(op, "list")) return send_json_owned(req, rules_list_json());
     if (!strcmp(op, "devices")) return send_json_owned(req, rules_devices_json());
     if (!strcmp(op, "raw")) return send_json_owned(req, rules_raw_get());
+    if (!strcmp(op, "webhooks")) {
+        // Derniers envois des actions webhook (?id= : resultat d'un test)
+        char v[16] = "";
+        query_param(req, "id", v, sizeof(v));
+        return send_json_owned(req, rules_webhook_results_json((uint32_t)strtoul(v, NULL, 10)));
+    }
 
     char name[RULES_NAME_LEN * 3];
     if (!strcmp(op, "get")) {
@@ -254,6 +260,18 @@ static esp_err_t rules_post_handler(httpd_req_t *req)
     char err[160] = "";
     rules_res_t r = RULES_RES_OK;
     const char *ok_msg = "";
+    if (!strcmp(op, "webhook-test")) {
+        // Bouton "Tester" de l'editeur : envoi en tache de fond, resultat par
+        // GET /api/rules/webhooks?id=
+        uint32_t id = rules_webhook_test(body, len, err, sizeof(err));
+        memset(body, 0, len);
+        free(body);
+        if (!id) return send_status(req, "400 Bad Request", err[0] ? err : "Erreur", NULL);
+        char json[32];
+        snprintf(json, sizeof(json), "{\"id\":%lu}", (unsigned long)id);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, json);
+    }
     if (!strcmp(op, "add")) {
         r = rules_add_json(body, len, err, sizeof(err));
         ok_msg = "R\xC3\xA8gle cr\xC3\xA9\xC3\xA9" "e";

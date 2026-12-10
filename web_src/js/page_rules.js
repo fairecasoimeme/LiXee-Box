@@ -243,6 +243,143 @@
   }
 
   // ==========================================================================
+  // Action "Requete HTTP (webhook)" : champs partages par l'editeur de regles
+  // (rules_editor.js) et l'editeur de groupes. window.LixeeWebhook
+  // ==========================================================================
+
+  // [libelle, methode, URL, en-tetes, corps (regle), corps (groupe : ni {device} ni {value})]
+  var WH_TEMPLATES = {
+    ha: ['Home Assistant (webhook)', 'POST', 'http://homeassistant.local:8123/api/webhook/lixee-box', '',
+      '{"rule":"{rule}","device":"{device}","value":"{value}"}', '{"group":"{rule}","date":"{date}","time":"{time}"}'],
+    ntfy: ['ntfy', 'POST', 'https://ntfy.sh/mon-sujet?title={rule}', '', '{device} : {value} ({time})',
+      'Groupe {rule} déclenché ({time})'],
+    jeedom: ['Jeedom (scénario)', 'GET', 'http://jeedom.local/core/api/jeeApi.php?apikey=VOTRE_CLE&type=scenario&id=1&action=start', '', ''],
+    custom: ['Personnalisé', 'POST', 'https://', '', '']
+  };
+  var WH_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+  // Corps du modele : variante des groupes s'il y en a une
+  function whTplBody(t, group) {
+    return group && t[5] !== undefined ? t[5] : t[4];
+  }
+
+  function whHost(url) {
+    var m = /^[a-z]+:\/\/(?:[^@\/]*@)?([^\/?#]+)/i.exec(url || '');
+    return m ? m[1] : (url || '?');
+  }
+
+  // groupVars : variables d'un groupe d'actions (pas de conditions)
+  function whFieldsHtml(d, groupVars) {
+    d = d || {};
+    var isNew = !d.url;
+    var tpl = isNew ? 'ha' : 'custom';
+    if (isNew) {
+      var t = WH_TEMPLATES.ha;
+      d = { method: t[1], url: t[2], headers: t[3], body: whTplBody(t, groupVars) };
+    }
+    var vars = groupVars ? '{rule} (nom du groupe) {date} {time} {ts}'
+      : '{rule} {date} {time} {ts} {value} {device} {threshold} {value_N} {device_N}';
+    var mono = ' style="font-family:var(--bs-font-monospace);font-size:.85em"';
+    return '<div class="wh-box"' + (groupVars ? ' data-group="1"' : '') + '>' +
+      '<div class="row g-2">' +
+        '<div class="col-md-5"><label class="form-label small mb-0">Modèle (pré-remplit les champs)</label>' +
+          '<select class="form-select form-select-sm wh-tpl">' +
+          Object.keys(WH_TEMPLATES).map(function(k) {
+            return '<option value="' + k + '"' + (k === tpl ? ' selected' : '') + '>' + esc(WH_TEMPLATES[k][0]) + '</option>';
+          }).join('') + '</select></div>' +
+        '<div class="col-md-2"><label class="form-label small mb-0">Méthode</label>' +
+          '<select class="form-select form-select-sm wh-method">' +
+          WH_METHODS.map(function(m) { return '<option' + (m === (d.method || 'POST').toUpperCase() ? ' selected' : '') + '>' + m + '</option>'; }).join('') +
+          '</select></div>' +
+        '<div class="col-md-5"><label class="form-label small mb-0">URL</label>' +
+          '<input type="text" class="form-control form-control-sm wh-url" maxlength="255" required pattern="https?://.{3,}"' + mono +
+          ' value="' + esc(d.url || '') + '" placeholder="https://..."></div>' +
+      '</div>' +
+      '<div class="row g-2 mt-1">' +
+        '<div class="col-md-6"><label class="form-label small mb-0">En-têtes (facultatif, un par ligne)</label>' +
+          '<textarea class="form-control form-control-sm wh-hdr" rows="2" maxlength="191"' + mono +
+          ' placeholder="Authorization: Bearer ...">' + esc(d.headers || '') + '</textarea>' +
+          '<div class="form-text small">Masqués pour l\'IA (MCP) : mettez-y les jetons plutôt que dans l\'URL.</div></div>' +
+        '<div class="col-md-6"><label class="form-label small mb-0">Corps (facultatif)</label>' +
+          '<textarea class="form-control form-control-sm wh-body" rows="2" maxlength="255"' + mono + '>' + esc(d.body || '') + '</textarea>' +
+          '<div class="form-text small">Commence par { ou [ : envoyé en JSON, sinon en texte.</div></div>' +
+      '</div>' +
+      '<div class="form-text small">Variables : ' + vars + ' (encodées dans l\'URL, échappées dans un corps JSON).</div>' +
+      '<div class="d-flex align-items-center gap-2 mt-2">' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary wh-test">Tester</button>' +
+        '<span class="small text-muted wh-res">Envoie la requête maintenant ({rule} = « test »).</span>' +
+      '</div></div>';
+  }
+
+  function whCollect(box) {
+    return {
+      type: 'webhook',
+      method: box.find('.wh-method').val() || 'POST',
+      url: $.trim(box.find('.wh-url').val() || ''),
+      headers: box.find('.wh-hdr').val() || '',
+      body: box.find('.wh-body').val() || ''
+    };
+  }
+
+  function whSummary(a) {
+    return 'envoyer <b>' + esc((a.method || 'POST').toUpperCase()) + '</b> à <i>' + esc(whHost(a.url)) + '</i>';
+  }
+
+  function whValid(a) {
+    return /^https?:\/\/.{3,}/i.test(a.url || '');
+  }
+
+  function whTest(box) {
+    var res = box.find('.wh-res'), btn = box.find('.wh-test');
+    var a = whCollect(box);
+    if (!whValid(a)) { res.attr('class', 'small text-danger wh-res').text('URL invalide (http:// ou https:// attendu)'); return; }
+    btn.prop('disabled', true);
+    res.attr('class', 'small text-muted wh-res').text('Envoi…');
+    function show(ok, txt) {
+      btn.prop('disabled', false);
+      res.attr('class', 'small wh-res ' + (ok ? 'text-success' : 'text-danger')).text(txt);
+    }
+    A.postJSON('/api/rules/webhook-test', a).done(function(d) {
+      var id = d && d.id, tries = 0;
+      if (!id) { show(false, 'Réponse inattendue de la box'); return; }
+      (function poll() {
+        $.getJSON('/api/rules/webhooks', { id: id }).done(function(r) {
+          var w = r && r.webhooks && r.webhooks[0];
+          if (!w || !w.done) {
+            if (++tries > 24) { show(false, 'Pas de résultat après 12 s'); return; }
+            setTimeout(poll, 500);
+            return;
+          }
+          var ok = !w.error && w.status >= 200 && w.status < 300;
+          var t = w.error ? w.error : 'HTTP ' + w.status + ' en ' + w.ms + ' ms';
+          if (w.response) t += ' : ' + String(w.response).replace(/\s+/g, ' ').slice(0, 120);
+          show(ok, t);
+        }).fail(function() { show(false, 'Résultat illisible'); });
+      })();
+    }).fail(function(xhr) { show(false, A.apiErrorMsg(xhr, 'envoi impossible')); });
+  }
+
+  // Evenements delegues sur un conteneur (formulaire de regle, page des groupes)
+  function whBind(container, onChange) {
+    container.on('change', '.wh-tpl', function() {
+      var box = $(this).closest('.wh-box'), t = WH_TEMPLATES[$(this).val()];
+      if (!t) return;
+      box.find('.wh-method').val(t[1]);
+      box.find('.wh-url').val(t[2]);
+      box.find('.wh-hdr').val(t[3]);
+      box.find('.wh-body').val(whTplBody(t, box.data('group')));
+      box.find('.wh-res').attr('class', 'small text-muted wh-res').text('Envoie la requête maintenant ({rule} = « test »).');
+      if (onChange) onChange(box);
+    });
+    container.on('click', '.wh-test', function() { whTest($(this).closest('.wh-box')); });
+    if (onChange) {
+      container.on('change input', '.wh-method, .wh-url, .wh-hdr, .wh-body', function() { onChange($(this).closest('.wh-box')); });
+    }
+  }
+
+  window.LixeeWebhook = { fieldsHtml: whFieldsHtml, collect: whCollect, summary: whSummary, valid: whValid, bind: whBind };
+
+  // ==========================================================================
   // Groupes d'actions (handleConfigActionGroups + HTTP_ACTION_GROUPS_JS)
   // ==========================================================================
 
@@ -347,12 +484,19 @@
   function renderActs() {
     var h = '';
     G.cur.actions.forEach(function(a, j) {
-      // Actions "Appareil" et "LED de la box" (Pro) ; les autres types d'un
-      // fichier edite a la main sont conserves tels quels.
-      var isLed = a.type === 'led';
-      var typeSel = (G.led || isLed) ? '<select class="form-select ag-type" data-j="' + j + '" style="width:150px">' +
-        '<option value="device"' + (isLed ? '' : ' selected') + '>Appareil</option>' +
-        '<option value="led"' + (isLed ? ' selected' : '') + '>LED de la box</option></select>' : '';
+      // Actions "Appareil", "Requete HTTP" et "LED de la box" (Pro) ; les autres
+      // types d'un fichier edite a la main sont conserves tels quels.
+      var isLed = a.type === 'led', isWh = a.type === 'webhook';
+      var typeSel = '<select class="form-select ag-type" data-j="' + j + '" style="width:190px">' +
+        '<option value="device"' + (isLed || isWh ? '' : ' selected') + '>Appareil</option>' +
+        '<option value="webhook"' + (isWh ? ' selected' : '') + '>Requête HTTP (webhook)</option>' +
+        ((G.led || isLed) ? '<option value="led"' + (isLed ? ' selected' : '') + '>LED de la box</option>' : '') + '</select>';
+      if (isWh) {
+        h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
+          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
+          whFieldsHtml(a, true) + '</div>';
+        return;
+      }
       if (isLed) {
         var color = /^#[0-9a-fA-F]{6}$/.test(a.color || '') ? a.color : '#0096D6';
         h += '<div class="ag-act"><div class="ag-row">' + typeSel +
@@ -438,6 +582,10 @@
       A.showAlert('Chaque action doit avoir un appareil et une action', 'danger');
       return;
     }
+    if (g.actions.some(function(a) { return a.type === 'webhook' && !whValid(a); })) {
+      A.showAlert('Requête HTTP : URL invalide (http:// ou https:// attendu)', 'danger');
+      return;
+    }
     var body = JSON.parse(JSON.stringify(g));
     if (G.edit >= 0) body.index = G.edit;
     A.postJSON('/api/actiongroups/save', body).done(function() {
@@ -499,9 +647,20 @@
     });
     page.on('change', '.ag-type', function() {
       var j = parseInt($(this).attr('data-j'), 10);
-      G.cur.actions[j] = $(this).val() === 'led' ? agLedAction()
+      var t = $(this).val();
+      G.cur.actions[j] = t === 'led' ? agLedAction()
+        : t === 'webhook' ? { type: 'webhook' }
         : { type: 'device', IEEE: '', actionName: '', endpoint: 1, command: -1, value: '' };
       renderActs();
+      // Nouveau webhook : champs du modele par defaut repris dans le groupe
+      if (t === 'webhook') {
+        var box = $('#ag-acts .ag-act[data-j="' + j + '"] .wh-box');
+        G.cur.actions[j] = whCollect(box);
+      }
+    });
+    whBind(page, function(box) {
+      var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
+      if (!isNaN(j) && G.cur && G.cur.actions[j]) G.cur.actions[j] = whCollect(box);
     });
     page.on('change', '.ag-led', function() {
       var a = G.cur.actions[parseInt($(this).attr('data-j'), 10)];

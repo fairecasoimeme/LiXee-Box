@@ -21,6 +21,12 @@
 #define RULES_MSG_LEN      256    // message saisi (avant substitution des variables)
 #define RULES_NOTIF_LEN    768    // message final (variables + texte des conditions)
 #define RULES_ORIGIN_LEN   64
+// Action "webhook" : modeles saisis (le corps est dans message) et textes envoyes
+#define RULES_WH_METHOD_LEN  8
+#define RULES_WH_URL_LEN   256
+#define RULES_WH_HDR_LEN   192
+#define RULES_WH_URL_OUT   512    // URL apres remplacement des variables
+#define RULES_WH_BODY_OUT  768    // corps apres remplacement des variables
 
 // Cadencement des actions radio (cf. actionPacer.cpp de la LiXee-Box)
 #define RULES_PACE_NO_ACK_MS   400    // ecart fixe quand les retours ZiGate ne sont pas cables
@@ -35,7 +41,7 @@
 // Action (meme structure pour les regles et les groupes d'actions)
 // ----------------------------------------------------------------------------
 typedef struct {
-    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led, write
+    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led, write, webhook
     char    IEEE[RULES_IEEE_LEN];
     char    actionName[RULES_ACTNAME_LEN];
     int32_t endpoint;
@@ -60,6 +66,10 @@ typedef struct {
     int32_t wattr;                        // "attribute"
     int32_t wtype;                        // "zclType" (type ZCL, ou type de DP Tuya)
     int32_t wmfr;                         // "mfr" (0 : aucun)
+    // "webhook" : requete HTTP(S) ; corps ("body" en JSON) dans message
+    char    method[RULES_WH_METHOD_LEN];  // GET, POST, PUT, PATCH, DELETE
+    char    url[RULES_WH_URL_LEN];
+    char    headers[RULES_WH_HDR_LEN];    // "Nom: valeur", une ligne par en-tete
 } rule_action_t;
 
 /** Style d'ecriture d'une action : celui de web.cpp (regles) ou d'actionGroups.cpp. */
@@ -77,6 +87,23 @@ bool rule_action_is_radio(const rule_action_t *a);
  * LiXee-Box Pro, ESP_ERR_INVALID_ARG si les parametres sont invalides.
  */
 esp_err_t rule_action_led(const rule_action_t *a);
+
+// ----------------------------------------------------------------------------
+// Webhooks (rules_webhook.cpp)
+// ----------------------------------------------------------------------------
+typedef enum { RULES_ESC_NONE, RULES_ESC_URL, RULES_ESC_JSON } rules_esc_t;
+
+/** Ajoute val a out[o..] (echappe selon esc, jamais de sequence coupee) ; rend la nouvelle longueur. */
+size_t rules_put_escaped(char *out, size_t o, size_t cap, const char *val, rules_esc_t esc);
+/** Echappement des variables d'un corps : JSON s'il commence par { ou [. */
+rules_esc_t rules_webhook_body_esc(const char *body);
+/** Methode et URL valides. */
+bool rules_webhook_check(const rule_action_t *a, char *err, size_t errlen);
+/** Met en file une requete deja substituee ; id > 0, 0 si refusee. */
+uint32_t rules_webhook_enqueue(const char *method, const char *url, const char *headers,
+                               const char *body, const char *origin);
+/** Webhook d'un groupe ou d'un test : variables {rule} (origine), {date}, {time}, {ts}. */
+uint32_t rules_webhook_run_simple(const rule_action_t *a, const char *origin);
 
 // ----------------------------------------------------------------------------
 // Constructeur de chaine JSON en PSRAM (evite cJSON pour les sorties : ses noeuds
