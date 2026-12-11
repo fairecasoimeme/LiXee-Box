@@ -231,3 +231,30 @@ form#upload_form {
 [data-bs-theme=dark] .table-secondary { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(108,117,125,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(108,117,125,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(108,117,125,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(108,117,125,.3); --bs-table-hover-color: var(--bs-body-color); }
 /* Bouton plein fonce (option selectionnee : Heure / Jour..., Historique) : inverse en sombre */
 [data-bs-theme=dark] .btn-dark { --bs-btn-color: #212529; --bs-btn-bg: #dee2e6; --bs-btn-border-color: #dee2e6; --bs-btn-hover-color: #212529; --bs-btn-hover-bg: #f8f9fa; --bs-btn-hover-border-color: #f8f9fa; --bs-btn-active-color: #212529; --bs-btn-active-bg: #f8f9fa; --bs-btn-active-border-color: #f8f9fa; --bs-btn-disabled-color: #212529; --bs-btn-disabled-bg: #adb5bd; --bs-btn-disabled-border-color: #adb5bd; }
+
+/* Carte de depassement (page Energie) */
+.lx-ovl { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-left: 5px solid #e67e22; border-radius: .75rem; padding: .85rem 1.1rem; }
+.lx-ovl.high { border-left-color: var(--bs-danger); background: var(--bs-danger-bg-subtle); }
+.lx-ovl .ovl-head { display: flex; gap: .85rem; align-items: flex-start; }
+.lx-ovl .ovl-ic { font-size: 1.35rem; line-height: 1.1; }
+.lx-ovl .ovl-ttl { font-weight: 700; }
+.lx-ovl .ovl-when { color: var(--bs-danger-text-emphasis); }
+.lx-ovl .ovl-txt { font-size: .9rem; margin-top: .15rem; }
+.lx-ovl .ovl-lnk { white-space: nowrap; font-size: .85rem; }
+.lx-ovl .ovl-bar { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; font-size: .82rem; }
+.lx-ovl .ovl-track { flex: 0 0 220px; height: 8px; background: var(--bs-tertiary-bg); border-radius: 5px; overflow: hidden; }
+.lx-ovl .ovl-fill { height: 100%; border-radius: 5px; }
+.lx-ovl .ovl-phases { display: flex; flex-wrap: wrap; column-gap: 1.5rem; }
+.lx-ovl .ovl-phases .ovl-track { flex-basis: 120px; }
+.lx-ovl .ovl-sec { margin: .75rem 0 0 2.2rem; padding-top: .6rem; border-top: 1px solid var(--bs-border-color); font-size: .9rem; }
+.lx-ovl .ovl-st { font-size: .75rem; font-weight: 700; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .3px; margin-bottom: .35rem; }
+.lx-ovl .ovl-muted { color: var(--bs-secondary-color); }
+.lx-ovl .ovl-tbl { width: 100%; }
+.lx-ovl .ovl-tbl td { padding: .25rem .35rem; border-bottom: 1px solid var(--bs-border-color); }
+.lx-ovl .ovl-tbl .ovl-w { text-align: right; font-weight: 600; white-space: nowrap; }
+.lx-ovl .ovl-tbl .ovl-b { text-align: right; width: 1%; white-space: nowrap; }
+@media (max-width: 575.98px) {
+  .lx-ovl .ovl-sec { margin-left: 0; }
+  .lx-ovl .ovl-track { flex: 1 1 auto; }
+  .lx-ovl .ovl-head { flex-wrap: wrap; }
+}

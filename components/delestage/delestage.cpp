@@ -1016,3 +1016,174 @@ char *delestage_json(void)
     cJSON_Delete(root);
     return out;
 }
+
+// ----------------------------------------------------------------------------
+// Carte de depassement (page Energie) : delestage en cours et appareils qui
+// consomment, avec de quoi les eteindre
+// ----------------------------------------------------------------------------
+
+#define OVL_MIN_W       100                 // en dessous : pas utile pour eviter la coupure
+#define OVL_FRESH_S     600                 // puissance relevee depuis moins de 10 min
+#define OVL_MAX         4
+
+typedef struct {
+    char   id[34];
+    char   name[40];
+    long   w;
+    bool   evse;
+    bool   on;
+    bool   shed;                            // deja coupee ou reduite par le delestage
+} ovl_item_t;
+
+static void ovl_insert(ovl_item_t *top, int *n, const ovl_item_t *it)
+{
+    int pos = *n;
+    while (pos > 0 && top[pos - 1].w < it->w) pos--;
+    if (pos >= OVL_MAX) return;
+    int last = *n < OVL_MAX ? *n : OVL_MAX - 1;
+    for (int i = last; i > pos; i--) top[i] = top[i - 1];
+    top[pos] = *it;
+    if (*n < OVL_MAX) (*n)++;
+}
+
+/** Palier applique visant cette prise (IEEE) ou cette borne (id) : appele sous lock(). */
+static bool ovl_shed_locked(const char *ref, bool evse)
+{
+    for (int i = 0; i < s_applied && i < s_ntier; i++) {
+        const tier_t *t = &s_tier[i];
+        if (evse ? t->type == TT_EVSE && !strcmp(t->ref, ref)
+                 : t->type == TT_PLUG && ieee_of(t->ref) == ieee_of(ref)) return true;
+    }
+    return false;
+}
+
+cJSON *delestage_overload_json(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    energy_service_add_overload(root);              // puissance, filtre, delai (comme le resume)
+    uint64_t zl = ieee_of(cfg_get_general()->zlinky);
+    uint32_t now_s = (uint32_t)(esp_log_timestamp() / 1000);
+    ovl_item_t *top = (ovl_item_t *)calloc(OVL_MAX, sizeof(ovl_item_t));
+    uint64_t *evse_ieee = (uint64_t *)calloc(16, sizeof(uint64_t));
+    int n = 0, n_evse_ieee = 0;
+    if (!top || !evse_ieee) { free(top); free(evse_ieee); return root; }
+
+    // Bornes OCPP (puissance de la session en cours)
+    if (ocpp_ready()) {
+        char *oj = ocpp_json();
+        cJSON *o = oj ? cJSON_Parse(oj) : NULL;
+        free(oj);
+        cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItem(o, "chargers")) {
+            const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(c, "id"));
+            const char *ie = cJSON_GetStringValue(cJSON_GetObjectItem(c, "ieee"));
+            if (ie && n_evse_ieee < 16) evse_ieee[n_evse_ieee++] = ieee_of(ie);
+            cJSON *pw = cJSON_GetObjectItem(c, "power");
+            if (!id || !cJSON_IsTrue(cJSON_GetObjectItem(c, "approved")) || !cJSON_IsNumber(pw) ||
+                pw->valuedouble < OVL_MIN_W) continue;
+            ovl_item_t it = {};
+            strlcpy(it.id, id, sizeof(it.id));
+            const char *nm = cJSON_GetStringValue(cJSON_GetObjectItem(c, "name"));
+            strlcpy(it.name, nm && nm[0] ? nm : id, sizeof(it.name));
+            it.w = lround(pw->valuedouble);
+            it.evse = true;
+            it.on = true;
+            ovl_insert(top, &n, &it);
+        }
+        cJSON_Delete(o);
+    }
+
+    // Prises et appareils commutables mesures (Zigbee, IP)
+    int cnt = device_data_count();
+    for (int i = 0; i < cnt; i++) {
+        const device_data_t *dd = device_data_get_by_index(i);
+        if (!dd || !dd->ieee_addr || dd->ieee_addr == zl) continue;
+        uint64_t ie = dd->ieee_addr;
+        bool dup = false;
+        for (int k = 0; k < n_evse_ieee; k++) if (evse_ieee[k] == ie) dup = true;
+        if (dup || !device_data_get_attr(ie, 0x0006, 0x0000)) continue;
+        const devdata_attr_t *a = device_data_get_attr(ie, 0x0B04, 0x050B);
+        if (!a || !a->last_update || now_s - a->last_update > OVL_FRESH_S) continue;
+        long w = plug_power_w(ie);
+        if (w < OVL_MIN_W) continue;
+        ovl_item_t it = {};
+        snprintf(it.id, sizeof(it.id), "%016llX", (unsigned long long)ie);
+        plug_name(ie, it.name, sizeof(it.name));
+        if (!it.name[0]) strlcpy(it.name, it.id, sizeof(it.name));
+        char v[8];
+        onoff_value(ie, v, sizeof(v));
+        it.on = is_on(v);
+        it.w = w;
+        ovl_insert(top, &n, &it);
+    }
+    free(evse_ieee);
+
+    lock();
+    cJSON *ca = cJSON_AddArrayToObject(root, "consumers");
+    for (int i = 0; i < n; i++) {
+        top[i].shed = ovl_shed_locked(top[i].id, top[i].evse);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", top[i].id);
+        cJSON_AddStringToObject(o, "name", top[i].name);
+        cJSON_AddNumberToObject(o, "w", top[i].w);
+        cJSON_AddStringToObject(o, "kind", top[i].evse ? "evse" : "plug");
+        cJSON_AddBoolToObject(o, "on", top[i].on);
+        cJSON_AddBoolToObject(o, "shed", top[i].shed);
+        cJSON_AddItemToArray(ca, o);
+    }
+    free(top);
+
+    // Delestage : configure, en cours, paliers appliques et le suivant
+    const cfg_general_t *g = cfg_get_general();
+    cJSON *d = cJSON_AddObjectToObject(root, "delestage");
+    cJSON_AddBoolToObject(d, "configured", s_ntier > 0);
+    cJSON_AddBoolToObject(d, "active", s_active);
+    if (s_since[0]) cJSON_AddStringToObject(d, "since", s_since); else cJSON_AddNullToObject(d, "since");
+    cJSON_AddStringToObject(d, "trigger", TRIGGER_KEY[s_trigger]);
+    cJSON_AddNumberToObject(d, "linkyPercent", s_linky_pct);
+    cJSON_AddNumberToObject(d, "stepSeconds", s_trigger == TR_MINUTE ? STEP_MINUTE_S : STEP_LINKY_S);
+    cJSON_AddNumberToObject(d, "restoreMinutes", g->delestage_restore_min);
+    cJSON_AddNumberToObject(d, "restorePercent", g->delestage_restore_pct);
+    cJSON *ap = cJSON_AddArrayToObject(d, "applied");
+    for (int i = 0; i < s_applied && i < s_ntier; i++) {
+        char name[40], act[32];
+        tier_name(&s_tier[i], name, sizeof(name));
+        tier_action(&s_tier[i], act, sizeof(act));
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", name);
+        cJSON_AddStringToObject(o, "action", act);
+        cJSON_AddItemToArray(ap, o);
+    }
+    if (s_applied < s_ntier) {
+        char name[40], act[32];
+        tier_name(&s_tier[s_applied], name, sizeof(name));
+        tier_action(&s_tier[s_applied], act, sizeof(act));
+        cJSON *o = cJSON_AddObjectToObject(d, "next");
+        cJSON_AddNumberToObject(o, "tier", s_applied + 1);
+        cJSON_AddStringToObject(o, "name", name);
+        cJSON_AddStringToObject(o, "action", act);
+    } else {
+        cJSON_AddNullToObject(d, "next");
+    }
+    unlock();
+    return root;
+}
+
+esp_err_t delestage_consumer_off(const char *kind, const char *id, char *msg, size_t len)
+{
+    if (!kind || !id || !id[0]) { snprintf(msg, len, "Appareil manquant"); return ESP_ERR_INVALID_ARG; }
+    if (!strcmp(kind, "evse")) {
+        esp_err_t e = ocpp_do("stop", id, NULL, NULL, 0, msg, len);
+        if (e == ESP_OK) snprintf(msg, len, "Arr\xC3\xAAt de la charge demand\xC3\xA9");
+        return e;
+    }
+    if (strcmp(kind, "plug") != 0) { snprintf(msg, len, "Type inconnu"); return ESP_ERR_INVALID_ARG; }
+    uint64_t ie = ieee_of(id);
+    if (!ie || !plug_known(ie) || !device_data_get_attr(ie, 0x0006, 0x0000)) {
+        snprintf(msg, len, "Appareil introuvable");
+        return ESP_ERR_NOT_FOUND;
+    }
+    send_onoff(ie, false);
+    snprintf(msg, len, "Extinction demand\xC3\xA9e");
+    return ESP_OK;
+}

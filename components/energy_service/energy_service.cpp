@@ -1094,6 +1094,57 @@ static const char *overload_alert(uint64_t zl, int mode)
     return NULL;
 }
 
+/**
+ * Carte de depassement (page Energie) : signal du compteur, ou filtre de
+ * coupure a 90 % du seuil ; null sinon.
+ */
+static void add_overload(cJSON *root, const char *alert, const live_t *Lp, bool alt)
+{
+    const live_t &L = *Lp;
+    ps_cut_detail_t cd;
+    // Filtre de coupure : ZLinky principal seulement (power_stats)
+    bool cut_ok = !alt && power_stats_cut_detail(&cd);
+    if (!alert && !(cut_ok && cd.pct >= 90)) {
+        cJSON_AddNullToObject(root, "overload");
+        return;
+    }
+    cJSON *o = cJSON_AddObjectToObject(root, "overload");
+    cJSON_AddBoolToObject(o, "signal", alert != NULL);
+    if (L.has_total) cJSON_AddNumberToObject(o, "va", L.total); else cJSON_AddNullToObject(o, "va");
+    if (L.goal_total > 0) cJSON_AddNumberToObject(o, "subVA", L.goal_total);
+    else cJSON_AddNullToObject(o, "subVA");
+    if (!cut_ok) {
+        cJSON_AddNullToObject(o, "pct");
+        return;
+    }
+    cJSON_AddNumberToObject(o, "pct", cd.pct);
+    cJSON_AddNumberToObject(o, "nowPct", cd.now_pct);
+    if (cd.eta_s >= 0) cJSON_AddNumberToObject(o, "eta", cd.eta_s); else cJSON_AddNullToObject(o, "eta");
+    cJSON_AddNumberToObject(o, "cutVA", lround(cd.sub_va * 1.3));
+    if (cd.phase) {
+        cJSON_AddNumberToObject(o, "phase", cd.phase);
+        cJSON_AddNumberToObject(o, "phaseSubVA", cd.sub_va);
+        cJSON *pp = cJSON_AddArrayToObject(o, "phases");
+        for (int i = 0; i < 3; i++) {
+            cJSON *p = cJSON_CreateObject();
+            if (cd.phase_pct[i] >= 0) cJSON_AddNumberToObject(p, "pct", cd.phase_pct[i]);
+            else cJSON_AddNullToObject(p, "pct");
+            if (cd.phase_va[i] >= 0) cJSON_AddNumberToObject(p, "va", cd.phase_va[i]);
+            else cJSON_AddNullToObject(p, "va");
+            cJSON_AddItemToArray(pp, p);
+        }
+    }
+}
+
+void energy_service_add_overload(cJSON *root)
+{
+    roles_t r = get_roles();
+    if (!r.zl) { cJSON_AddNullToObject(root, "overload"); return; }
+    live_t L;
+    read_live(r.zl, &L);
+    add_overload(root, overload_alert(r.zl, L.mode), &L, r.alt);
+}
+
 static const char *label_class(int v)
 {
     if (v < 50) return "A";
@@ -1141,6 +1192,7 @@ char *energy_summary_json(const char *period)
     const char *alert = overload_alert(r.zl, L.mode);
     if (alert) cJSON_AddStringToObject(root, "alert", alert);
     else cJSON_AddNullToObject(root, "alert");
+    add_overload(root, alert, &L, r.alt);
     cJSON_AddBoolToObject(root, "timeSynced", synced);
 
     double f = gran_factor(g, &now);

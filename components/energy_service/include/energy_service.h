@@ -115,6 +115,15 @@ typedef enum {
 bool energy_service_period_cost(energy_cost_period_t period, int64_t *wh, double *eur, int64_t *prod_wh);
 
 char *energy_summary_json(const char *period);
+
+/**
+ * Ajoute "overload" a root (carte de depassement, comme dans le resume) :
+ * signal du compteur, puissance, abonnement, filtre de coupure (%), delai
+ * avant coupure, phases ; null sans depassement ni filtre a 90 %.
+ */
+struct cJSON;
+void energy_service_add_overload(struct cJSON *root);
+
 char *energy_gauge_json(const char *period);
 char *energy_distribution_json(const char *period, bool euro);
 /** ieee = 0 : ZLinky configure. */

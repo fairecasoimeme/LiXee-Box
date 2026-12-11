@@ -1108,6 +1108,47 @@ bool power_stats_cut_state(int *filt, int *nowp)
     return true;
 }
 
+bool power_stats_cut_detail(ps_cut_detail_t *out)
+{
+    if (!out || !s_days) return false;
+    memset(out, 0, sizeof(*out));
+    out->eta_s = -1;
+    for (int i = 0; i < 3; i++) { out->phase_pct[i] = -1; out->phase_va[i] = -1; }
+    bool tri = is_tri(linky_mode(zlinky()));
+    lock();
+    uint32_t now = now_ms();
+    int bf = -1, bn = -1;
+    double best_eta = -1;
+    for (int c = tri ? 1 : 0; c <= (tri ? 3 : 0); c++) {
+        chan_rt_t *r = &s_rt[c];
+        lk_advance(r, now);
+        long sub = chan_sub(c);
+        if (!r->lkOn || r->lkWarmS < 60 || sub <= 0) continue;
+        double cut = sub * 1.3, c2 = cut * cut, x2 = (double)r->lkX * r->lkX;
+        int f = (int)lround(sqrt(r->lkY) * 100.0 / cut);
+        int n = (int)lround(r->lkX * 100.0 / cut);
+        if (tri) { out->phase_pct[c - 1] = f; out->phase_va[c - 1] = r->lkX; }
+        // A charge constante X : Y(t) = X^2 + (Y0 - X^2) * B^t ; coupure quand
+        // Y atteint cut^2, possible seulement si X depasse le seuil
+        if (x2 > c2) {
+            double t = r->lkY < c2 ? log((x2 - c2) / (x2 - r->lkY)) / log(PS_LK_KEEP) : 0;
+            if (t >= 0 && (best_eta < 0 || t < best_eta)) best_eta = t;
+        }
+        if (f > bf) {
+            bf = f;
+            out->phase = tri ? c : 0;
+            out->sub_va = sub;
+        }
+        if (n > bn) bn = n;
+    }
+    unlock();
+    if (bf < 0) return false;
+    out->pct = bf;
+    out->now_pct = bn;
+    out->eta_s = best_eta < 0 ? -1 : (int)lround(best_eta);
+    return true;
+}
+
 static void set_or_null(cJSON *o, const char *k, long v)
 {
     if (v >= 0) cJSON_AddNumberToObject(o, k, v);

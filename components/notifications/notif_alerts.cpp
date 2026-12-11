@@ -35,6 +35,7 @@
 #include "energy_history.h"
 #include "energy_service.h"
 #include "energy_advice.h"
+#include "power_stats.h"
 #include "ntp_sync.h"
 
 #include "esp_timer.h"
@@ -142,9 +143,36 @@ static void subscribed_power_alert(void)
     if (s_subscribed_last && now - s_subscribed_last < 300 * US_PER_S) return;
     s_subscribed_last = now;
     notifications_add_alert("\U0001F6A8\u26A1Surconsommation",
-                            " D\u00E9passement de la puissance souscrite", NOTIF_ERROR,
+                            "Vous d\u00E9passez votre abonnement : le compteur coupe si \u00E7a dure", NOTIF_ERROR,
                             "subscribed_power", 0, 0);
     // Le delestage (composant delestage) surveille lui-meme le depassement
+}
+
+/**
+ * Coupure imminente : filtre du compteur a 90 % du seuil et charge du moment
+ * au-dessus (la coupure arrive si rien ne change). Une alerte en entrant dans
+ * cet etat, de nouveau seulement apres un retour sous 80 %.
+ */
+static void check_cut_imminent(const cfg_notifications_t *n)
+{
+    static bool s_cut_alerted;
+    ps_cut_detail_t cd;
+    if (!power_stats_cut_detail(&cd)) return;
+    if (cd.pct < 80) { s_cut_alerted = false; return; }
+    if (s_cut_alerted || !n->subscribed_power || cd.pct < 90 || cd.eta_s < 0) return;
+    s_cut_alerted = true;
+    char msg[128], when[24];
+    if (cd.eta_s < 60) snprintf(when, sizeof(when), "%d s", cd.eta_s < 5 ? 5 : (cd.eta_s + 4) / 5 * 5);
+    else snprintf(when, sizeof(when), "%d min", (cd.eta_s + 30) / 60);
+    if (cd.phase) {
+        snprintf(msg, sizeof(msg), "Phase %d : le compteur coupe dans %s environ si rien ne change. "
+                 "\u00C9teignez un appareil de cette phase.", cd.phase, when);
+    } else {
+        snprintf(msg, sizeof(msg), "Le compteur coupe dans %s environ si rien ne change. "
+                 "\u00C9teignez un gros appareil.", when);
+    }
+    notifications_add_alert("\U0001F6A8\u26A1Coupure imminente", msg, NOTIF_CRITICAL, "subscribed_power",
+                            (float)cd.pct, 90);
 }
 
 /** Tarif, couleurs Tempo et depassement, decodes par energy_service. */
@@ -236,6 +264,7 @@ void notif_alerts_on_event(const notif_event_t *ev)
     uint64_t pr = parse_ieee(g->production);
 
     if (zl && ev->ieee == zl) {
+        if (ev->cluster == 0x0B04 && !ev->is_str) check_cut_imminent(n);   // puissances : filtre de coupure
         if (ev->cluster == 0x0B04 && !ev->is_str) {
             switch (ev->attr) {
             case 0x0505: check_voltage(0, ev->attr, ev->num); break;   // URMS / URMS1

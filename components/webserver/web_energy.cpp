@@ -623,6 +623,28 @@ static esp_err_t delestage_get_handler(httpd_req_t *req)
     return send_json_owned(req, delestage_json());
 }
 
+// GET /api/energy/overload : carte de depassement (appareils qui consomment, delestage)
+static esp_err_t overload_get_handler(httpd_req_t *req)
+{
+    cJSON *o = delestage_overload_json();
+    char *txt = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    return send_json_owned(req, txt);
+}
+
+// POST /api/energy/overload/off {kind: "plug"|"evse", id} : bouton Eteindre de la carte
+static esp_err_t overload_off_handler(httpd_req_t *req)
+{
+    cJSON *j = read_body_json(req);
+    if (!j) return send_status(req, "400 Bad Request", "JSON invalide");
+    char msg[96] = "";
+    esp_err_t e = delestage_consumer_off(cJSON_GetStringValue(cJSON_GetObjectItem(j, "kind")),
+                                         cJSON_GetStringValue(cJSON_GetObjectItem(j, "id")), msg, sizeof(msg));
+    cJSON_Delete(j);
+    if (e != ESP_OK) return send_status(req, "400 Bad Request", msg);
+    return send_status(req, "200 OK", msg);
+}
+
 static esp_err_t delestage_restore_handler(httpd_req_t *req)
 {
     // Comme la LiXee-Box : toujours 202 {"status":"pending"} (rien a rallumer : sans effet)
@@ -712,6 +734,8 @@ void web_energy_register(httpd_handle_t server)
         { "/api/delestage",                 HTTP_GET,  delestage_get_handler },
         { "/api/delestage/restore",         HTTP_POST, delestage_restore_handler },
         { "/api/delestage/config",          HTTP_POST, delestage_config_handler },
+        { "/api/energy/overload",           HTTP_GET,  overload_get_handler },
+        { "/api/energy/overload/off",       HTTP_POST, overload_off_handler },
         { "/api/plugguard",                 HTTP_GET,  plugguard_get_handler },
         { "/api/plugguard",                 HTTP_POST, plugguard_post_handler },
         { "/api/energy/submeters",          HTTP_GET,  submeters_get_handler },

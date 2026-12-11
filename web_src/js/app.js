@@ -519,7 +519,7 @@
 
         // Etat du ZLinky (summary.connected / summary.alert)
         '<div id="energy-status" class="alert alert-danger" role="alert" style="display:none;">Appareil d&eacute;connect&eacute;</div>' +
-        '<div class="row g-2 mb-2" id="energy-alert-row" style="display:none;"><div class="col-12"><span style="color:red;" id="energyAlert"></span></div></div>' +
+        '<div id="energy-overload" class="mb-3" style="display:none;"></div>' +
 
         // Aucun ZLinky configure ({"configured":false})
         '<div id="energy-notconf" class="card p-4 mb-3" style="display:none;">' +
@@ -975,7 +975,7 @@
       }
       energyState = { configured: true, tri: !!s.tri, producer: !!s.producer };
       showLinkySection(true);
-      renderEnergyStatus(s);
+      renderEnergyStatus(s, gen);
       renderEnergyLabel(s.label);
       renderBreakdown(s);
       renderTrends(s, time);
@@ -987,10 +987,10 @@
   function showLinkySection(on) {
     $('#linky-section').toggle(on);
     $('#energy-notconf').toggle(!on);
-    if (!on) { $('#energy-status').hide(); $('#energy-alert-row').hide(); }
+    if (!on) { $('#energy-status').hide(); hideOverload(); }
   }
 
-  function renderEnergyStatus(s) {
+  function renderEnergyStatus(s, gen) {
     // Bandeau du ZLinky : depuis quand, et la clé Zigbee en cause (#125)
     if (s.connected === false) {
       var ago = s.lastSeenAgo, mn = ago > 0 ? Math.max(1, Math.round(ago / 60)) : 0;
@@ -1004,13 +1004,160 @@
       $('#energy-status').text(t);
     }
     $('#energy-status').toggle(s.connected === false);
-    if (s.alert) {
-      $('#energyAlert').text('⚠ ' + s.alert);
-      $('#energy-alert-row').show();
-    } else {
-      $('#energy-alert-row').hide();
+    renderOverload(s.overload, gen);
+  }
+
+  // ==========================================================================
+  // Carte de depassement : le compteur signale un depassement de l'abonnement
+  // (summary.overload), ou son filtre de coupure atteint 90 %. Detail
+  // (/api/energy/overload : appareils qui consomment, delestage) relu toutes
+  // les 5 s tant que la carte est affichee (ZLinky principal seulement).
+  // ==========================================================================
+  var ovlGen = null, ovlData = null;
+
+  function hideOverload() {
+    ovlData = null;
+    $('#energy-overload').hide().empty();
+  }
+
+  function renderOverload(o, gen) {
+    if (!o) { hideOverload(); return; }
+    if (energyZl) { drawOverload({ overload: o }); return; }     // autre ZLinky : sans detail
+    // Detail deja charge : garder ses sections, mettre a jour les mesures
+    drawOverload(ovlData ? $.extend({}, ovlData, { overload: o }) : { overload: o });
+    loadOverload(gen);
+    if (ovlGen !== gen) {
+      ovlGen = gen;
+      pageInterval(function() {
+        if (energyAlive(gen) && $('#energy-overload').is(':visible')) loadOverload(gen);
+      }, 5000);
     }
   }
+
+  function loadOverload(gen) {
+    return $.ajax({ url: '/api/energy/overload', dataType: 'json', cache: false, global: false }).done(function(d) {
+      if (!energyAlive(gen) || energyZl) return;
+      if (!d || !d.overload) { hideOverload(); return; }
+      ovlData = d;
+      drawOverload(d);
+    });
+  }
+
+  function ovlKva(va) { return fmtNum(num(va) / 1000, num(va) % 1000 ? 1 : 0) + ' kVA'; }
+  function ovlVa(va) { return fmtNum(va, 0) + ' VA'; }
+  function ovlEta(s) {
+    s = num(s);
+    if (s <= 2) return 'maintenant';
+    if (s < 60) return 'dans ' + Math.max(5, Math.round(s / 5) * 5) + ' s environ';
+    return 'dans ' + Math.round(s / 60) + ' min environ';
+  }
+  function ovlBar(label, pct, high, strong) {
+    var p = Math.max(0, Math.min(100, num(pct)));
+    var col = p >= 90 ? 'var(--bs-danger)' : (p >= 70 ? '#e67e22' : 'var(--bs-success)');
+    return '<div class="ovl-bar">' + (strong ? '<b>' + label + '</b>' : '<span>' + label + '</span>') +
+      '<div class="ovl-track"><div class="ovl-fill" style="width:' + p + '%;background:' + col + '"></div></div>' +
+      '<b>' + fmtNum(pct, 0) + ' %</b></div>';
+  }
+  // "11/12/2026 15:21" -> "15:21" le jour meme
+  function ovlSince(s) {
+    s = String(s || '');
+    var d = new Date(), today = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear();
+    return s.indexOf(today) === 0 ? s.slice(11) : s;
+  }
+
+  function drawOverload(d) {
+    var o = d.overload, $c = $('#energy-overload');
+    var hasPct = o.pct != null, high = hasPct && num(o.pct) >= 90;
+    var tri = !!o.phase, sub = num(o.subVA), va = o.va != null ? num(o.va) : null;
+    var ttl, txt, bars = '';
+
+    if (high) {
+      ttl = 'Coupure imminente' + (tri ? ' sur la phase ' + o.phase : '') +
+        (o.eta != null ? ' <span class="ovl-when">— ' + ovlEta(o.eta) + (num(o.eta) > 2 ? ' si rien ne change' : '') + '</span>' : '');
+      if (tri) {
+        var ph = arr(o.phases)[o.phase - 1] || {};
+        txt = 'La phase ' + o.phase + ' appelle ' + ovlVa(ph.va) + ' pour ' + ovlVa(o.phaseSubVA) + ' par phase' +
+          (sub ? ' (abonnement ' + ovlKva(sub) + ')' : '') + '. C\'est un appareil de cette phase qu\'il faut éteindre.';
+      } else if (d.delestage && d.delestage.active) {
+        txt = 'Vous appelez ' + ovlVa(va) + (sub ? ' pour un abonnement de ' + ovlKva(sub) : '') +
+          '. Le compteur coupe quand il atteint 100 %' + (o.cutVA ? ' (' + ovlVa(o.cutVA) + ' tenus)' : '') + '.';
+      } else {
+        txt = 'Éteignez un gros appareil maintenant' + (va != null ? ' : vous appelez ' + ovlVa(va) +
+          (sub ? ' pour un abonnement de ' + ovlKva(sub) : '') : '') + '.';
+      }
+    } else {
+      if (va != null && sub && va > sub) ttl = 'Vous appelez ' + ovlVa(va) + ', au-dessus de votre abonnement de ' + ovlKva(sub);
+      else ttl = 'Le compteur signale un dépassement de votre ' + (sub ? 'abonnement de ' + ovlKva(sub) : 'puissance souscrite');
+      txt = 'Pas de coupure tant que ça ne dure pas : le compteur ne coupe que si la puissance reste trop haute.';
+    }
+    if (tri && arr(o.phases).length === 3) {
+      bars = '<div class="ovl-phases">' + o.phases.map(function(p, i) {
+        return p && p.pct != null ? ovlBar('Phase ' + (i + 1), p.pct, high, i + 1 === o.phase) : '';
+      }).join('') + '</div>';
+    } else if (hasPct) {
+      bars = ovlBar('Avant coupure', o.pct, high);
+    }
+
+    var h = '<div class="lx-ovl' + (high ? ' high' : '') + '"><div class="ovl-head">' +
+      '<div class="ovl-ic">⚠</div><div class="flex-grow-1">' +
+      '<div class="ovl-ttl">' + ttl + '</div><div class="ovl-txt">' + txt + '</div>' + bars + '</div>' +
+      (energyZl ? '' : '<a class="ovl-lnk" href="#configDelestage">Délestage ›</a>') + '</div>';
+
+    if (high && !energyZl) h += ovlDelestage(d.delestage) + ovlConsumers(d, va);
+    h += '</div>';
+    $c.html(h).show();
+  }
+
+  function ovlDelestage(dl) {
+    if (!dl) return '';
+    if (!dl.configured) {
+      return '<div class="ovl-sec">La box peut couper ces appareils toute seule avant le compteur, par paliers. ' +
+        '<a href="#configDelestage">Configurer le délestage ›</a></div>';
+    }
+    var step = function(t) { return '<b>' + escHtml(t.name) + '</b> ' + escHtml(t.action); };
+    var cond = dl.trigger === 'meter' ? 'si le compteur signale encore le dépassement'
+      : (dl.trigger === 'minute' ? 'si la charge reste trop haute' : 'si le compteur reste au-dessus de ' + num(dl.linkyPercent) + ' %');
+    var h = '<div class="ovl-sec"><div class="ovl-st">Délestage ';
+    if (dl.active) {
+      h += '<span class="badge rounded-pill bg-danger">en cours</span></div><div>' +
+        (dl.since ? 'Depuis ' + escHtml(ovlSince(dl.since)) + ' — ' : '') +
+        (arr(dl.applied).length > 1 ? 'paliers appliqués : ' : 'palier appliqué : ') + arr(dl.applied).map(step).join(', ') + '.</div>';
+      var more = [];
+      if (dl.next) more.push('Palier ' + dl.next.tier + ' (' + step(dl.next) + ') ' + cond + '.');
+      if (num(dl.restoreMinutes) > 0) more.push('Remise en route automatique après ' + num(dl.restoreMinutes) + ' min sous ' + num(dl.restorePercent) + ' %.');
+      if (more.length) h += '<div class="ovl-muted">' + more.join(' ') + '</div>';
+    } else {
+      h += '<span class="badge rounded-pill text-bg-secondary">prêt</span></div><div>' +
+        (dl.next ? 'Palier 1 (' + step(dl.next) + ') ' + cond + '.' : 'Tous les paliers sont déjà appliqués.') + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function ovlConsumers(d, va) {
+    var list = arr(d.consumers);
+    if (!list.length) return '';
+    var sum = 0, rows = list.map(function(c) {
+      sum += num(c.w);
+      var note = c.shed ? (c.kind === 'evse' ? ' <span class="ovl-muted">(réduite)</span>' : ' <span class="ovl-muted">(délestée)</span>') : '';
+      var btn = '';
+      if (c.kind === 'evse') btn = '<button class="btn btn-sm btn-outline-primary ovl-off" data-kind="evse" data-id="' + escHtml(c.id) + '">Arrêter la charge</button>';
+      else if (c.on) btn = '<button class="btn btn-sm btn-outline-danger ovl-off" data-kind="plug" data-id="' + escHtml(c.id) + '">Éteindre</button>';
+      return '<tr><td>' + escHtml(c.name) + note + '</td><td class="ovl-w">' + fmtNum(c.w, 0) + ' W</td><td class="ovl-b">' + btn + '</td></tr>';
+    }).join('');
+    if (va != null && va - sum > 0) {
+      rows += '<tr class="ovl-muted"><td>Non mesuré (reste de la maison)</td><td class="ovl-w">' + fmtNum(va - sum, 0) + ' VA</td><td></td></tr>';
+    }
+    return '<div class="ovl-sec"><div class="ovl-st">Ce qui consomme en ce moment</div>' +
+      '<table class="ovl-tbl">' + rows + '</table></div>';
+  }
+
+  $(document).on('click', '#energy-overload .ovl-off', function() {
+    var $b = $(this);
+    $b.prop('disabled', true).text('Envoyé');
+    postJSON('/api/energy/overload/off', { kind: $b.data('kind'), id: String($b.attr('data-id')) }).fail(function(xhr) {
+      $b.prop('disabled', false).text('Réessayer').attr('title', $('<div>').html(apiErrorMsg(xhr, 'Commande impossible')).text());
+    });
+  });
 
   function renderEnergyLabel(label) {
     var v = label ? num(label.value) : 0;

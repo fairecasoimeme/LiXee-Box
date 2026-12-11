@@ -56,6 +56,23 @@ int power_stats_minute_load_pct(int *phase);
  */
 bool power_stats_cut_state(int *filt, int *now);
 
+/**
+ * Detail du filtre de coupure pour la carte de depassement (page Energie) :
+ * meme calcul que power_stats_cut_state(), plus le delai avant coupure si la
+ * charge du moment reste la meme, et chaque phase en triphase.
+ */
+typedef struct {
+    int  pct;           // sortie du filtre, % du seuil de coupure (phase la plus haute)
+    int  now_pct;       // charge du moment, % du seuil de coupure
+    int  eta_s;         // secondes avant coupure a charge constante, -1 si pas de coupure
+    int  phase;         // phase la plus haute (1..3), 0 en monophase
+    int  phase_pct[3];  // triphase : filtre de chaque phase (%), -1 si inconnu
+    long phase_va[3];   // triphase : charge du moment par phase (VA), -1 si inconnue
+    long sub_va;        // limite de la voie la plus haute (abonnement, ou son tiers en triphase)
+} ps_cut_detail_t;
+
+bool power_stats_cut_detail(ps_cut_detail_t *out);
+
 /** Prochain changement de tarif observe "HH:MM" ; false si inconnu (Base, pas assez d'observations). */
 bool power_stats_next_change(char *out, size_t len);
 

@@ -58,6 +58,17 @@ bool delestage_request_restore(void);
 /** Etat, paliers, journal et bilan du mois pour GET /api/delestage, a liberer par free(). */
 char *delestage_json(void);
 
+/**
+ * Carte de depassement (GET /api/energy/overload) : les 4 appareils
+ * commutables qui consomment le plus (prises Zigbee / IP, bornes OCPP), et le
+ * delestage (configure, en cours, paliers appliques, palier suivant).
+ * cJSON_Delete().
+ */
+cJSON *delestage_overload_json(void);
+
+/** Eteint une prise (kind "plug", id IEEE) ou arrete la charge d'une borne (kind "evse", id OCPP). */
+esp_err_t delestage_consumer_off(const char *kind, const char *id, char *msg, size_t len);
+
 #ifdef __cplusplus
 }
 #endif
