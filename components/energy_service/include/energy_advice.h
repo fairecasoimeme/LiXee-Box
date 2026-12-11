@@ -22,6 +22,9 @@ extern "C" {
  */
 char *energy_advice_json(void);
 
+/** {"alerts":[...]} : alertes calculees seules (tableau de bord Energie, ?part=alerts). A liberer par free(). */
+char *energy_advice_alerts_json(void);
+
 /** Meteo de l'electricite, cout de l'instant et risque de coupure seuls (bandeau, ?part=weather). */
 char *energy_advice_weather_json(void);
 

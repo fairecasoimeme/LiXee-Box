@@ -8,6 +8,7 @@
 #include "web_server.h"
 #include "energy_service.h"
 #include "energy_advice.h"
+#include "power_stats.h"
 #include "notifications.h"
 #include "energy_archive.h"
 #include "energy_history.h"
@@ -255,26 +256,28 @@ static time_t box_alert_time(const char *s)
     return mktime(&t);
 }
 
-/**
- * GET /api/energy/advice : conseils calcules par la box (energy_advice.h),
- * plus ses alertes des 6 dernieres heures. Une alerte calculee qui double une
- * alerte de la box (puissance, eau, couleur du lendemain, anomalie) est retiree.
- */
-static esp_err_t advice_handler(httpd_req_t *req)
+/** Coupure proche (filtre du Linky a 90 % ou plus) : la carte de depassement est affichee. */
+static bool overload_shown(void)
 {
-    // ?part=weather : meteo et risque de coupure seuls, pour le bandeau du tarif (rafraichi chaque minute)
-    char q[48], part[16];
-    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
-        httpd_query_key_value(q, "part", part, sizeof(part)) == ESP_OK && !strcmp(part, "weather")) {
-        return send_json_owned(req, energy_advice_weather_json());
-    }
-    char *js = energy_advice_json();
-    cJSON *root = js ? cJSON_Parse(js) : NULL;
-    free(js);
-    if (!root) return send_json_owned(req, strdup("{}"));
-    cJSON *alerts = cJSON_GetObjectItem(root, "alerts");
-    if (!cJSON_IsArray(alerts)) alerts = cJSON_AddArrayToObject(root, "alerts");
+    cJSON *t = cJSON_CreateObject();
+    if (!t) return false;
+    energy_service_add_overload(t);
+    bool on = cJSON_IsObject(cJSON_GetObjectItem(t, "overload"));
+    cJSON_Delete(t);
+    return on;
+}
 
+/**
+ * Alertes de la box des 6 dernieres heures (les plus recentes d'abord), puis
+ * les alertes calculees (computed, consomme) qui ne les doublent pas.
+ * dashboard : tableau de bord Energie, sans ce que montrent deja la carte de
+ * depassement (puissance, tant qu'elle est affichee) et le bandeau urgent
+ * (eau qui coule, tant qu'elle coule).
+ */
+static cJSON *merged_alerts(cJSON *computed, bool dashboard)
+{
+    const bool hide_power = dashboard && overload_shown();
+    const bool hide_water = dashboard && energy_advice_water_running_hours() >= 3;
     char *bj = notifications_alerts_json(0);
     cJSON *box = bj ? cJSON_Parse(bj) : NULL;
     free(bj);
@@ -288,10 +291,13 @@ static esp_err_t advice_handler(httpd_req_t *req)
         const char *type = cJSON_IsString(ty) ? ty->valuestring : "";
         time_t at = box_alert_time(cJSON_IsString(ts) ? ts->valuestring : NULL);
         if (!at || now - at > 6 * 3600 || now < at - 300 || !cJSON_IsString(ti) || !ti->valuestring[0]) continue;
-        if (!strcmp(type, "subscribed_power") || !strcmp(type, "over_power")) power = true;
+        const bool is_power = !strcmp(type, "subscribed_power") || !strcmp(type, "over_power");
+        const bool is_water_run = !strcmp(type, "water_continuous");
+        if (is_power) power = true;
         if (strstr(type, "water")) water = true;
         if (!strcmp(type, "color_tomorrow")) tomorrow = true;
         if (!strcmp(type, "daily_anomaly")) anomaly = true;
+        if ((hide_power && is_power) || (hide_water && is_water_run)) continue;
         char code[48];
         snprintf(code, sizeof(code), "box.%s", type[0] ? type : "alert");
         cJSON *o = cJSON_CreateObject();
@@ -304,21 +310,67 @@ static esp_err_t advice_handler(httpd_req_t *req)
     }
     cJSON_Delete(box);
 
-    // Les plus recentes d'abord, puis les alertes calculees non redondantes
     cJSON *out = cJSON_CreateArray();
     for (int i = cJSON_GetArraySize(recent) - 1; i >= 0; i--)
         cJSON_AddItemToArray(out, cJSON_DetachItemFromArray(recent, i));
     cJSON_Delete(recent);
     cJSON *c;
-    while ((c = cJSON_DetachItemFromArray(alerts, 0)) != NULL) {
+    while (computed && (c = cJSON_DetachItemFromArray(computed, 0)) != NULL) {
         const cJSON *code = cJSON_GetObjectItem(c, "code");
         const char *k = cJSON_IsString(code) ? code->valuestring : "";
         bool dup = (power && !strcmp(k, "alert.near_max_power")) || (water && !strcmp(k, "alert.water_continuous")) ||
-                   (tomorrow && !strncmp(k, "alert.tomorrow_", 15)) || (anomaly && !strcmp(k, "alert.yesterday_high"));
+                   (tomorrow && !strncmp(k, "alert.tomorrow_", 15)) || (anomaly && !strcmp(k, "alert.yesterday_high")) ||
+                   (hide_power && !strcmp(k, "alert.near_max_power")) || (hide_water && !strcmp(k, "alert.water_continuous"));
         if (dup) cJSON_Delete(c);
         else cJSON_AddItemToArray(out, c);
     }
-    cJSON_ReplaceItemInObject(root, "alerts", out);
+    return out;
+}
+
+void web_energy_add_urgent(cJSON *root)
+{
+    cJSON *arr = cJSON_AddArrayToObject(root, "urgent");
+    if (!arr) return;
+    ps_cut_detail_t cd;
+    if (power_stats_cut_detail(&cd) && cd.pct >= 90) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "key", "cut");
+        cJSON_AddNumberToObject(o, "pct", cd.pct);
+        if (cd.eta_s >= 0) cJSON_AddNumberToObject(o, "eta", cd.eta_s);
+        else cJSON_AddNullToObject(o, "eta");
+        if (cd.phase) cJSON_AddNumberToObject(o, "phase", cd.phase);
+        cJSON_AddItemToArray(arr, o);
+    }
+    int h = energy_advice_water_running_hours();
+    if (h >= 3) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "key", "water");
+        cJSON_AddNumberToObject(o, "hours", h);
+        cJSON_AddItemToArray(arr, o);
+    }
+}
+
+/**
+ * GET /api/energy/advice : conseils calcules par la box (energy_advice.h),
+ * plus ses alertes des 6 dernieres heures. Une alerte calculee qui double une
+ * alerte de la box (puissance, eau, couleur du lendemain, anomalie) est retiree.
+ * ?part=alerts : alertes seules, pour le tableau de bord Energie.
+ */
+static esp_err_t advice_handler(httpd_req_t *req)
+{
+    // ?part=weather : meteo et risque de coupure seuls, pour le bandeau du tarif (rafraichi chaque minute)
+    char q[48], part[16] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK)
+        httpd_query_key_value(q, "part", part, sizeof(part));
+    if (!strcmp(part, "weather")) return send_json_owned(req, energy_advice_weather_json());
+    const bool dashboard = !strcmp(part, "alerts");
+    char *js = dashboard ? energy_advice_alerts_json() : energy_advice_json();
+    cJSON *root = js ? cJSON_Parse(js) : NULL;
+    free(js);
+    if (!root) return send_json_owned(req, strdup("{}"));
+    cJSON *out = merged_alerts(cJSON_GetObjectItem(root, "alerts"), dashboard);
+    if (cJSON_GetObjectItem(root, "alerts")) cJSON_ReplaceItemInObject(root, "alerts", out);
+    else cJSON_AddItemToObject(root, "alerts", out);
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return send_json_owned(req, s);

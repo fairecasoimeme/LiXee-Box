@@ -32,6 +32,8 @@
 #include "web_notif.h"
 #include "web_server.h"
 #include "notifications.h"
+#include "web_energy.h"
+#include "cJSON.h"
 #include "config_manager.h"
 #include "esp_log.h"
 #include "cJSON.h"
@@ -182,6 +184,19 @@ static uint32_t action_id(httpd_req_t *req, const cJSON *doc)
 // /api/notifications*
 // ----------------------------------------------------------------------------
 
+/** Compteurs des notifications, plus les alertes urgentes en cours (bandeau de toutes les pages). */
+static char *stats_with_urgent(void)
+{
+    char *js = notifications_stats_json();
+    cJSON *root = js ? cJSON_Parse(js) : NULL;
+    if (!root) return js;
+    free(js);
+    web_energy_add_urgent(root);
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
 static esp_err_t notif_get_handler(httpd_req_t *req)
 {
     char sub[24];
@@ -195,7 +210,7 @@ static esp_err_t notif_get_handler(httpd_req_t *req)
         if (page > NOTIF_MAX) page = NOTIF_MAX;
         return send_json_owned(req, notifications_list_json((int)((page - 1) * limit), (int)limit));
     }
-    if (strcmp(sub, "stats") == 0)       return send_json_owned(req, notifications_stats_json());
+    if (strcmp(sub, "stats") == 0)       return send_json_owned(req, stats_with_urgent());
     if (strcmp(sub, "debug") == 0)       return send_json_owned(req, notifications_debug_json());
     if (strcmp(sub, "send-status") == 0) return send_json_owned(req, notifications_send_status_json());
     return send_status(req, "404 Not Found", "Route inconnue");
@@ -203,7 +218,7 @@ static esp_err_t notif_get_handler(httpd_req_t *req)
 
 static esp_err_t stats_handler(httpd_req_t *req)
 {
-    return send_json_owned(req, notifications_stats_json());
+    return send_json_owned(req, stats_with_urgent());
 }
 
 static esp_err_t notif_post_handler(httpd_req_t *req)

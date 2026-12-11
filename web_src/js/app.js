@@ -520,6 +520,7 @@
         // Etat du ZLinky (summary.connected / summary.alert)
         '<div id="energy-status" class="alert alert-danger" role="alert" style="display:none;">Appareil d&eacute;connect&eacute;</div>' +
         '<div id="energy-overload" class="mb-3" style="display:none;"></div>' +
+        '<div id="energy-alerts" class="mb-3" style="display:none;"></div>' +
 
         // Aucun ZLinky configure ({"configured":false})
         '<div id="energy-notconf" class="card p-4 mb-3" style="display:none;">' +
@@ -907,6 +908,11 @@
     loadTariff(gen);
     pageInterval(function() { if (energyAlive(gen)) loadTariff(gen); }, 60000);
 
+    // Alertes des 6 dernieres heures (sauf ce que montrent la carte de
+    // depassement et le bandeau urgent) : toutes les 60 s
+    loadEnergyAlerts(gen);
+    pageInterval(function() { if (energyAlive(gen)) loadEnergyAlerts(gen); }, 60000);
+
     initOtherMeters(time, gen);
   }
 
@@ -1014,6 +1020,22 @@
   // les 5 s tant que la carte est affichee (ZLinky principal seulement).
   // ==========================================================================
   var ovlGen = null, ovlData = null;
+
+  var ALERT_LEVELS = { danger: 'danger', warning: 'warning', info: 'info' };
+  function loadEnergyAlerts(gen) {
+    return $.ajax({ url: '/api/energy/advice?part=alerts', dataType: 'json', cache: false, global: false }).done(function(d) {
+      if (!energyAlive(gen)) return;
+      var list = arr(d && d.alerts);
+      if (!list.length) { $('#energy-alerts').hide().empty(); return; }
+      var h = list.map(function(a) {
+        var when = a.at ? ' <span class="small text-muted">' +
+          new Date(a.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
+        return '<div class="alert alert-' + (ALERT_LEVELS[a.level] || 'info') + ' py-2 mb-2"><strong>' + escHtml(a.title) + '</strong>' +
+          when + (a.text ? '<div class="small">' + escHtml(a.text) + '</div>' : '') + '</div>';
+      }).join('');
+      $('#energy-alerts').html(h + '<div class="text-end small"><a href="#notifications">Toutes les notifications ›</a></div>').show();
+    });
+  }
 
   function hideOverload() {
     ovlData = null;

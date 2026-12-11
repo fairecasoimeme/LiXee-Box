@@ -258,3 +258,9 @@ form#upload_form {
   .lx-ovl .ovl-track { flex: 1 1 auto; }
   .lx-ovl .ovl-head { flex-wrap: wrap; }
 }
+
+/* Alertes urgentes en cours, sous la barre de menu (toutes les pages) */
+#lx-urgent .lx-urg { display: flex; gap: .6rem; align-items: center; padding: .45rem 1rem; font-size: .9rem; }
+#lx-urgent .lx-urg.cut { background: var(--bs-danger); color: #fff; }
+#lx-urgent .lx-urg.water { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); border-bottom: 1px solid var(--bs-danger-border-subtle); }
+#lx-urgent .lx-urg a { margin-left: auto; white-space: nowrap; color: inherit; font-weight: 600; }

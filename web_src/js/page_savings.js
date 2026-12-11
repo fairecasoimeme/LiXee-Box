@@ -25,7 +25,6 @@
     normal: '#d68910', expensive: '#5d6d7e', peak: '#c0392b'
   };
   var RISK_COLORS = { low: '#27ae60', medium: '#d68910', high: '#c0392b' };
-  var ALERT_CLASS = { danger: 'danger', warning: 'warning', info: 'info' };
   var COLOR_LABEL = { blue: 'bleu', white: 'blanc', red: 'rouge' };
   var COLOR_BADGE = { blue: '#2980b9', white: '#95a5a6', red: '#c0392b' };
   var MONTHS_S = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -84,28 +83,47 @@
       ' style="border-left:6px solid ' + c + ';"');
   }
 
+  // Marge avant coupure : filtre de coupure du Linky, le meme pourcentage que
+  // la carte de depassement du tableau de bord (detail et appareils la-bas)
   function riskCard(r) {
     if (!r) return '';
     var c = RISK_COLORS[r.level] || '#27ae60';
-    var pct = Math.max(0, Math.min(100, Math.round(num(r.ratio) * 100)));
-    var src = r.averaged ? 'moyenne sur 1 min' : 'puissance instantanée';
-    if (r.phase) src += ', phase ' + r.phase;
-    // Jauge en trois zones (moins de 70 %, 70 a 90 %, 90 % et plus) et curseur
-    var gauge =
-      '<div class="position-relative mb-1" style="height:14px;">' +
-        '<div class="d-flex h-100 rounded overflow-hidden">' +
-          '<div style="width:70%;background:rgba(39,174,96,.22);"></div><div style="width:20%;background:rgba(214,137,16,.25);"></div><div style="width:10%;background:rgba(192,57,43,.25);"></div>' +
+    var pct = Math.round(num(r.pct != null ? r.pct : num(r.ratio) * 100));
+    var w = Math.max(0, Math.min(100, pct));
+    var body, right;
+    if (r.phase && r.phases && r.phases.length === 3) {
+      right = 'phase ' + r.phase + ' à ' + pct + ' %';
+      body = '<div class="mb-2">' + r.phases.map(function(p, i) {
+        if (p == null) return '';
+        var pc = Math.max(0, Math.min(100, num(p)));
+        var col = pc >= 90 ? C_BAD : (pc >= 70 ? C_WARN : C_GOOD);
+        return '<div class="d-flex align-items-center gap-2 small mb-1">' +
+          (i + 1 === r.phase ? '<b style="width:4.2em;">Phase ' + (i + 1) + '</b>' : '<span style="width:4.2em;">Phase ' + (i + 1) + '</span>') +
+          '<div class="flex-grow-1 rounded" style="height:8px;background:var(--bs-tertiary-bg);"><div class="rounded h-100" style="width:' + pc + '%;background:' + col + ';"></div></div>' +
+          '<b style="width:3em;text-align:right;">' + Math.round(num(p)) + ' %</b></div>';
+      }).join('') + '</div>';
+    } else {
+      right = 'compteur à ' + pct + ' % de sa coupure';
+      // Jauge en trois zones (moins de 70 %, 70 a 90 %, 90 % et plus) et curseur
+      body =
+        '<div class="position-relative mb-1" style="height:14px;">' +
+          '<div class="d-flex h-100 rounded overflow-hidden">' +
+            '<div style="width:70%;background:rgba(39,174,96,.22);"></div><div style="width:20%;background:rgba(214,137,16,.25);"></div><div style="width:10%;background:rgba(192,57,43,.25);"></div>' +
+          '</div>' +
+          '<div class="position-absolute top-0 h-100 rounded" style="left:0;width:' + w + '%;background:' + c + ';opacity:0.85;"></div>' +
         '</div>' +
-        '<div class="position-absolute top-0 h-100 rounded" style="left:0;width:' + pct + '%;background:' + c + ';opacity:0.85;"></div>' +
-      '</div>' +
-      '<div class="position-relative small text-muted mb-2" style="height:1.3em;">' +
-        '<span class="position-absolute" style="left:70%;transform:translateX(-50%);">70 %</span>' +
-        '<span class="position-absolute" style="left:90%;transform:translateX(-50%);">90 %</span></div>';
-    return card('Risque de coupure',
+        '<div class="position-relative small text-muted mb-2" style="height:1.3em;">' +
+          '<span class="position-absolute" style="left:70%;transform:translateX(-50%);">70 %</span>' +
+          '<span class="position-absolute" style="left:90%;transform:translateX(-50%);">90 %</span></div>';
+    }
+    var text = esc(r.text);
+    if (r.level === 'high') text += ' <a href="#energy">Tableau de bord ›</a>';
+    return card('Marge avant coupure',
       '<div class="d-flex justify-content-between align-items-baseline mb-1"><span class="fs-5 fw-semibold" style="color:' + c + ';">' + esc(r.label) + '</span>' +
-        '<span class="text-muted">' + pct + ' % de l\'abonnement</span></div>' + gauge +
-      '<p class="mb-1">' + esc(r.text) + '</p><div class="small text-muted">' + src + '</div>');
+        '<span class="text-muted small">' + right + '</span></div>' + body +
+      '<p class="mb-1">' + text + '</p><div class="small text-muted">Filtre de coupure du Linky, comme sur le tableau de bord</div>');
   }
+
 
   // ------------------------------------------------- verifier ma facture
   // Hors de #savings-cards (rafraichi chaque minute) : la saisie reste.
@@ -729,15 +747,6 @@
     });
   }
 
-  function alertsBlock(list) {
-    if (!list || !list.length) return '';
-    return '<div class="col-12">' + list.map(function(a) {
-      var when = a.at ? ' <span class="small text-muted">' + new Date(a.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
-      return '<div class="alert alert-' + (ALERT_CLASS[a.level] || 'info') + ' py-2 mb-2"><strong>' + esc(a.title) + '</strong>' + when +
-             (a.text ? '<div class="small">' + esc(a.text) + '</div>' : '') + '</div>';
-    }).join('') + '</div>';
-  }
-
   // Seul le dernier affichage dessine ses graphes : deux reponses rapprochees
   // visaient sinon le meme canvas
   var renderGen = 0;
@@ -749,7 +758,6 @@
     var contract = subCard(d.subscription) + tariffsCard(d.tariffs);
     var none = '<div class="col-12"><p class="text-muted">Pas encore de conseil : il faut un ZLinky configuré dans ' +
                '<a href="#configEnergy">Config Énergie</a> et quelques heures de mesures.</p></div>';
-    $('#sv-alerts').html(alertsBlock(d.alerts));
     $('#sv-now').html(now || none);
     $('#sv-conso').html(conso || none);
     $('#sv-contract').html(contract);
@@ -805,7 +813,6 @@
         '<div class="d-flex align-items-center mb-3"><h4 class="mb-0">Économies</h4>' +
           '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +
-        '<div class="row g-3" id="sv-alerts"></div>' +
         '<ul class="nav nav-tabs mt-2 mb-3">' + tabs + '</ul>' +
         '<div id="sv-pane-now"><div class="row g-3" id="sv-now"><div class="col-12 text-muted">Chargement...</div></div></div>' +
         '<div id="sv-pane-conso" style="display:none;"><div class="row g-3" id="sv-conso"></div></div>' +

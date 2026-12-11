@@ -413,51 +413,64 @@ static risk_level_t risk_of(double ratio)
     return ratio >= 0.9 ? RL_HIGH : ratio >= 0.7 ? RL_MEDIUM : RL_LOW;
 }
 
-/** Risque de coupure ; -1 sans abonnement ni charge connus. */
+/** "11,7" : kVA a une decimale, sans decimale si ronde. */
+static void kva_text(long va, char *out, size_t len)
+{
+    long d = lround(va / 100.0);
+    if (d % 10) snprintf(out, len, "%ld,%ld", d / 10, d % 10);
+    else snprintf(out, len, "%ld", d / 10);
+}
+
+/**
+ * Marge avant coupure : filtre de coupure du Linky (power_stats), le meme
+ * pourcentage que la carte de depassement du tableau de bord. -1 si inconnu
+ * (pas d'abonnement, filtre pas encore chaud).
+ */
 static int cut_risk(const energy_live_t *L, cJSON *root)
 {
-    if (!L->valid) return -1;
-    // Charge de la derniere minute, deja rapportee a la limite de la phase la plus chargee
-    // (triphase : avec sa phase, moyenne ou instantane)
-    int load_phase = 0;
-    int load = power_stats_minute_load_pct(&load_phase);
-    double ratio;
-    bool averaged = load >= 0;
-    int phase = 0;
-    if (L->tri) {
-        long limit = L->goal_va > 0 ? L->goal_va / 3 : 0;
-        if (load >= 0) {
-            ratio = load / 100.0;
-            phase = load_phase;
-        } else {
-            if (limit <= 0) return -1;
-            int worst = 0;
-            for (int i = 1; i < 3; i++) if (L->phase_va[i] > L->phase_va[worst]) worst = i;
-            ratio = (double)L->phase_va[worst] / limit;
-            phase = worst + 1;
-        }
-    } else if (load >= 0) {
-        ratio = load / 100.0;
-    } else {
-        if (L->goal_va <= 0) return -1;
-        ratio = (double)L->total_va / L->goal_va;
-    }
+    ps_cut_detail_t cd;
+    if (!power_stats_cut_detail(&cd)) return -1;
+    double ratio = cd.pct / 100.0;
     risk_level_t lv = risk_of(ratio);
     if (root) {
-        static const char *const LABEL[3] = { "Faible", "À surveiller", "Élevé" };
-        static const char *const TEXT[3] = {
-            "Vous avez de la marge avant que le disjoncteur saute.",
-            "Évitez d'allumer un autre gros appareil en même temps.",
-            "Éteignez un appareil maintenant : le disjoncteur risque de sauter.",
-        };
+        static const char *const LABEL[3] = { "Large marge", "Marge réduite", "Coupure proche" };
+        const bool tri = L && L->tri;
+        const long sub = (L && L->goal_va > 0) ? L->goal_va : 0;
+        char text[220];
+        if (lv == RL_LOW) {
+            if (sub) {
+                char kva[16];
+                kva_text(lround(sub * 1.3 / (tri ? 3 : 1)), kva, sizeof(kva));
+                if (tri)
+                    snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si une "
+                             "phase reste au-dessus de %s kVA assez longtemps (1,3 fois sa part de l'abonnement).", kva);
+                else
+                    snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si vous "
+                             "restez au-dessus de %s kVA assez longtemps (1,3 fois votre abonnement).", kva);
+            } else {
+                strlcpy(text, "Vous pouvez allumer un gros appareil : le compteur ne coupe que si la puissance "
+                        "reste trop haute assez longtemps.", sizeof(text));
+            }
+        } else if (lv == RL_MEDIUM) {
+            strlcpy(text, "Attendez qu'un gros appareil s'arrête avant d'en lancer un autre.", sizeof(text));
+        } else {
+            strlcpy(text, "Le détail et les appareils à éteindre sont sur le tableau de bord.", sizeof(text));
+        }
         cJSON *o = cJSON_AddObjectToObject(root, "cutRisk");
         cJSON_AddStringToObject(o, "level", RL_KEY[lv]);
         cJSON_AddStringToObject(o, "label", LABEL[lv]);
         cJSON_AddNumberToObject(o, "ratio", round2(ratio));
-        cJSON_AddBoolToObject(o, "averaged", averaged);
-        if (phase) cJSON_AddNumberToObject(o, "phase", phase);
-        else cJSON_AddNullToObject(o, "phase");
-        cJSON_AddStringToObject(o, "text", TEXT[lv]);
+        cJSON_AddNumberToObject(o, "pct", cd.pct);
+        if (sub) cJSON_AddNumberToObject(o, "cutVA", lround(sub * 1.3));
+        if (tri && cd.phase) {
+            cJSON_AddNumberToObject(o, "phase", cd.phase);
+            cJSON *ph = cJSON_AddArrayToObject(o, "phases");
+            for (int i = 0; i < 3; i++)
+                cJSON_AddItemToArray(ph, cd.phase_pct[i] >= 0 ? cJSON_CreateNumber(cd.phase_pct[i]) : cJSON_CreateNull());
+        } else {
+            cJSON_AddNullToObject(o, "phase");
+        }
+        cJSON_AddStringToObject(o, "text", text);
     }
     return lv;
 }
@@ -893,18 +906,16 @@ int energy_advice_water_running_hours(void)
     return night ? count : 0;
 }
 
-/** Alertes calculees : puissance, eau qui coule, demain en Tempo, hier. */
+/** Alertes calculees : coupure proche, eau qui coule, demain en Tempo, hier. */
 static void alerts_json(const es_tariff_t *tr, bool have_tariff, const energy_live_t *L, cJSON *root)
 {
     cJSON *arr = cJSON_AddArrayToObject(root, "alerts");
-    const cfg_notifications_t *n = cfg_get_notifications();
-    if (L->valid && L->total_va > 0) {
-        long limit = (n->over_power && n->over_power_threshold > 0) ? n->over_power_threshold
-                     : (L->goal_va > 0 ? L->goal_va * 9 / 10 : 0);
-        if (limit > 0 && L->total_va >= limit)
-            add_alert(arr, "alert.near_max_power", "danger", "Vous approchez de votre puissance maximale",
-                      "Le disjoncteur risque de sauter : éteignez un gros appareil (four, radiateur, plaque) avant d'en allumer un autre.");
-    }
+    (void)L;
+    // Coupure proche : meme filtre que la carte du tableau de bord
+    ps_cut_detail_t cd;
+    if (power_stats_cut_detail(&cd) && cd.pct >= 90)
+        add_alert(arr, "alert.near_max_power", "danger", "Coupure imminente",
+                  "Le compteur coupe si la puissance reste aussi haute : éteignez un gros appareil.");
     int running = energy_advice_water_running_hours();
     if (running >= 3) {
         char text[200];
@@ -1249,6 +1260,20 @@ char *energy_advice_json(void)
     if (live && have_tariff) tariffs_json(&L, tr.family, root);
     cJSON *dju = energy_dju_object();               // chauffage a meteo egale (DJU)
     if (dju) cJSON_AddItemToObject(root, "dju", dju);
+    char *s = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return s;
+}
+
+char *energy_advice_alerts_json(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    energy_live_t L;
+    memset(&L, 0, sizeof(L));
+    energy_service_get_live(&L);
+    es_tariff_t tr;
+    bool have_tariff = es_tariff_now(&tr);
+    alerts_json(&tr, have_tariff, &L, root);
     char *s = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return s;

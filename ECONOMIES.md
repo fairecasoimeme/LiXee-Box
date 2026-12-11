@@ -59,14 +59,15 @@ Valeurs : prix du kWh en cours s'il est saisi, couleur de demain en Tempo.
 Puissance apparente (VA, assimilée à des W) × prix du kWh en cours, en €/h.
 Absent sans prix. C'est un ordre de grandeur, affiché comme tel.
 
-### 3.3 Risque de coupure (`cutRisk`)
-- Ratio = charge sur 1 min de la box (`va1m`) ÷ puissance souscrite. À défaut, la puissance instantanée.
-- Triphasé : la phase la plus chargée, rapportée à un tiers de l'abonnement.
-- Niveaux :
-  - `low` : moins de 70 % ;
-  - `medium` : de 70 % à 90 %, « évite un autre gros appareil » ;
-  - `high` : 90 % et plus, « éteins un appareil maintenant ».
-- Indiquer si le ratio est une moyenne sur 1 min ou une valeur instantanée, et quelle phase.
+### 3.3 Marge avant coupure (`cutRisk`)
+- À partir de la v3.5 : filtre de coupure du Linky (`power_stats`), le même pourcentage que la carte de dépassement du tableau de bord. 100 % = le compteur coupe (1,3 × l'abonnement tenu assez longtemps).
+- Triphasé : la phase la plus haute (`phase`), et le pourcentage de chaque phase (`phases`).
+- Niveaux (`level`, `label`) :
+  - `low`, « Large marge » : moins de 70 % ;
+  - `medium`, « Marge réduite » : de 70 % à 90 %, « attendez qu'un gros appareil s'arrête » ;
+  - `high`, « Coupure proche » : 90 % et plus ; le détail et les appareils à éteindre sont sur le tableau de bord.
+- Champs : `pct`, `ratio` (pct ÷ 100), `cutVA`, `phase`, `phases`, `text`. Absent tant que le filtre n'est pas connu (pas d'abonnement, première minute).
+- Avant la v3.5 : moyenne de la dernière minute ÷ abonnement, qui annonçait un risque élevé dès 90 % de l'abonnement alors que le compteur ne coupait pas.
 
 ### 3.4 Consommation de fond (`baseLoad`) — DIVERGENCE
 - **Box aujourd'hui** : plancher nocturne, la plus petite heure entre 1 h et 5 h, une valeur par jour (`floorW`, 90 jours).

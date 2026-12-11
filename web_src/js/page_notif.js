@@ -29,8 +29,52 @@
         var n = (s && s.unread) ? s.unread : 0;
         $('.AlertNotif').css('display', n > 0 ? 'inline-block' : 'none');
         $('#notif-unread-badge').text(n > 99 ? '99+' : String(n)).toggle(n > 0);
+        urgent = (s && s.urgent) || [];
+        renderUrgent();
       });
   }
+
+  // --------------------------------------------------------------------------
+  // Alertes urgentes en cours (stats.urgent) : bandeau sous le menu, sur toutes
+  // les pages et tous les navigateurs, tant que la situation dure. Sur le
+  // tableau de bord Energie, la coupure est deja montree par sa carte.
+  // --------------------------------------------------------------------------
+  var urgent = [];
+
+  function urgentEta(sec) {
+    sec = num(sec, -1);
+    if (sec < 0) return '';
+    if (sec <= 2) return 'maintenant';
+    if (sec < 60) return 'dans ' + Math.max(5, Math.round(sec / 5) * 5) + ' s environ si rien ne change';
+    return 'dans ' + Math.round(sec / 60) + ' min environ si rien ne change';
+  }
+
+  function onEnergyPage() {
+    var h = window.location.hash.replace('#', '');
+    var q = h.indexOf('?');
+    h = q >= 0 ? h.substring(0, q) : h;
+    return h === '' || h === 'energy';
+  }
+
+  function renderUrgent() {
+    var html = '';
+    urgent.forEach(function(u) {
+      if (!u) return;
+      if (u.key === 'cut') {
+        if (onEnergyPage()) return;
+        var eta = urgentEta(u.eta);
+        html += '<div class="lx-urg cut"><span>&#9888;</span><div><b>Coupure imminente' +
+          (u.phase ? ' sur la phase ' + toInt(u.phase, 0) : '') + '</b>' +
+          (eta ? ' — ' + esc(eta) : '') + ' · compteur à ' + toInt(u.pct, 0) + ' %</div>' +
+          '<a href="#energy">Voir ›</a></div>';
+      } else if (u.key === 'water') {
+        html += '<div class="lx-urg water"><span>&#9888;</span><div><b>Fuite d\'eau possible</b> — l\'eau coule sans ' +
+          's\'arrêter depuis ' + toInt(u.hours, 0) + ' heures</div><a href="#notifications">Voir ›</a></div>';
+      }
+    });
+    $('#lx-urgent').html(html).toggle(!!html);
+  }
+  window.addEventListener('hashchange', renderUrgent);
 
   // /getAlert renvoie "etat;message" (0 succes, 1 erreur, 2 info) ou rien
   function pollToast() {
