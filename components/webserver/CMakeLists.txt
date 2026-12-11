@@ -12,6 +12,7 @@ idf_component_register(
         "web_tunnel.cpp"
         "web_maint.cpp"
         "web_thermostat.cpp"
+        "web_waterheater.cpp"
         "web_compat.cpp"
         "web_mcp.cpp"
         "web_mcp_tools.cpp"
@@ -54,6 +55,7 @@ idf_component_register(
         ntp_sync
         mqtt_manager
         thermostat
+        water_heater
         delestage
         plug_guard
         variables

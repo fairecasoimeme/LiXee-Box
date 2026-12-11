@@ -185,6 +185,19 @@ double energy_tariff_price_for_index(uint16_t attr);
 
 /** Libelle d'une periode selon l'abonnement ("Heures Creuses", "HP Blanc"...), "P<id>" sinon. */
 void energy_tariff_label(uint16_t attr, char *out, size_t len);
+
+/**
+ * Index(es) Heures Creuses a presequelectionner pour une regulation
+ * automatique (chauffe-eau, issue PR #57) : uniquement si c'est fiable, donc
+ * en TIC Historique (PTEC standardise) et abonnement HC/HP ou Tempo. En TIC
+ * Standard, la box ne peut pas garantir que ces index correspondent bien aux
+ * heures creuses (libelle NGTF/EASFxx moins normalise) : renvoie 0, l'appelant
+ * doit alors laisser le choix a l'utilisateur (et l'avertir).
+ * HC/HP : {256}. Tempo : {256, 260, 264} (HC Bleu/Blanc/Rouge) - les trois
+ * sont valables toute l'annee, pas seulement celle du jour (revue PR #57).
+ * @return nombre d'index ecrits dans out (0 si pas fiable), max elements max.
+ */
+int energy_tariff_hc_index(uint16_t *out, int max);
 char *energy_linky_json(void);
 
 #ifdef __cplusplus

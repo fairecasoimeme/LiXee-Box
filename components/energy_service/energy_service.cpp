@@ -2872,6 +2872,31 @@ void energy_tariff_label(uint16_t attr, char *out, size_t len)
     else snprintf(out, len, "P%u", attr);
 }
 
+int energy_tariff_hc_index(uint16_t *out, int max)
+{
+    roles_t r = get_roles();
+    if (!r.zl || !device_data_find(r.zl)) return 0;
+    if (!mode_is_histo(linky_mode(r.zl))) return 0;        // TIC Standard : pas fiable (revue PR #57)
+    int f = tariff_family(r.zl);
+    if (f == 1) {                                          // abonnement HC/HP
+        if (max < 1) return 0;
+        if (out) out[0] = 256;                              // HCHP[0], voir energy_tariff_periods()
+        return 1;
+    }
+    if (f == 3) {
+        // Tempo : les trois HC (Bleu/Blanc/Rouge) sont valables toute
+        // l'annee, pas seulement celle du jour - contrairement a
+        // energy_tariff_current_index(), tariffPeriods est une liste de
+        // periodes autorisees en permanence (revue PR #57 du 09/12).
+        static const uint16_t TEMPO_HC[] = { 256, 260, 264 };
+        int n = (int)(sizeof(TEMPO_HC) / sizeof(TEMPO_HC[0]));
+        if (n > max) n = max;
+        for (int i = 0; i < n; i++) if (out) out[i] = TEMPO_HC[i];
+        return n;
+    }
+    return 0;                                              // Base/EJP : pas de HC
+}
+
 char *energy_tariff_json(void)
 {
     roles_t r = get_roles();
