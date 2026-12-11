@@ -861,6 +861,11 @@ static void write_device_body(jw_t *w, uint64_t ieee, const devdata_template_t *
         jw_kbool(w, "inMode", device_data_state_in_mode(st8, mode));
         jw_kbool(w, "w", st8->writable);
         jw_kint(w, "wt", st8->type_writable);
+        // Mesure reglable a curseur ("jauge": "slider" + min / max du modele)
+        if (st8->writable && !strcmp(st8->type_jauge, "slider")) {
+            jw_kint(w, "rmin", st8->jauge_min);
+            jw_kint(w, "rmax", st8->jauge_max);
+        }
         jw_kint(w, "poll", st8->poll);
         jw_obj_end(w);
     }

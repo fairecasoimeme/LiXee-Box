@@ -139,6 +139,7 @@ typedef struct {
     char     mtxt[MAP_MAX][12];
     int32_t  mval[MAP_MAX];
     char     set[URL_LEN];      // mesure modifiable : URL avec {value} (valeur de l'appareil)
+    char     set0[URL_LEN];     // "set0" : commande envoyee pour la valeur 0 (WiZ : scene 0 = retour au blanc)
 } mstatus_t;
 
 typedef struct {
@@ -364,6 +365,7 @@ static void add_models(const char *path, const char *pkg)
             s->src = (int8_t)jnum(p, "src", -1);
             s->is_bool = s->cluster == 0x0006 && s->attr == 0x0000;
             jstr(p, "set", s->set, sizeof(s->set));
+            jstr(p, "set0", s->set0, sizeof(s->set0));
             const cJSON *mp, *e;
             if (cJSON_IsObject(mp = cJSON_GetObjectItem(p, "map"))) {
                 cJSON_ArrayForEach(e, mp) {
@@ -1312,7 +1314,8 @@ static void run_write(const job_t *j)
     else snprintf(num, sizeof(num), "%g", v);
     char url[URL_LEN + 24];
     const char *ph = strstr(s->set, "{value}");
-    if (ph) snprintf(url, sizeof(url), "%.*s%s%s", (int)(ph - s->set), s->set, num, ph + 7);
+    if (j->value == 0 && s->set0[0]) strlcpy(url, s->set0, sizeof(url));   // valeur 0 : commande a part
+    else if (ph) snprintf(url, sizeof(url), "%.*s%s%s", (int)(ph - s->set), s->set, num, ph + 7);
     else strlcpy(url, s->set, sizeof(url));
     int status = 0;
     esp_err_t e = dev_get(m, &r, url, NULL, 0, &status);

@@ -360,8 +360,10 @@
   // LiXee-Box (2.x), que le pont refuse : pas de "nouveaute" pour une version
   // plus ancienne que celle installee.
   function cmpVer(a, b) {
-    var x = stripV(a).split(/[^0-9]+/).filter(Boolean).map(Number);
-    var y = stripV(b).split(/[^0-9]+/).filter(Boolean).map(Number);
+    // Numero = partie avant le premier tiret : les chiffres d'un suffixe
+    // (3.5-beta2) ne comptent pas, sinon la pre-version passerait devant la 3.5
+    var x = stripV(a).split('-')[0].split(/[^0-9]+/).filter(Boolean).map(Number);
+    var y = stripV(b).split('-')[0].split(/[^0-9]+/).filter(Boolean).map(Number);
     for (var i = 0; i < Math.max(x.length, y.length); i++) {
       var d = (x[i] || 0) - (y[i] || 0);
       if (d) return d;

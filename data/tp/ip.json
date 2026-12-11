@@ -1574,7 +1574,13 @@
      "visible": 1,
      "mqtt_icon": "brightness-6",
      "mqtt_state_class": "measurement",
-     "unit": "%"
+     "unit": "%",
+     "writable": true,
+     "typewritable": 32,
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"dimming\":{value}}}",
+     "jauge": "slider",
+     "min": 10,
+     "max": 100
     },
     {
      "name": "Niveau (0 a 254)",
@@ -1583,7 +1589,13 @@
      "json": "result.dimming",
      "scale": 2.54,
      "type": "numeric",
-     "visible": 0
+     "visible": 0,
+     "writable": true,
+     "typewritable": 32,
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"dimming\":{value}}}",
+     "jauge": "slider",
+     "min": 25,
+     "max": 254
     },
     {
      "name": "Blanc (kelvins)",
@@ -1596,10 +1608,13 @@
      "unit": "K",
      "writable": true,
      "typewritable": 33,
-     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":{value}}}"
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":{value}}}",
+     "jauge": "slider",
+     "min": 2200,
+     "max": 6500
     },
     {
-     "name": "Scene (1 a 36)",
+     "name": "Scene (0 blanc, 1 a 36)",
      "cluster": "FF10",
      "attribut": 21,
      "json": "result.sceneId",
@@ -1608,7 +1623,8 @@
      "mqtt_icon": "palette",
      "writable": true,
      "typewritable": 48,
-     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"sceneId\":{value}}}"
+     "set": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"sceneId\":{value}}}",
+     "set0": "{\"method\":\"setPilot\",\"params\":{\"state\":true,\"temp\":4000}}"
     },
     {
      "name": "RSSI WiFi",

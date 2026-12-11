@@ -646,11 +646,15 @@
           '<td><span class="zb-badge" style="background:#6c757d;">' + hex4(s.at) + '</span></td>' +
           '<td>' + (s.mfr ? '<span class="zb-badge" style="background:#dc3545;">' + hex4(s.mfr) + '</span>' : '-') + '</td>' +
           '<td style="font-family:Courier New,monospace;">' +
-            (s.w ? '<input type="text" class="form-control form-control-sm d-inline-block" style="width:110px;" id="' + id + '" value="' + esc(s.v) + '">'
+            (s.w && s.rmin != null
+              // Curseur (modele : "jauge": "slider") : valeur envoyee au relachement
+              ? '<div class="d-flex align-items-center gap-2"><input type="range" class="form-range zb-slide" style="width:150px" data-i="' + s.i + '" min="' + s.rmin + '" max="' + s.rmax +
+                  '" step="' + (s.rmax - s.rmin >= 1000 ? 100 : 1) + '" value="' + esc(parseFloat(s.v) || s.rmin) + '"><span id="' + id + '">' + esc(s.v === '' ? '-' : s.v) + '</span></div>'
+              : s.w ? '<input type="text" class="form-control form-control-sm d-inline-block" style="width:110px;" id="' + id + '" value="' + esc(s.v) + '">'
                  : '<span id="' + id + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span>') +
           '</td><td>' + esc(s.u) + '</td><td class="text-nowrap">' +
             '<button class="btn btn-sm btn-info text-white zb-read" data-i="' + s.i + '">Lire</button>' +
-            (s.w ? ' <button class="btn btn-sm btn-success zb-write" data-i="' + s.i + '">\u00c9crire</button>' : '') +
+            (s.w && s.rmin == null ? ' <button class="btn btn-sm btn-success zb-write" data-i="' + s.i + '">\u00c9crire</button>' : '') +
           '</td></tr>';
       });
       return h + '</tbody></table></div>';
@@ -733,6 +737,8 @@
       $('#zb-radio').html(radioIcon(d.radio, d));
       $('#zb-info').html(info(d));
       (d.states || []).forEach(function(s) {
+        var sl = document.querySelector('.zb-slide[data-i="' + s.i + '"]');
+        if (sl && !sl.dataset.edit && document.activeElement !== sl && s.v !== '') sl.value = parseFloat(s.v) || sl.value;
         var el = document.getElementById('zb-s-' + s.i);
         if (!el) return;
         if (el.tagName === 'INPUT') {
@@ -801,6 +807,21 @@
         })
         .fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); })
         .always(function() { $b.prop('disabled', false); });
+    });
+    // Curseur d'une mesure reglable : affichage en direct, ecriture au relachement
+    $c.on('input.zbdev', '.zb-slide', function() {
+      var el = document.getElementById('zb-s-' + $(this).data('i'));
+      if (el) setText(el, this.value);
+      this.dataset.edit = '1';
+    });
+    $c.on('change.zbdev', '.zb-slide', function() {
+      var s = cur && cur.states[Number($(this).data('i'))], sl = this;
+      if (!s) return;
+      var val = sl.value;
+      if (s.coef && s.coef !== 1) val = String(Math.round(parseFloat(val) / s.coef));
+      post('/api/zigbee/write', { ieee: ieee, cluster: s.cl, attr: s.at, type: s.wt, value: val, mfr: s.mfr })
+        .done(function() { setTimeout(function() { delete sl.dataset.edit; load(false); }, 1500); })
+        .fail(function(xhr) { delete sl.dataset.edit; A.showAlert(esc(errMsg(xhr)), 'danger'); });
     });
     $c.on('click.zbdev', '#zb-edit', function() {
       var name = (cur && cur.alias) || '';
