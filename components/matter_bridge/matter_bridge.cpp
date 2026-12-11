@@ -96,6 +96,18 @@ static int s_thermo_preset_delegate_count = 0;
 static matter_thermostat_preset_cb_t s_thermo_preset_cb = nullptr;
 static matter_thermostat_preset_commit_cb_t s_thermo_preset_commit_cb = nullptr;
 
+// Label du tag semantique Descriptor (voir set_descriptor_tag) :
+// SemanticTag.label ne fait que referencer une chaine (esp-matter copie le
+// tag mais pas la chaine), il lui faut donc un stockage qui vit autant que
+// l'endpoint. Une place par endpoint ponte, liberee a sa suppression
+// (matter_bridge_remove_endpoint) : rien ne s'epuise au fil des retraits /
+// remises d'appareils.
+typedef struct {
+    uint16_t ep;            // 0 : place libre (0 et 1 ne sont jamais pontes)
+    char label[33];
+} tag_label_slot_t;
+static tag_label_slot_t s_tag_labels[MATTER_BRIDGE_MAX_ENDPOINTS];
+
 void matter_bridge_set_thermostat_preset_cb(matter_thermostat_preset_cb_t cb)
 {
     s_thermo_preset_cb = cb;
@@ -990,6 +1002,116 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         }
     }
     return ESP_OK;
+}
+
+// ============================================================================
+// Helper: tag semantique Descriptor (TagList) sur chaque endpoint ponte
+//
+// Base Device Type spec, S1.1.6.1 "Duplicate Condition" + S1.1.8 "Element
+// Requirements" : des que deux endpoints freres (meme parent, ici
+// l'Aggregator du pont) partagent un device type applicatif, la feature
+// TagList du Descriptor devient mandatory pour les distinguer (issue #111).
+// Hors doublon elle est O : on la pose donc sur tous les endpoints pontes,
+// avant enable(), ce qui reste conforme et evite de retaguer a chaud un
+// frere deja actif quand son jumeau arrive (a chaque demarrage).
+//
+// Contenu du tag : namespace standard "Common Number" (0x07, valeurs 0 a 30,
+// un namespace fabricant demanderait un Vendor ID CSA), numero d'ordre par
+// device type (1, 2, 3... : le plus petit non pris par un frere de meme type
+// applicatif), et le nom de l'appareil en Label.
+// ============================================================================
+static constexpr uint8_t MATTER_COMMON_NUMBER_NAMESPACE = 0x07;
+static constexpr uint8_t MATTER_COMMON_NUMBER_MAX = 30;
+
+static bool is_app_device_type(uint32_t id)
+{
+    return id != endpoint::bridged_node::get_device_type_id();
+}
+
+// Vrai si a et b partagent au moins un device type applicatif
+static bool share_app_device_type(endpoint_t *a, endpoint_t *b)
+{
+    size_t na = endpoint::get_device_type_count(a);
+    size_t nb = endpoint::get_device_type_count(b);
+    for (size_t i = 0; i < na; i++) {
+        uint32_t ida; uint8_t va;
+        if (endpoint::get_device_type_at_index(a, i, ida, va) != ESP_OK || !is_app_device_type(ida)) continue;
+        for (size_t j = 0; j < nb; j++) {
+            uint32_t idb; uint8_t vb;
+            if (endpoint::get_device_type_at_index(b, j, idb, vb) == ESP_OK && idb == ida) return true;
+        }
+    }
+    return false;
+}
+
+// Plus petit numero (1..30, puis 0) que n'utilise aucun frere ponte partageant
+// un device type applicatif avec ep. -1 si tous sont pris.
+static int pick_tag_number(endpoint_t *ep)
+{
+    uint32_t used = 0;      // bit n : numero n pris (0..30)
+    for (endpoint_t *other = endpoint::get_first(s_matter_node); other; other = endpoint::get_next(other)) {
+        if (other == ep || endpoint::get_id(other) <= 1) continue;  // root (0) / aggregator (1)
+        if (!share_app_device_type(ep, other)) continue;
+        int n = endpoint::get_semantic_tag_count(other);
+        for (int k = 0; k < n; k++) {
+            chip::app::DataModel::Provider::SemanticTag t;
+            if (endpoint::get_semantic_tag_at_index(other, k, t) == ESP_OK &&
+                t.namespaceID == MATTER_COMMON_NUMBER_NAMESPACE && t.tag <= MATTER_COMMON_NUMBER_MAX) {
+                used |= 1u << t.tag;
+            }
+        }
+    }
+    for (int n = 1; n <= MATTER_COMMON_NUMBER_MAX; n++) if (!(used & (1u << n))) return n;
+    return (used & 1u) ? -1 : 0;
+}
+
+// Place du Label de l'endpoint ep_id : la sienne s'il en a deja une (endpoint
+// recompose sur le meme numero), sinon une libre. NULL si plein.
+static char *tag_label_slot(uint16_t ep_id)
+{
+    tag_label_slot_t *free_slot = NULL;
+    for (auto &s : s_tag_labels) {
+        if (s.ep == ep_id) return s.label;
+        if (!s.ep && !free_slot) free_slot = &s;
+    }
+    if (!free_slot) return NULL;
+    free_slot->ep = ep_id;
+    return free_slot->label;
+}
+
+static void tag_label_release(uint16_t ep_id)
+{
+    for (auto &s : s_tag_labels) {
+        if (s.ep == ep_id) { s.ep = 0; s.label[0] = '\0'; }
+    }
+}
+
+// Appele a la creation de chaque endpoint ponte, avant enable()
+static void set_descriptor_tag(endpoint_t *ep, const char *label)
+{
+    cluster_t *descriptor_cluster = cluster::get(ep, Descriptor::Id);
+    if (!descriptor_cluster) return;
+
+    int number = pick_tag_number(ep);
+    if (number < 0) {
+        ESP_LOGW(TAG, "Endpoint %u : plus de numero Common Number libre pour ce type, pas de TagList",
+                 endpoint::get_id(ep));
+        return;
+    }
+    cluster::descriptor::feature::tag_list::add(descriptor_cluster);
+
+    using chip::app::DataModel::Nullable;
+    chip::app::DataModel::Provider::SemanticTag tag;
+    tag.namespaceID = MATTER_COMMON_NUMBER_NAMESPACE;
+    tag.tag = (uint8_t)number;
+
+    char *buf = (label && label[0]) ? tag_label_slot(endpoint::get_id(ep)) : NULL;
+    if (buf) {
+        strlcpy(buf, label, sizeof(s_tag_labels[0].label));
+        tag.label = chip::MakeOptional(Nullable<chip::CharSpan>(chip::CharSpan::fromCharString(buf)));
+    }
+
+    endpoint::set_semantic_tags(ep, &tag, 1);
 }
 
 // ============================================================================
@@ -2346,6 +2468,11 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         goto out;
     }
 
+    // 3bis. TagList (Descriptor) sur chaque endpoint ponte : distingue les
+    //       freres de meme device type (issue #111). Avant enable() :
+    //       TagList est un attribut fixe cote SDK.
+    set_descriptor_tag(ep, label);
+
     // 4. Definir le parent endpoint (l'aggregator)
     err = set_parent_endpoint(ep, s_aggregator_endpoint);
     if (err != ESP_OK) {
@@ -2359,7 +2486,9 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         err = endpoint::enable(ep);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "endpoint::enable() failed: %s", esp_err_to_name(err));
+            uint16_t failed_ep = endpoint::get_id(ep);
             endpoint::destroy(s_matter_node, ep);
+            tag_label_release(failed_ep);
             goto out;
         }
 
@@ -2424,6 +2553,7 @@ esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
         }
         ret = endpoint::destroy(s_matter_node, ep);
         if (ret == ESP_OK) {
+            tag_label_release((uint16_t)endpoint_id);   // apres destroy : plus de lecteur du Label
             ESP_LOGI(TAG, "Removed Matter endpoint %d", endpoint_id);
         }
     }
