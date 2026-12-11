@@ -280,11 +280,13 @@ static void set_cmd(matter_cmd_t *cmd, const devdata_template_action_t *a)
     cmd->mfr = a->manufacturer_code;
 }
 
-// Endpoint Zigbee d'une ligne d'etat : 0 = endpoint de l'appareil (pas de
-// champ "endpoint", ou endpoint 1), 2..15 sinon (voir devdata_ep_key)
+// Voie d'une ligne d'etat : 0 = endpoint de l'appareil (pas de champ
+// "endpoint", ou endpoint 1), 2..15 sinon : endpoint Zigbee reel (voir
+// devdata_ep_key) ou, a defaut, "voie" propre a Matter (issue #145)
 static uint8_t state_ep(const devdata_template_state_t *s)
 {
-    return (s->endpoint >= 2 && s->endpoint <= 15 && s->attribute >= 0x2000) ? s->endpoint : 0;
+    if (s->endpoint >= 2 && s->endpoint <= 15 && s->attribute >= 0x2000) return s->endpoint;
+    return (s->way >= 2 && s->way <= 15) ? s->way : 0;
 }
 
 static uint8_t action_ep(const devdata_template_action_t *a)
@@ -436,9 +438,10 @@ static bool target_is_single(uint8_t t)
 /**
  * Cible electrique (0090/0091) : plusieurs sources par endpoint Matter sont
  * normales (phases d'un ZCL 0B04), donc pas "single" au sens ci-dessus. Mais
- * une ligne de template propre a un endpoint (voie, "endpoint": N) y est
- * elle aussi admise comme voie exposee a part : deux voies Tuya d'un compteur
- * bicanal ne doivent pas s'ecraser sur le meme endpoint Matter (issue #145).
+ * une ligne de template propre a un endpoint ("endpoint": N) ou a une voie
+ * ("voie": N) y est elle aussi admise comme voie exposee a part : deux voies
+ * Tuya d'un compteur bicanal ne doivent pas s'ecraser sur le meme endpoint
+ * Matter (issue #145).
  */
 static bool target_is_electrical(uint8_t t)
 {

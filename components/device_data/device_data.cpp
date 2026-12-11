@@ -679,6 +679,16 @@ static esp_err_t parse_template_json(devdata_template_t *tmpl, const char *json_
                 }
             }
 
+            // "voie": N : voie exposee a part par le pont Matter seulement
+            // (issue #145). Contrairement a "endpoint", la cle de stockage ne
+            // change pas : les DP Tuya des deux canaux d'un compteur arrivent
+            // tous par l'endpoint 1, sous leur attribut simple.
+            v = cJSON_GetObjectItem(state_obj, "voie");
+            if (cJSON_IsNumber(v) || cJSON_IsString(v)) {
+                long w = cJSON_IsNumber(v) ? (long)v->valuedouble : strtol(v->valuestring, NULL, 0);
+                if (w >= 2 && w <= 15) s->way = (uint8_t)w;
+            }
+
             // ManufacturerSpecific
             v = cJSON_GetObjectItem(state_obj, "manufacturerSpecific");
             if (v) {
