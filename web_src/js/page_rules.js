@@ -380,6 +380,303 @@
   window.LixeeWebhook = { fieldsHtml: whFieldsHtml, collect: whCollect, summary: whSummary, valid: whValid, bind: whBind };
 
   // ==========================================================================
+  // Variables virtuelles : champs partages (declencheur, condition et action
+  // des regles, action des groupes) et page Config > Variables. window.LixeeVars
+  // ==========================================================================
+  var VAR_TYPES = [['switch', 'Interrupteur'], ['number', 'Nombre'], ['list', 'Liste'], ['text', 'Texte'], ['button', 'Bouton']];
+  var V = { list: [] };
+
+  function vLoad(cb) {
+    $.ajax({ url: '/api/variables/list', dataType: 'json', global: false })
+      .done(function(r) { V.list = (r && r.variables) || []; })
+      .always(function() { if (cb) cb(V.list); });
+  }
+  function vFind(name) {
+    var n = String(name || '').toLowerCase();
+    for (var i = 0; i < V.list.length; i++) if (V.list[i].name.toLowerCase() === n) return V.list[i];
+    return null;
+  }
+  function vOpt(list, sel) {
+    return list.map(function(o) {
+      return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(sel) ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('');
+  }
+  function vNames(sel, filter) {
+    var h = '<option value="">-- variable --</option>', known = !sel;
+    V.list.forEach(function(v) {
+      if (filter && !filter(v)) return;
+      if (v.name === sel) known = true;
+      h += '<option value="' + esc(v.name) + '"' + (v.name === sel ? ' selected' : '') + '>' + esc(v.name) + '</option>';
+    });
+    if (!known) h += '<option value="' + esc(sel) + '" selected>' + esc(sel) + ' (absente)</option>';
+    return h;
+  }
+  function vTypeLabel(t) { for (var i = 0; i < VAR_TYPES.length; i++) if (VAR_TYPES[i][0] === t) return VAR_TYPES[i][1]; return t; }
+  function vShown(v, val) {
+    if (!v) return val;
+    if (v.type === 'switch') return val === '1' ? 'Activé' : 'Désactivé';
+    if (v.type === 'number') return val + (v.unit ? ' ' + v.unit : '');
+    return val;
+  }
+  function vValueInput(v, val) {
+    if (!v) return '<input type="text" class="form-control form-control-sm v-val" value="' + esc(val || '') + '">';
+    if (v.type === 'switch') return '<select class="form-select form-select-sm v-val">' + vOpt([['1', 'Activé'], ['0', 'Désactivé']], val === undefined || val === '' ? '1' : val) + '</select>';
+    if (v.type === 'list') return '<select class="form-select form-select-sm v-val">' + vOpt((v.options || []).map(function(o) { return [o, esc(o)]; }), val) + '</select>';
+    if (v.type === 'number') {
+      return '<div class="input-group input-group-sm"><input type="text" class="form-control v-val" value="' + esc(val !== undefined && val !== '' ? val : v.value) + '" required>' +
+        (v.unit ? '<span class="input-group-text">' + esc(v.unit) + '</span>' : '') + '</div>';
+    }
+    return '<input type="text" class="form-control form-control-sm v-val" maxlength="63" value="' + esc(val || '') + '">';
+  }
+  var V_OPS_EQ = [['==', '='], ['!=', '&ne;']];
+  var V_OPS_NUM = [['==', '='], ['!=', '&ne;'], ['<', '&lt;'], ['<=', '&le;'], ['>', '&gt;'], ['>=', '&ge;']];
+  var V_OP_TXT = { '==': '=', '!=': '≠', '<': '<', '<=': '≤', '>': '>', '>=': '≥' };
+
+  function vCondInner(d) {
+    var v = vFind(d['var']);
+    var ops = v && v.type === 'number' ? V_OPS_NUM : V_OPS_EQ;
+    return '<div class="col-md-5"><label class="form-label small">Variable</label><select class="form-select form-select-sm v-name" required>' +
+        vNames(d['var'] || '', function(x) { return x.type !== 'button'; }) + '</select></div>' +
+      '<div class="col-md-2"><label class="form-label small">Op.</label><select class="form-select form-select-sm v-op">' + vOpt(ops, d.operator || '==') + '</select></div>' +
+      '<div class="col-md-5"><label class="form-label small">Valeur</label>' + vValueInput(v, d.value) + '</div>';
+  }
+  function vCondHtml(d) { return '<div class="row g-2 v-box" data-vmode="cond">' + vCondInner(d || {}) + '</div>'; }
+  function vCondCollect(box) {
+    var val = box.find('.v-val').val();
+    return { 'var': box.find('.v-name').val() || '', operator: box.find('.v-op').val() || '==', value: val === undefined || val === null ? '' : String(val) };
+  }
+  function vCondText(c) {
+    return 'la variable <b>' + esc(c['var'] || '?') + '</b> ' + esc(V_OP_TXT[c.operator] || c.operator || '=') + ' <b>' + esc(vShown(vFind(c['var']), c.value || '?')) + '</b>';
+  }
+
+  function vActOps(v) {
+    if (!v) return [['set', 'Fixer']];
+    switch (v.type) {
+      case 'switch': return [['on', 'Activer'], ['off', 'Désactiver'], ['toggle', 'Basculer'], ['set', 'Fixer à']];
+      case 'number': return [['set', 'Fixer à'], ['inc', 'Augmenter de'], ['dec', 'Diminuer de']];
+      case 'button': return [['press', 'Appuyer']];
+      default: return [['set', 'Mettre à']];
+    }
+  }
+  function vActInner(d) {
+    var v = vFind(d['var']);
+    var ops = vActOps(v);
+    var op = d.op && ops.some(function(o) { return o[0] === d.op; }) ? d.op : ops[0][0];
+    var valHtml = '';
+    if (op === 'inc' || op === 'dec') {
+      valHtml = '<input type="text" class="form-control form-control-sm v-val" placeholder="' + esc(v ? String(v.step) : '1') + ' (un pas)" value="' + esc(d.value || '') + '">';
+    } else if (op === 'set') {
+      valHtml = v && v.type === 'text'
+        ? '<input type="text" class="form-control form-control-sm v-val" maxlength="255" value="' + esc(d.value || '') + '" placeholder="{device} : {value}">'
+        : vValueInput(v, d.value);
+    }
+    return '<div class="col-md-5"><label class="form-label small">Variable</label><select class="form-select form-select-sm v-name" required>' + vNames(d['var'] || '') + '</select></div>' +
+      '<div class="col-md-3"><label class="form-label small">Opération</label><select class="form-select form-select-sm v-op">' + vOpt(ops, op) + '</select></div>' +
+      (valHtml ? '<div class="col-md-4"><label class="form-label small">Valeur</label>' + valHtml + '</div>' : '');
+  }
+  function vActHtml(d) { return '<div class="row g-2 v-box" data-vmode="act">' + vActInner(d || {}) + '</div>'; }
+  function vActCollect(box) {
+    var val = box.find('.v-val').val();
+    return { type: 'variable', 'var': box.find('.v-name').val() || '', op: box.find('.v-op').val() || 'set',
+             value: val === undefined || val === null ? '' : String(val) };
+  }
+  function vActText(a) {
+    var v = vFind(a['var']), n = '<b>' + esc(a['var'] || '?') + '</b>';
+    switch (a.op) {
+      case 'on': return 'activer la variable ' + n;
+      case 'off': return 'désactiver la variable ' + n;
+      case 'toggle': return 'basculer la variable ' + n;
+      case 'inc': return 'augmenter la variable ' + n + (a.value ? ' de ' + esc(a.value) : '');
+      case 'dec': return 'diminuer la variable ' + n + (a.value ? ' de ' + esc(a.value) : '');
+      case 'press': return 'appuyer sur la variable ' + n;
+      default: return 'mettre la variable ' + n + ' à <b>' + esc(vShown(v, a.value || '')) + '</b>';
+    }
+  }
+  function vBind(container, onChange) {
+    container.on('change', '.v-box .v-name, .v-box .v-op', function() {
+      var box = $(this).closest('.v-box'), mode = box.attr('data-vmode');
+      var d = mode === 'cond' ? vCondCollect(box) : vActCollect(box);
+      if ($(this).hasClass('v-name')) { d.value = ''; d.op = ''; d.operator = ''; }
+      else if (mode === 'act') d.value = '';
+      box.html(mode === 'cond' ? vCondInner(d) : vActInner(d));
+      if (onChange) onChange(box);
+    });
+    if (onChange) container.on('change input', '.v-box .v-val', function() { onChange($(this).closest('.v-box')); });
+  }
+
+  window.LixeeVars = { load: vLoad, find: vFind, names: vNames, shown: vShown, condHtml: vCondHtml, condCollect: vCondCollect,
+                       condText: vCondText, actHtml: vActHtml, actCollect: vActCollect, actText: vActText, bind: vBind };
+
+  // --------------------------------------------------------------------------
+  // Page Config > Variables
+  // --------------------------------------------------------------------------
+  var VP = { edit: null, timer: 0 };
+
+  function vControl(v, cls) {
+    var n = esc(v.name);
+    switch (v.type) {
+      case 'switch':
+        return '<div class="form-check form-switch m-0"><input class="form-check-input ' + cls + '-sw" type="checkbox" role="switch" data-n="' + n + '"' + (v.value === '1' ? ' checked' : '') + '></div>';
+      case 'number':
+        return '<div class="input-group input-group-sm" style="width:130px"><input type="number" class="form-control ' + cls + '-num" data-n="' + n + '" min="' + v.min + '" max="' + v.max + '" step="' + v.step + '" value="' + esc(v.value) + '">' +
+          (v.unit ? '<span class="input-group-text">' + esc(v.unit) + '</span>' : '') + '</div>';
+      case 'list':
+        return '<select class="form-select form-select-sm ' + cls + '-sel" data-n="' + n + '" style="width:150px">' + vOpt((v.options || []).map(function(o) { return [o, esc(o)]; }), v.value) + '</select>';
+      case 'text':
+        return '<input type="text" class="form-control form-control-sm ' + cls + '-txt" data-n="' + n + '" maxlength="63" style="width:190px" value="' + esc(v.value) + '">';
+      case 'button':
+        return '<button type="button" class="btn btn-sm btn-outline-primary ' + cls + '-btn" data-n="' + n + '">Appuyer</button>';
+    }
+    return '';
+  }
+  // Commandes d'une variable (page Variables, carte de la page Synthese)
+  function vBindControls(page, cls, after) {
+    function set(name, value) {
+      A.postJSON('/api/variables/set', { name: name, value: value })
+        .done(function() { if (after) after(); })
+        .fail(function(xhr) { A.showAlert('Erreur : ' + A.apiErrorMsg(xhr), 'danger'); if (after) after(); });
+    }
+    page.on('change.' + cls, '.' + cls + '-sw', function() { set($(this).attr('data-n'), this.checked ? '1' : '0'); });
+    page.on('change.' + cls, '.' + cls + '-num, .' + cls + '-sel, .' + cls + '-txt', function() { set($(this).attr('data-n'), $(this).val()); });
+    page.on('click.' + cls, '.' + cls + '-btn', function() {
+      A.postJSON('/api/variables/press', { name: $(this).attr('data-n') })
+        .done(function() { A.showAlert('Appui envoyé'); if (after) after(); })
+        .fail(function(xhr) { A.showAlert('Erreur : ' + A.apiErrorMsg(xhr), 'danger'); });
+    });
+  }
+  window.LixeeVars.control = vControl;
+  window.LixeeVars.bindControls = vBindControls;
+
+  function varsRender() {
+    if ($('#vp-list').find(':focus').length) return;      // saisie en cours : pas de redessin
+    var h = '';
+    if (!V.list.length) h = '<p class="ag-muted">Aucune variable pour l\'instant. Une variable garde une valeur (interrupteur, nombre, liste, texte) ou sert de bouton ; les règles, la page Synthèse, l\'IA, Matter et MQTT la lisent et la modifient.</p>';
+    V.list.forEach(function(v, i) {
+      var badges = '<span class="badge bg-primary-subtle text-primary-emphasis">' + vTypeLabel(v.type) + '</span>' +
+        (v.type === 'number' ? ' <span class="ag-muted small">' + esc(String(v.min)) + ' à ' + esc(String(v.max)) + (v.unit ? ' ' + esc(v.unit) : '') + '</span>' : '') +
+        (v.matter ? ' <span class="badge bg-info text-dark">Matter' + (v.matterEp ? ' #' + v.matterEp : '') + '</span>' : '') +
+        (v.mqtt ? ' <span class="badge bg-secondary">MQTT</span>' : '') +
+        (v.show ? ' <span class="badge bg-light text-dark border">Synthèse</span>' : '') +
+        (v.persist || v.type === 'button' ? '' : ' <span class="ag-muted small" title="Valeur non gardée au redémarrage">non gardée</span>');
+      h += '<div class="ag-card"><div class="ag-row">' +
+        '<div style="flex:1;min-width:180px"><div class="fw-semibold">' + esc(v.name) + '</div><div class="small">' + badges + '</div></div>' +
+        vControl(v, 'vp') +
+        '<button type="button" class="btn btn-sm btn-outline-primary vp-edit" data-i="' + i + '">Modifier</button> ' +
+        '<button type="button" class="btn btn-sm btn-outline-danger vp-del" data-i="' + i + '">Supprimer</button>' +
+        '</div></div>';
+    });
+    $('#vp-list').html(h);
+  }
+
+  function varsEditorHtml(v) {
+    var isNew = !v.uid;
+    function chk(id, on, label, dis) {
+      return '<div class="form-check"><input class="form-check-input" type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '>' +
+        '<label class="form-check-label" for="' + id + '">' + label + '</label></div>';
+    }
+    var t = v.type || 'switch';
+    var h = '<h5 class="mb-3">' + (isNew ? 'Nouvelle variable' : 'Modifier « ' + esc(v.name) + ' »') + '</h5>' +
+      '<div class="row g-2">' +
+        '<div class="col-md-6"><label class="form-label small">Nom</label><input type="text" class="form-control" id="vp-name" maxlength="31" value="' + esc(v.name || '') + '" placeholder="Mode vacances"></div>' +
+        '<div class="col-md-6"><label class="form-label small">Type</label><select class="form-select" id="vp-type">' + vOpt(VAR_TYPES, t) + '</select></div>' +
+      '</div>';
+    if (t === 'number') {
+      h += '<div class="row g-2 mt-1">' +
+        '<div class="col-3"><label class="form-label small">Min</label><input type="number" step="any" class="form-control" id="vp-min" value="' + esc(v.min !== undefined ? v.min : 0) + '"></div>' +
+        '<div class="col-3"><label class="form-label small">Max</label><input type="number" step="any" class="form-control" id="vp-max" value="' + esc(v.max !== undefined ? v.max : 100) + '"></div>' +
+        '<div class="col-3"><label class="form-label small">Pas</label><input type="number" step="any" min="0" class="form-control" id="vp-step" value="' + esc(v.step !== undefined ? v.step : 1) + '"></div>' +
+        '<div class="col-3"><label class="form-label small">Unité</label><input type="text" class="form-control" id="vp-unit" maxlength="7" value="' + esc(v.unit || '') + '"></div></div>';
+    }
+    if (t === 'list') {
+      h += '<div class="mt-2"><label class="form-label small">Choix (un par ligne)</label><textarea class="form-control" id="vp-opts" rows="3">' +
+        esc((v.options || []).join('\n')) + '</textarea></div>';
+    }
+    if (t !== 'button') {
+      var val = v.value !== undefined ? v.value : '';
+      var vi = t === 'switch' ? '<select class="form-select" id="vp-value">' + vOpt([['0', 'Désactivé'], ['1', 'Activé']], val || '0') + '</select>'
+        : t === 'list' ? '<input type="text" class="form-control" id="vp-value" value="' + esc(val) + '" placeholder="premier choix si vide">'
+        : '<input type="' + (t === 'number' ? 'number" step="any' : 'text') + '" class="form-control" id="vp-value" maxlength="63" value="' + esc(val) + '">';
+      h += '<div class="mt-2" style="max-width:260px"><label class="form-label small">' + (isNew ? 'Valeur de départ' : 'Valeur') + '</label>' + vi + '</div>';
+    }
+    var matterOk = t === 'switch' || t === 'button';
+    h += '<div class="mt-3">' +
+      chk('vp-persist', isNew ? true : v.persist, 'Garder la valeur au redémarrage de la box', t === 'button') +
+      chk('vp-show', isNew ? true : v.show, 'Afficher sur la page Synthèse') +
+      chk('vp-matter', matterOk && v.matter, 'Publier dans Matter <span class="ag-muted small">(interrupteur : On/Off ; bouton : appui)</span>', !matterOk) +
+      chk('vp-mqtt', isNew ? false : v.mqtt, 'Publier en MQTT <span class="ag-muted small">(Home Assistant : appareil « LiXee-Box Variables »)</span>') +
+      '</div>' +
+      '<div class="d-flex justify-content-end gap-2 mt-3"><button type="button" class="btn btn-outline-secondary" id="vp-cancel">Annuler</button>' +
+      '<button type="button" class="btn btn-primary" id="vp-save">Enregistrer</button></div>';
+    return h;
+  }
+
+  function varsEditorCollect() {
+    var v = { name: $.trim($('#vp-name').val()), type: $('#vp-type').val(),
+              persist: $('#vp-persist').is(':checked'), show: $('#vp-show').is(':checked'),
+              matter: $('#vp-matter').is(':checked') && !$('#vp-matter').prop('disabled'), mqtt: $('#vp-mqtt').is(':checked') };
+    if (VP.edit && VP.edit.uid) v.uid = VP.edit.uid;
+    if ($('#vp-value').length) v.value = String($('#vp-value').val());
+    if (v.type === 'number') {
+      v.min = Number($('#vp-min').val()); v.max = Number($('#vp-max').val());
+      v.step = Number($('#vp-step').val()); v.unit = $.trim($('#vp-unit').val());
+    }
+    if (v.type === 'list') v.options = $('#vp-opts').val().split('\n').map(function(s) { return $.trim(s); }).filter(function(s) { return s; });
+    return v;
+  }
+
+  function varsLoad() { vLoad(varsRender); }
+
+  function pageConfigVariables() {
+    ensureStyle();
+    VP.edit = null;
+    A.setContent(
+      '<div class="container py-4" id="vp-page">' +
+        A.uiHeader('Variables', '<button type="button" class="btn btn-primary" id="vp-new">Ajouter une variable</button>') +
+        '<p class="ag-muted">Valeurs gardées par la box, sans appareil derrière. Les règles s\'en servent comme déclencheur, ' +
+          'condition ou action (et <code>{var:Nom}</code> dans les textes) ; la page <b>Appareils › Synthèse</b>, l\'IA, Matter et MQTT ' +
+          'peuvent aussi les lire et les modifier. 32 variables au plus.</p>' +
+        '<div id="vp-editor" style="display:none;" class="ag-card mb-3"></div>' +
+        '<div id="vp-list">' + SPINNER + '</div>' +
+      '</div>');
+    var page = $('#vp-page');
+    function openEditor(v) {
+      VP.edit = v;
+      $('#vp-editor').html(varsEditorHtml(v)).show();
+      $('#vp-name').focus();
+    }
+    page.on('click', '#vp-new', function() { openEditor({ type: 'switch' }); });
+    page.on('click', '.vp-edit', function() { openEditor(JSON.parse(JSON.stringify(V.list[parseInt($(this).attr('data-i'), 10)]))); });
+    page.on('change', '#vp-type', function() {
+      var cur = varsEditorCollect();
+      cur.value = '';
+      openEditor($.extend({}, VP.edit, cur));
+    });
+    page.on('click', '#vp-cancel', function() { VP.edit = null; $('#vp-editor').hide().empty(); });
+    page.on('click', '#vp-save', function() {
+      var v = varsEditorCollect();
+      if (!v.name) { A.showAlert('Le nom est obligatoire', 'danger'); return; }
+      if (/[{}|"\\]/.test(v.name)) { A.showAlert('Nom : caractères { } | " \\ interdits', 'danger'); return; }
+      if (v.type === 'number' && !(v.max > v.min)) { A.showAlert('Nombre : le max doit dépasser le min', 'danger'); return; }
+      if (v.type === 'list' && !v.options.length) { A.showAlert('Liste : au moins un choix', 'danger'); return; }
+      A.postJSON('/api/variables/save', v).done(function(r) {
+        A.showAlert((r && r.message) || 'Variable enregistrée');
+        VP.edit = null;
+        $('#vp-editor').hide().empty();
+        varsLoad();
+      }).fail(function(xhr) { A.showAlert('Échec : ' + A.apiErrorMsg(xhr, 'enregistrement impossible'), 'danger'); });
+    });
+    page.on('click', '.vp-del', function() {
+      var v = V.list[parseInt($(this).attr('data-i'), 10)];
+      if (!v || !confirm('Supprimer la variable « ' + v.name + ' » ? Les règles qui l\'utilisent ne la trouveront plus.')) return;
+      A.postJSON('/api/variables/delete', { name: v.name }).done(varsLoad)
+        .fail(function(xhr) { A.showAlert('Erreur : ' + A.apiErrorMsg(xhr), 'danger'); });
+    });
+    vBindControls(page, 'vp', varsLoad);
+    varsLoad();
+    A.pageInterval(varsLoad, 5000);
+  }
+
+  // ==========================================================================
   // Groupes d'actions (handleConfigActionGroups + HTTP_ACTION_GROUPS_JS)
   // ==========================================================================
 
@@ -486,15 +783,22 @@
     G.cur.actions.forEach(function(a, j) {
       // Actions "Appareil", "Requete HTTP" et "LED de la box" (Pro) ; les autres
       // types d'un fichier edite a la main sont conserves tels quels.
-      var isLed = a.type === 'led', isWh = a.type === 'webhook';
+      var isLed = a.type === 'led', isWh = a.type === 'webhook', isVar = a.type === 'variable';
       var typeSel = '<select class="form-select ag-type" data-j="' + j + '" style="width:190px">' +
-        '<option value="device"' + (isLed || isWh ? '' : ' selected') + '>Appareil</option>' +
+        '<option value="device"' + (isLed || isWh || isVar ? '' : ' selected') + '>Appareil</option>' +
         '<option value="webhook"' + (isWh ? ' selected' : '') + '>Requête HTTP (webhook)</option>' +
+        '<option value="variable"' + (isVar ? ' selected' : '') + '>Variable</option>' +
         ((G.led || isLed) ? '<option value="led"' + (isLed ? ' selected' : '') + '>LED de la box</option>' : '') + '</select>';
       if (isWh) {
         h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
           '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
           whFieldsHtml(a, true) + '</div>';
+        return;
+      }
+      if (isVar) {
+        h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
+          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
+          vActHtml(a) + '</div>';
         return;
       }
       if (isLed) {
@@ -582,6 +886,10 @@
       A.showAlert('Chaque action doit avoir un appareil et une action', 'danger');
       return;
     }
+    if (g.actions.some(function(a) { return a.type === 'variable' && !a['var']; })) {
+      A.showAlert('Variable : choisissez la variable', 'danger');
+      return;
+    }
     if (g.actions.some(function(a) { return a.type === 'webhook' && !whValid(a); })) {
       A.showAlert('Requête HTTP : URL invalide (http:// ou https:// attendu)', 'danger');
       return;
@@ -650,6 +958,7 @@
       var t = $(this).val();
       G.cur.actions[j] = t === 'led' ? agLedAction()
         : t === 'webhook' ? { type: 'webhook' }
+        : t === 'variable' ? { type: 'variable', 'var': '', op: 'set', value: '' }
         : { type: 'device', IEEE: '', actionName: '', endpoint: 1, command: -1, value: '' };
       renderActs();
       // Nouveau webhook : champs du modele par defaut repris dans le groupe
@@ -662,6 +971,11 @@
       var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
       if (!isNaN(j) && G.cur && G.cur.actions[j]) G.cur.actions[j] = whCollect(box);
     });
+    vBind(page, function(box) {
+      var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
+      if (!isNaN(j) && G.cur && G.cur.actions[j]) G.cur.actions[j] = vActCollect(box);
+    });
+    vLoad();
     page.on('change', '.ag-led', function() {
       var a = G.cur.actions[parseInt($(this).attr('data-j'), 10)];
       var k = $(this).attr('data-k'), v = $(this).val();
@@ -751,4 +1065,5 @@
   A.registerPage('addRule', function() { openEditor('add'); });
   A.registerPage('editRule', function() { openEditor('edit'); });
   A.registerPage('configActionGroups', pageConfigActionGroups);
+  A.registerPage('configVariables', pageConfigVariables);
 })();

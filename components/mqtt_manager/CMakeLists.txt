@@ -15,4 +15,5 @@ idf_component_register(
         esp-tls
         esp_timer
         zigate
+        variables
 )

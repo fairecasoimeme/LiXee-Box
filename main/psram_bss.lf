@@ -166,3 +166,9 @@ archive: libplug_guard.a
 entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
         * (extram_bss)
+
+[mapping:psram_bss_variables]
+archive: libvariables.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (extram_bss)

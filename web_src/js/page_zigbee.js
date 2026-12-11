@@ -445,10 +445,27 @@
         '<h4 style="font-weight:600;margin-bottom:20px;">Synth&egrave;se des appareils</h4>' +
         // Groupes d'actions (lot regles) : boutons affiches s'il en existe
         '<div id="ag-bar" class="mb-3"></div>' +
+        '<div id="var-card" class="mb-3" style="display:none"></div>' +
         '<div class="row g-4" id="zb-grid"><div class="col-12 text-center p-3"><div class="spinner-border"></div></div></div>' +
       '</div>');
     if (window.LixeeActionGroups) window.LixeeActionGroups.renderBar('#ag-bar');
     var since = 0;
+    // Variables cochees "Afficher sur la page Synthese" : commandes directes
+    function varsCard() {
+      if (!window.LixeeVars || $('#var-card').find(':focus').length) return;
+      window.LixeeVars.load(function(list) {
+        var shown = list.filter(function(v) { return v.show; });
+        if (!shown.length) { $('#var-card').hide().empty(); return; }
+        var h = '<div class="zb-card" style="max-width:420px"><div class="zb-head"><span class="zb-name" style="font-weight:600">Variables</span></div><div class="zb-body">';
+        shown.forEach(function(v) {
+          h += '<div class="zb-row" style="align-items:center"><span class="zb-attr">' + esc(v.name) + '</span><span>' +
+            window.LixeeVars.control(v, 'vc') + '</span></div>';
+        });
+        $('#var-card').html(h + '</div></div>').show();
+      });
+    }
+    if (window.LixeeVars) window.LixeeVars.bindControls($('#page-content').off('.vc'), 'vc', varsCard);
+    varsCard();
     $.getJSON('/api/zigbee/cards').done(function(r) {
       since = r.now || 0;
       var devs = r.devices || [];
@@ -500,6 +517,7 @@
 
     A.pageInterval(function() {
       pgTiles();
+      varsCard();
       $.getJSON('/api/zigbee/values?since=' + since).done(function(r) {
         since = r.now || since;
         $.each(r.devices || {}, function(ieee, d) {

@@ -27,6 +27,7 @@
 #include "onoff_history.h"
 #include "rules.h"
 #include "action_groups.h"
+#include "variables.h"
 #include "thermostat.h"
 #include "delestage.h"
 #include "solar_router.h"
@@ -1259,6 +1260,40 @@ static char *tool_rules(const cJSON *args, char *err, size_t err_len)
     return owned(mask_webhooks(rules_list_json()), err, err_len, "Règles");
 }
 
+static char *tool_variables(const cJSON *args, char *err, size_t err_len)
+{
+    (void)args;
+    return owned(variables_list_json(), err, err_len, "Variables");
+}
+
+static char *tool_set_variable(const cJSON *args, char *err, size_t err_len)
+{
+    const char *nm = arg_str(args, "name");
+    if (!nm || !nm[0]) { snprintf(err, err_len, "Argument 'name' manquant (voir list_variables)"); return NULL; }
+    const char *op = arg_str(args, "op");
+    char val[VAR_VALUE_LEN] = "";
+    const cJSON *v = cJSON_GetObjectItem(args, "value");
+    if (cJSON_IsString(v)) strlcpy(val, v->valuestring, sizeof(val));
+    else if (cJSON_IsNumber(v)) snprintf(val, sizeof(val), "%.6g", v->valuedouble);
+    else if (cJSON_IsBool(v)) strlcpy(val, cJSON_IsTrue(v) ? "1" : "0", sizeof(val));
+    char msg[96] = "", org[48];
+    snprintf(org, sizeof(org), "IA (%s)", mcp_caller_name());
+    if (variables_apply(nm, op && op[0] ? op : "set", val, org, msg, sizeof(msg)) != ESP_OK) {
+        snprintf(err, err_len, "%s", msg);
+        return NULL;
+    }
+    variable_t cur;
+    cJSON *doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "ok", true);
+    if (variables_find(nm, &cur)) {
+        cJSON_AddStringToObject(doc, "name", cur.name);
+        cJSON_AddStringToObject(doc, "type", variables_type_key(cur.type));
+        if (cur.type == VAR_BUTTON) cJSON_AddNumberToObject(doc, "presses", cur.presses);
+        else cJSON_AddStringToObject(doc, "value", cur.value);
+    }
+    return finish(doc);
+}
+
 static char *tool_scenes(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
@@ -1915,6 +1950,20 @@ static const mcp_tool_t TOOLS[] = {
       "{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"string\","
       "\"description\":\"Nom de la scène\"}},\"required\":[\"scene\"],\"additionalProperties\":false}",
       true, tool_run_scene },
+    { "list_variables", "Variables",
+      "Variables virtuelles de la box (Config > Variables) : nom, type (switch interrupteur \"1\"/\"0\", number "
+      "avec min/max/step/unit, list avec options, text, button), valeur, publication Matter/MQTT.",
+      NO_ARGS, MCP_RIGHT_READ, tool_variables },
+    { "set_variable", "Changer une variable",
+      "Change une variable virtuelle (list_variables) : op \"set\" avec value (interrupteur on/off, nombre "
+      "borné et arrondi au pas, choix exact d'une liste, texte), \"on\", \"off\", \"toggle\", \"inc\"/\"dec\" (d'un "
+      "pas, ou de value), \"press\" (bouton). Les règles qui la surveillent se déclenchent, Matter et MQTT suivent.",
+      "{\"type\":\"object\",\"properties\":{"
+      "\"name\":{\"type\":\"string\",\"description\":\"Nom de la variable\"},"
+      "\"op\":{\"type\":\"string\",\"enum\":[\"set\",\"on\",\"off\",\"toggle\",\"inc\",\"dec\",\"press\"]},"
+      "\"value\":{\"type\":[\"string\",\"number\",\"boolean\"]}},"
+      "\"required\":[\"name\"],\"additionalProperties\":false}",
+      true, tool_set_variable },
     { "save_scene", "Créer ou modifier une scène",
       "Crée une scène (groupe d'actions : un bouton de la page Appareils, lancé aussi par run_scene ou une "
       "règle), ou remplace la scène nommée dans 'replace'. 8 scènes au plus, 10 actions par scène. Format (celui "
@@ -1925,7 +1974,8 @@ static const mcp_tool_t TOOLS[] = {
       "message} ; {\"type\":\"webhook\", method, url, headers, body} (variables {rule} = nom de la scène, {date} "
       "{time} {ts} ; les en-têtes relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box) ; "
       "{\"type\":\"led\", mode (off, on, blink, breathe), color \"#RRGGBB\", brightness 0-100, period ms, duration s} "
-      "(LED de la LiXee-Box Pro). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
+      "(LED de la LiXee-Box Pro) ; {\"type\":\"variable\", var, op (set, on, off, toggle, inc, dec, press), value} "
+      "(variable virtuelle). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
       "Résumer la scène à l'utilisateur avant de l'enregistrer.",
       "{\"type\":\"object\",\"properties\":{"
       "\"scene\":{\"type\":\"object\",\"description\":\"La scène complète\"},"
@@ -1963,7 +2013,8 @@ static const mcp_tool_t TOOLS[] = {
     { "save_rule", "Créer ou modifier une règle",
       "Crée une règle d'automatisation, ou remplace la règle nommée dans 'replace'. Format (celui de list_rules) : "
       "{\"name\", \"enabled\": true, \"trigger\": {\"mode\":\"timer\"} (évaluée chaque minute) ou "
-      "{\"mode\":\"event\",\"IEEE\",\"cluster\",\"attribute\"} (à chaque rapport de cet attribut), "
+      "{\"mode\":\"event\",\"IEEE\",\"cluster\",\"attribute\"} (à chaque rapport de cet attribut) ou "
+      "{\"mode\":\"var\",\"var\":\"Nom\"} (à chaque changement ou appui de la variable), "
       "\"conditions\": [...], \"actions\": [...] (si vraies), \"elseActions\": [...] (si fausses), "
       "\"duration\": secondes pendant lesquelles les conditions doivent rester vraies (0), \"repeat\": false "
       "(rejouer tant qu'elles restent vraies), \"cooldown\": secondes minimum entre deux exécutions, "
@@ -1977,12 +2028,14 @@ static const mcp_tool_t TOOLS[] = {
       "(calculé à la position de Système > Horloge) ; "
       "weekday {operator in|not_in, value \"1,2,3,4,5\" (1 lundi … 7 dimanche)} ; date {operator, value "
       "\"JJ/MM\" ou \"JJ/MM/AAAA\"} ; datetime {operator, value \"JJ/MM/AAAA HH:MM\"} ; day (jour du mois) ; "
-      "month (1-12) ; energy {metric, operator, value} avec metric : power_va, inj_va, phase1-3, voltage1-3, "
+      "month (1-12) ; variable {var (nom, list_variables), operator (== != ; < <= > >= pour un nombre), value "
+      "(\"1\"/\"0\" interrupteur, nombre, choix, texte)} ; energy {metric, operator, value} avec metric : power_va, inj_va, phase1-3, voltage1-3, "
       "overload, tariff_price, tempo_today, tempo_tomorrow (1 bleu, 2 blanc, 3 rouge), tariff (texte du tarif), "
       "wh_today, eur_today, prod_today, wh_yesterday, eur_yesterday, wh_month, eur_month, wh_year, eur_year. "
       "Actions : {\"type\":\"device\", IEEE, actionName (nom d'action de get_device), endpoint (0 = celui de "
       "l'action), value (pour les actions à valeur)} ; {\"type\":\"notification\", title, message} ; "
-      "{\"type\":\"actiongroup\", actionName (nom de scène)} ; {\"type\":\"write\", IEEE, cluster, attribute "
+      "{\"type\":\"actiongroup\", actionName (nom de scène)} ; {\"type\":\"variable\", var, op (set, on, off, toggle, "
+      "inc, dec, press), value (variables {value}, {var:Nom}... admises)} ; {\"type\":\"write\", IEEE, cluster, attribute "
       "(décimal), zclType (type ZCL, ou type de DP Tuya si cluster 61184 = EF00), value (valeur brute, sans coefficient), "
       "endpoint (0 = auto), mfr (0)} : écrit un attribut (valeur réglable d'un appareil IP : cluster et attribut de "
       "get_rule_catalog, entrée \"w\") ; {\"type\":\"webhook\", method (GET, POST, PUT, PATCH, DELETE), "

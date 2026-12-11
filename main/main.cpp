@@ -47,6 +47,7 @@
 #include "thermostat.h"
 #include "delestage.h"
 #include "plug_guard.h"
+#include "variables.h"
 #include "solar_router.h"
 #include "ocpp.h"
 #include "web_zigbee_remove.h"
@@ -1767,6 +1768,7 @@ extern "C" void app_main(void)
     zigate_ir_set_change_cb(on_ir_codes_changed);   // codes appris = actions de l'appareil
     zigate_ir_init();           // Codes des telecommandes infrarouges (/littlefs/ir)
     notifications_init();       // centre de notifications, alertes, envois WebPush / email
+    variables_init();           // variables virtuelles (variables.json), avant les regles
     rules_init();               // regles et groupes d'actions (lit rules.json, actiongroups.json)
     rules_set_command_executor(rules_zigbee_exec);
     zigate_actions_set_setpoint_source(hvac_setpoint_source);
@@ -2018,6 +2020,7 @@ extern "C" void app_main(void)
             onoff_history_flush();
             lora_save_state(true);
             zigate_devices_save_seen(true);
+            variables_flush(true);
             esp_restart();
         }
 
@@ -2110,6 +2113,7 @@ extern "C" void app_main(void)
 
         // Config generale modifiee par une tache qui n'ecrit pas en flash (LoRa)
         cfg_save_general_if_requested();
+        variables_flush(false);     // valeurs a garder (regles : pile PSRAM, pas de flash)
 
         // ZiGate muette au demarrage (pas encore alimentee, absente) : la
         // demande de version est renvoyee toutes les 30 s ; la premiere

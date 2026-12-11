@@ -104,12 +104,12 @@
 
   var COND_TYPES = [
     ['device', 'Appareil'], ['device_compare', 'Comparer 2 appareils'],
-    ['energy', 'Énergie (compteur)'], ['time', 'Heure précise'],
+    ['energy', 'Énergie (compteur)'], ['variable', 'Variable'], ['time', 'Heure précise'],
     ['time_range', 'Plage horaire'], ['sun', 'Soleil (lever, coucher)'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']
   ];
   var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
-                   ['actiongroup', 'Groupe d\'actions'], ['notification', 'Notification'], ['webhook', 'Requête HTTP (webhook)'],
+                   ['actiongroup', 'Groupe d\'actions'], ['variable', 'Modifier une variable'], ['notification', 'Notification'], ['webhook', 'Requête HTTP (webhook)'],
                    ['led', 'LED de la box']];
   var LED_MODES = [['on', 'Allumer'], ['blink', 'Clignoter'], ['breathe', 'Respiration (effet Wanadoo)'], ['off', 'Éteindre']];
   var OPS = [['==', '=='], ['!=', '!='], ['<', '&lt;'], ['<=', '&le;'], ['>', '&gt;'], ['>=', '&ge;']];
@@ -324,7 +324,8 @@
           '<label class="form-check-label fw-bold" for="ruleEnabled">Règle activée</label></div></div>' +
         '<div class="mb-4"><label class="form-label fw-bold">Déclenchement</label>' +
           '<div class="card"><div class="card-body"><div class="row g-2">' +
-            col(2, lbl('Mode') + selectHtml('t-mode', [['timer', 'Timer (60 s)'], ['event', 'Événement']], 'timer')) +
+            col(2, lbl('Mode') + selectHtml('t-mode', [['timer', 'Timer (60 s)'], ['event', 'Événement'], ['var', 'Variable']], 'timer')) +
+            col(4, lbl('Variable') + '<select class="form-select form-select-sm t-var"></select>', 't-varcol') +
             col(3, lbl('Appareil') + '<select class="form-select form-select-sm t-dev"></select>', 't-event') +
             col(3, lbl('Cluster') + '<select class="form-select form-select-sm t-cl"></select>', 't-event') +
             col(3, lbl('Attribut') + '<select class="form-select form-select-sm t-at"></select>', 't-event') +
@@ -366,7 +367,8 @@
   function renderTrigger(t) {
     t = t || {};
     var f = $('#ruleForm');
-    f.find('.t-mode').val(t.mode === 'event' ? 'event' : 'timer');
+    f.find('.t-mode').val(t.mode === 'event' || t.mode === 'var' ? t.mode : 'timer');
+    f.find('.t-var').html(window.LixeeVars ? window.LixeeVars.names(t['var'] || '') : '');
     f.find('.t-dev').html(deviceOptions(t.IEEE || ''));
     f.find('.t-cl').html(clusterOptions(t.IEEE || '', t.cluster));
     f.find('.t-at').html(attrOptions(t.IEEE || '', t.cluster, t.mode === 'event' ? t.attribute : NaN));
@@ -374,10 +376,12 @@
   }
 
   function onTriggerMode() {
-    var ev = $('#ruleForm .t-mode').val() === 'event';
+    var m = $('#ruleForm .t-mode').val(), ev = m === 'event';
     $('#ruleForm .t-event').toggle(ev);
+    $('#ruleForm .t-varcol').toggle(m === 'var');
     $('#ruleForm .t-help').text(ev
       ? 'La règle est évaluée à chaque rapport de cet attribut.'
+      : m === 'var' ? 'La règle est évaluée à chaque changement de la variable (ou appui sur un bouton).'
       : 'La règle est évaluée une fois par minute.');
   }
 
@@ -477,6 +481,9 @@
       case 'month':
         w.html(row(col(4, lbl('Mois') + selectHtml('c-month', MONTHS.slice(1).map(function(m, i) { return [String(i + 1), m]; }), v || '1')) +
           col(4, lbl('Opérateur') + selectHtml('c-op', [['==', '= égal'], ['!=', '&ne; différent']], op || '=='))));
+        break;
+      case 'variable':
+        w.html(window.LixeeVars.condHtml(d));
         break;
       case 'energy': {
         var ms = ENERGY_METRICS.map(function(m) { return [m.k, esc(m.l) + (m.u ? ' (' + esc(m.u) + ')' : '')]; });
@@ -596,6 +603,7 @@
       case 'day': c.value = card.find('.c-day').val(); break;
       case 'month': c.value = card.find('.c-month').val(); break;
       case 'energy': c.metric = card.find('.c-metric').val(); c.value = $.trim(card.find('.c-val').val()); break;
+      case 'variable': $.extend(c, window.LixeeVars.condCollect(card.find('.v-box'))); break;
       case 'device_compare':
         c.IEEE = card.find('.c-dev').val(); c.cluster = parseInt(card.find('.c-cl').val(), 10) || 0;
         c.attribute = parseInt(card.find('.c-at').val(), 10) || 0;
@@ -699,10 +707,14 @@
           col(6, '<div class="form-text">Déclenche toutes les actions du groupe. <a href="#configActionGroups">Gérer les groupes</a></div>', 'd-flex align-items-end')));
         break;
       }
+      case 'variable':
+        w.html(window.LixeeVars.actHtml(d));
+        card.find('.a-pos-col').hide();
+        break;
       case 'notification':
         w.html(row(col(5, lbl('Titre') + '<input type="text" class="form-control form-control-sm a-title" maxlength="95" value="' + esc(d.title || '') + '" required>') +
           col(7, lbl('Message') + '<input type="text" class="form-control form-control-sm a-msg" maxlength="255" value="' + esc(d.message || '') + '">')) +
-          '<div class="form-text small">Variables : {rule} {date} {time} {value} {device} {threshold} {value_N} {device_N}</div>');
+          '<div class="form-text small">Variables : {rule} {date} {time} {value} {device} {threshold} {value_N} {device_N} {var:Nom}</div>');
         break;
       case 'webhook':
         w.html(window.LixeeWebhook.fieldsHtml(d, false));
@@ -811,6 +823,8 @@
       a.actionName = card.find('.a-group').val();
     } else if (t === 'webhook') {
       a = window.LixeeWebhook.collect(card.find('.wh-box'));
+    } else if (t === 'variable') {
+      a = window.LixeeVars.actCollect(card.find('.v-box'));
     } else if (t === 'led') {
       a.mode = card.find('.a-led-mode').val();
       a.color = String(card.find('.a-led-color').val() || '#FFFFFF').toUpperCase();
@@ -830,15 +844,16 @@
 
   function collectRule() {
     var f = $('#ruleForm');
-    var ev = f.find('.t-mode').val() === 'event';
+    var tm = f.find('.t-mode').val(), ev = tm === 'event';
     var r = {
       name: $.trim($('#ruleName').val()),
       enabled: $('#ruleEnabled').is(':checked'),
       trigger: {
-        mode: ev ? 'event' : 'timer',
+        mode: ev ? 'event' : tm === 'var' ? 'var' : 'timer',
         IEEE: ev ? (f.find('.t-dev').val() || '') : '',
         cluster: ev ? (parseInt(f.find('.t-cl').val(), 10) || 0) : 0,
-        attribute: ev ? (parseInt(f.find('.t-at').val(), 10) || 0) : 0
+        attribute: ev ? (parseInt(f.find('.t-at').val(), 10) || 0) : 0,
+        'var': tm === 'var' ? (f.find('.t-var').val() || '') : ''
       },
       conditions: [], actions: [], elseActions: [],
       duration: (parseInt($('#ruleDuration').val(), 10) || 0) * 60,
@@ -901,6 +916,7 @@
         if (c.value && parseFloat(c.value) !== 0) t += ' + <b>' + v + '</b>';
         return t;
       }
+      case 'variable': return window.LixeeVars.condText(c);
       case 'energy': {
         var m = metric(c.metric);
         return 'la grandeur <b>' + esc(m ? m.l : c.metric) + '</b> ' + opText(c.operator) + ' <b>' + v + (m && m.u ? ' ' + esc(m.u) : '') + '</b>';
@@ -952,6 +968,7 @@
       }
       case 'onoff':
         return (a.value === '1' ? 'allumer' : a.value === '0' ? 'éteindre' : 'basculer') + ' <i>' + esc(devLabel(a.IEEE)) + '</i>';
+      case 'variable': return window.LixeeVars.actText(a);
       case 'notification': return 'envoyer la notification « ' + esc(a.title || '...') + ' »';
       case 'webhook': return window.LixeeWebhook.summary(a);
       case 'actiongroup': return 'déclencher le groupe d’actions <b>' + esc(a.actionName || '?') + '</b>';
@@ -1010,6 +1027,9 @@
     var f = $('#ruleForm');
     if (r.trigger.mode === 'event' && (!r.trigger.IEEE || f.find('.t-cl').val() === '' || f.find('.t-at').val() === ''))
       return 'Déclenchement sur événement : choisissez l\'appareil, le cluster et l\'attribut';
+    if (r.trigger.mode === 'var' && !r.trigger['var']) return 'Déclenchement sur variable : choisissez la variable';
+    if (r.conditions.some(function(c) { return c.type === 'variable' && !c['var']; })) return 'Condition « Variable » : choisissez la variable';
+    if (r.actions.concat(r.elseActions).some(function(a) { return a.type === 'variable' && !a['var']; })) return 'Action « Modifier une variable » : choisissez la variable';
     var form = document.getElementById('ruleForm');
     if (form && form.checkValidity && !form.checkValidity()) {
       form.classList.add('was-validated');
@@ -1021,6 +1041,7 @@
   function bindEvents() {
     var f = $('#ruleForm');
     f.on('change', '.t-mode', onTriggerMode);
+    if (window.LixeeVars) window.LixeeVars.bind(f, scheduleSummary);
     f.on('change', '.t-dev', function() {
       f.find('.t-cl').html(clusterOptions($(this).val()));
       f.find('.t-at').html(attrOptions('', NaN));
@@ -1135,7 +1156,9 @@
     var pLed = $.Deferred();
     $.getJSON('/api/led').done(function(l) { pLed.resolve(l); }).fail(function() { pLed.resolve({}); });
     var pRule = S.mode === 'edit' ? $.getJSON('/api/rules/get', { name: name }) : $.Deferred().resolve(null);
-    $.when(pDev, pGrp, pRule, pLed).done(function(d, g, r, l) {
+    var pVar = $.Deferred();
+    if (window.LixeeVars) window.LixeeVars.load(function() { pVar.resolve(); }); else pVar.resolve();
+    $.when(pDev, pGrp, pRule, pLed, pVar).done(function(d, g, r, l) {
       S.devices = unwrap(d) || {};
       S.groups = (unwrap(g) || {}).groups || [];
       S.led = !!(unwrap(l) || {}).available;

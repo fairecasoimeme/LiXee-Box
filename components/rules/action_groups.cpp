@@ -10,6 +10,7 @@
 
 #include "ip_devices.h"
 #include "action_groups.h"
+#include "variables.h"
 #include "rules_internal.h"
 #include "config_manager.h"
 #include "zigate_devices.h"
@@ -241,6 +242,15 @@ static void ag_subst(const char *in, const char *origin, char *out, size_t cap)
             rules_formatted_date(tmp, sizeof(tmp));
             rep = strlen(tmp) >= 16 ? tmp + 11 : tmp;   // "HH:MM" de "JJ/MM/AAAA HH:MM"
             skip = 6;
+        } else if (!strncmp(p, "{var:", 5)) {
+            static char vb[VAR_VALUE_LEN + 16];         // appelant unique a la fois (groupe en cours)
+            const char *e = strchr(p, '}');
+            char tok[48];
+            if (e && (size_t)(e - p - 1) < sizeof(tok)) {
+                memcpy(tok, p + 1, (size_t)(e - p - 1));
+                tok[e - p - 1] = '\0';
+                if (rules_var_token(tok, vb, sizeof(vb))) { rep = vb; skip = (size_t)(e - p + 1); }
+            }
         }
         if (rep) {
             size_t l = strlen(rep);
@@ -287,6 +297,15 @@ static int run_locked(int idx)
         } else if (!strcmp(a->type, "webhook")) {
             // {rule} = nom du groupe seul (origin porte "groupe \"...\"")
             if (rules_webhook_run_simple(a, g->name)) sent++;
+        } else if (!strcmp(a->type, "variable")) {
+            char *val = (char *)rules_psram_malloc(RULES_NOTIF_LEN);
+            char msg[96];
+            if (val) {
+                ag_subst(a->message, g->name, val, RULES_NOTIF_LEN);
+                if (variables_apply(a->actionName, a->varOp, val, origin, msg, sizeof(msg)) == ESP_OK) sent++;
+                else ESP_LOGW(TAG, "Groupe '%s' : variable '%s' : %s", g->name, a->actionName, msg);
+                free(val);
+            }
         } else if (!strcmp(a->type, "led")) {
             esp_err_t e = rule_action_led(a);
             if (e == ESP_OK) sent++;

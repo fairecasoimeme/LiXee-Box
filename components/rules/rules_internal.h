@@ -70,6 +70,9 @@ typedef struct {
     char    method[RULES_WH_METHOD_LEN];  // GET, POST, PUT, PATCH, DELETE
     char    url[RULES_WH_URL_LEN];
     char    headers[RULES_WH_HDR_LEN];    // "Nom: valeur", une ligne par en-tete
+    // "variable" : variable virtuelle (nom dans actionName, valeur dans message,
+    // variables remplacees) ; operation set, on, off, toggle, inc, dec, press
+    char    varOp[8];
 } rule_action_t;
 
 /** Style d'ecriture d'une action : celui de web.cpp (regles) ou d'actionGroups.cpp. */
@@ -221,13 +224,16 @@ void rules_notify_post(const char *title, const char *msg);
 void rules_wake_task(void);
 
 /** Evenements consommes par la tache "rules" (rules.cpp). */
-typedef enum { RULES_EVT_TICK = 1, RULES_EVT_ATTR = 2 } rules_evt_kind_t;
+typedef enum { RULES_EVT_TICK = 1, RULES_EVT_ATTR = 2, RULES_EVT_VAR = 3 } rules_evt_kind_t;
 typedef struct {
     uint8_t  kind;
     uint16_t cluster;
     uint16_t attr;
-    uint64_t ieee;
+    uint64_t ieee;          // RULES_EVT_VAR : uid de la variable
 } rules_evt_t;
+
+/** Jeton "var:Nom" (texte des notifications, webhooks) : valeur affichable. */
+bool rules_var_token(const char *tok, char *out, size_t len);
 
 bool rules_post_event(const rules_evt_t *e);
 

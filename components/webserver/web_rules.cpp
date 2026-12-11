@@ -18,6 +18,8 @@
 #include "web_server.h"
 #include "rules.h"
 #include "action_groups.h"
+#include "variables.h"
+#include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "cJSON.h"
@@ -405,6 +407,59 @@ static esp_err_t legacy_rule_status_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, out);
 }
 
+// ----------------------------------------------------------------------------
+// Variables virtuelles : GET /api/variables/list ;
+// POST /api/variables/save (objet variable), /delete {name}, /set {name,value},
+// /press {name}
+// ----------------------------------------------------------------------------
+
+static esp_err_t vars_get_handler(httpd_req_t *req)
+{
+    char op[24];
+    uri_suffix(req, "/api/variables/", op, sizeof(op));
+    if (!strcmp(op, "list") || !op[0]) return send_json_owned(req, variables_list_json());
+    httpd_resp_send_404(req);
+    return ESP_OK;
+}
+
+static esp_err_t vars_post_handler(httpd_req_t *req)
+{
+    char op[24];
+    uri_suffix(req, "/api/variables/", op, sizeof(op));
+    size_t len = 0;
+    char *body = read_body(req, 2048, &len);
+    if (!body) return send_status(req, "400 Bad Request", "Corps de requ\xC3\xAAte absent ou trop gros", "\"ok\":false");
+    char msg[96] = "";
+    esp_err_t e = ESP_ERR_INVALID_ARG;
+    if (!strcmp(op, "save")) {
+        e = variables_save_json(body, len, msg, sizeof(msg));
+    } else {
+        cJSON *j = cJSON_ParseWithLength(body, len);
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItem(j, "name"));
+        if (!name) {
+            strlcpy(msg, "Nom de variable manquant", sizeof(msg));
+        } else if (!strcmp(op, "delete")) {
+            e = variables_delete(name);
+            strlcpy(msg, e == ESP_OK ? "Variable supprim\xC3\xA9" "e" : "Variable introuvable", sizeof(msg));
+        } else if (!strcmp(op, "set")) {
+            char val[VAR_VALUE_LEN] = "";
+            const cJSON *v = cJSON_GetObjectItem(j, "value");
+            if (cJSON_IsString(v)) strlcpy(val, v->valuestring, sizeof(val));
+            else if (cJSON_IsNumber(v)) snprintf(val, sizeof(val), "%.6g", v->valuedouble);
+            else if (cJSON_IsBool(v)) strlcpy(val, cJSON_IsTrue(v) ? "1" : "0", sizeof(val));
+            e = variables_set(name, val, "page web", msg, sizeof(msg));
+        } else if (!strcmp(op, "press")) {
+            e = variables_apply(name, "press", NULL, "page web", msg, sizeof(msg));
+        } else {
+            strlcpy(msg, "Op\xC3\xA9ration inconnue", sizeof(msg));
+        }
+        cJSON_Delete(j);
+    }
+    free(body);
+    if (e == ESP_OK) return send_status(req, "200 OK", msg[0] ? msg : "OK", "\"ok\":true");
+    return send_status(req, e == ESP_ERR_NOT_FOUND ? "404 Not Found" : "400 Bad Request", msg, "\"ok\":false");
+}
+
 void web_rules_register(httpd_handle_t server)
 {
     static const struct { const char *uri; httpd_method_t method; esp_err_t (*fn)(httpd_req_t *); } routes[] = {
@@ -413,6 +468,8 @@ void web_rules_register(httpd_handle_t server)
         { "/api/actiongroups/*", HTTP_GET,  groups_get_handler },
         { "/api/actiongroups/*", HTTP_POST, groups_post_handler },
         { "/getRuleStatus",      HTTP_GET,  legacy_rule_status_handler },
+        { "/api/variables/*",    HTTP_GET,  vars_get_handler },
+        { "/api/variables/*",    HTTP_POST, vars_post_handler },
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         httpd_uri_t uri = {};

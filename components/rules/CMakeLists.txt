@@ -21,6 +21,7 @@ idf_component_register(
         board
         ip_devices
         lora
+        variables
         esp_http_client
         mbedtls
 )

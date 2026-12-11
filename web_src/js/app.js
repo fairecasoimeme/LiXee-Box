@@ -3140,11 +3140,21 @@
     if (activeModules && activeModules.ip) urls.push('/api/ip/devices');
     urls.push('/api/thermostats/config');
     urls.push('/api/actiongroups/list');
+    urls.push('/api/variables/list');
     var list = [], excluded = [], pending = urls.length + 1;
     function done() { if (--pending === 0) render(); }
     $.getJSON('/api/matter/excluded').done(function(e) { excluded = arr(e); }).always(done);
     urls.forEach(function(u) {
       $.getJSON(u).done(function(devices) {
+        if (devices && devices.variables) {
+          // Variables publiees (interrupteur, bouton) : UniqueID "LXVR" + identifiant
+          arr(devices.variables).forEach(function(v) {
+            if (!v.matter || !v.uid || (v.type !== 'switch' && v.type !== 'button')) return;
+            var key = '4C585652' + ('00000000' + Number(v.uid).toString(16).toUpperCase()).slice(-8);
+            list.push({ key: key, alias: v.name, model: 'Variable', ieee: '', radio: 'virtual', ep: v.matterEp || 0, active: true });
+          });
+          return;
+        }
         if (devices && devices.groups) {
           // Groupes d'actions publies : UniqueID "LXAG" + identifiant du groupe
           arr(devices.groups).forEach(function(g) {

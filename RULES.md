@@ -55,6 +55,15 @@ La règle est évaluée **uniquement** quand un attribut précis d'un appareil e
 
 > **Conseil :** Préférez le mode événement pour des réactions immédiates (détection de présence, ouverture de porte). Utilisez le mode timer pour surveiller des grandeurs qui changent lentement (température ambiante, énergie).
 
+### Mode Variable
+La règle est évaluée à chaque changement d'une **variable virtuelle** (page *Config › Variables*), ou à chaque appui si c'est un bouton. Le changement peut venir de la page, d'une autre règle, d'un groupe d'actions, de l'IA (MCP), de Matter ou de MQTT.
+
+```json
+"trigger": { "mode": "var", "var": "Sonnette" }
+```
+
+Garde anti-boucle : une variable qui change plus de 10 fois en une seconde (une règle qui modifie la variable qui la déclenche) suspend ses règles pendant 30 s.
+
 ---
 
 ## 3. Conditions
@@ -294,6 +303,24 @@ Compare le mois courant (1 = janvier, 12 = décembre).
 Mois == 12   → décembre
 Mois >= 6 ET Mois <= 8   → été (juin, juillet, août)
 ```
+
+---
+
+### 3.10 Variable (`variable`)
+Compare la valeur d'une variable virtuelle (page *Config › Variables*).
+
+| Type de variable | Opérateurs | Valeur |
+|---|---|---|
+| Interrupteur | `==`, `!=` | `1` (activé) ou `0` (désactivé) |
+| Nombre | `==`, `!=`, `<`, `<=`, `>`, `>=` | nombre |
+| Liste | `==`, `!=` | un des choix (insensible à la casse) |
+| Texte | `==`, `!=` | texte |
+
+```json
+{ "type": "variable", "var": "Mode maison", "operator": "==", "value": "Absent", "logic": "AND" }
+```
+
+Un bouton n'a pas de valeur : il sert de déclencheur (mode `var`), pas de condition.
 
 ---
 
@@ -565,6 +592,26 @@ Envoie une requête HTTP ou HTTPS vers un autre service : Home Assistant (webhoo
 
 ---
 
+### 6.8 Modifier une variable (`variable`)
+Change une variable virtuelle. Opérations selon le type :
+
+| Opération | Effet |
+|---|---|
+| `set` | fixe la valeur (`value` : `1`/`0`, nombre, choix ou texte ; les variables de la section 8, dont `{var:Nom}`, sont remplacées) |
+| `on` / `off` / `toggle` | interrupteur : activer, désactiver, basculer |
+| `inc` / `dec` | nombre : augmenter ou diminuer d'un pas, ou de `value` |
+| `press` | bouton : un appui (déclenche les règles en mode `var`) |
+
+Un nombre est ramené entre son minimum et son maximum et arrondi à son pas ; un choix inconnu d'une liste est refusé.
+
+```json
+{ "type": "variable", "var": "Dernier message", "op": "set", "value": "Sonnette à {time}" }
+```
+
+Disponible aussi dans les groupes d'actions (`{rule}` = nom du groupe).
+
+---
+
 ## 7. Actions contraires (SINON)
 
 Les actions SINON s'exécutent **une seule fois** lors de la transition de l'état VRAI → FAUX, c'est-à-dire quand les conditions qui étaient vraies redeviennent fausses. Elles supportent les mêmes types que les actions SI.
@@ -596,6 +643,7 @@ Le titre et le message d'une notification (et l'URL et le corps d'une requête H
 | `{threshold}` | Seuil défini dans la 1ère condition device |
 | `{value_N}` | Valeur du Nème capteur (N = 1, 2, 3…) |
 | `{device_N}` | Alias/modèle du Nème appareil |
+| `{var:Nom}` | Valeur de la variable virtuelle *Nom* (« Activé » / « Désactivé », nombre avec unité, choix, texte) |
 
 **Exemple de titre :**
 ```

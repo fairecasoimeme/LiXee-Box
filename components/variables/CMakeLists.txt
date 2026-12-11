@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "variables.cpp"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        esp_common
+    PRIV_REQUIRES
+        log
+        json
+        vfs
+        esp_timer
+)

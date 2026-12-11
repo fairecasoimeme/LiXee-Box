@@ -127,6 +127,15 @@ static void simple_subst(const char *in, const char *origin, char *out, size_t c
             snprintf(tmp, sizeof(tmp), "%lld", (long long)time(NULL));
             rep = tmp;
             skip = 4;
+        } else if (!strncmp(p, "{var:", 5)) {
+            static char vb[96];                    // tache appelante unique a la fois (groupe)
+            const char *e = strchr(p, '}');
+            char tok[48];
+            if (e && (size_t)(e - p - 1) < sizeof(tok)) {
+                memcpy(tok, p + 1, (size_t)(e - p - 1));
+                tok[e - p - 1] = '\0';
+                if (rules_var_token(tok, vb, sizeof(vb))) { rep = vb; skip = (size_t)(e - p + 1); }
+            }
         }
         if (rep) {
             o = rules_put_escaped(out, o, cap, rep, esc);

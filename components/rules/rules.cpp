@@ -28,10 +28,12 @@
 #include "config_manager.h"
 #include "energy_service.h"
 #include "zigate_devices.h"
+#include "variables.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -61,6 +63,7 @@ typedef struct {
     char    IEEE2[RULES_IEEE_LEN];  // device_compare : 2e appareil
     int32_t cluster2;
     int32_t attribute2;
+    char    var[VAR_NAME_LEN];      // type "variable" : nom de la variable
 } rule_cond_t;
 
 typedef struct {
@@ -70,7 +73,8 @@ typedef struct {
     int32_t        duration;        // maintien, en secondes
     int32_t        cooldown;        // secondes minimum entre deux executions
     int32_t        max_per_day;
-    char           trig_mode[8];    // "timer" ou "event"
+    char           trig_mode[8];    // "timer", "event" ou "var" (changement d'une variable)
+    char           trig_var[VAR_NAME_LEN];
     char           trig_IEEE[RULES_IEEE_LEN];
     int32_t        trig_cluster;
     int32_t        trig_attribute;
@@ -226,6 +230,7 @@ static void cond_from_json(const cJSON *c, rule_cond_t *o)
     jcopy(o->IEEE2, sizeof(o->IEEE2), jstr(c, "IEEE2", ""));
     o->cluster2   = (int32_t)jint(c, "cluster2", 0);
     o->attribute2 = box_attr(jint(c, "attribute2", 0));
+    jcopy(o->var, sizeof(o->var), jstr(c, "var", ""));
 }
 
 typedef struct {
@@ -338,6 +343,7 @@ static bool rp_member(const char *key, size_t klen, const char *val, size_t vlen
             jcopy(r->trig_IEEE, sizeof(r->trig_IEEE), jstr(v, "IEEE", ""));
             r->trig_cluster = (int32_t)jint(v, "cluster", 0);
             r->trig_attribute = box_attr(jint(v, "attribute", 0));
+            jcopy(r->trig_var, sizeof(r->trig_var), jstr(v, "var", ""));
         }
     } else if (json_key_is(key, klen, "name")) {
         jcopy(r->name, sizeof(r->name), jitem_str(v, ""));
@@ -489,6 +495,7 @@ static void ser_cond(sb_t *sb, const rule_cond_t *c)
     }
     if (c->subfield[0]) sb_kstr(sb, "subfield", c->subfield);
     if (c->metric[0])   sb_kstr(sb, "metric", c->metric);
+    if (c->var[0])      sb_kstr(sb, "var", c->var);
     sb_close(sb, '}');
 }
 
@@ -519,6 +526,7 @@ static void ser_rule(sb_t *sb, const rule_t *r, bool with_status)
     sb_kstr(sb, "IEEE", r->trig_IEEE);
     sb_kint(sb, "cluster", r->trig_cluster);
     sb_kint(sb, "attribute", r->trig_attribute);
+    if (r->trig_var[0]) sb_kstr(sb, "var", r->trig_var);
     sb_close(sb, '}');
     sb_putc(sb, ',');
     sb_key(sb, "conditions");
@@ -1220,6 +1228,24 @@ static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
         return cmp_num(c->op, a, b);
     }
 
+    if (!strcmp(type, "variable")) {
+        // Variable virtuelle : interrupteur (on/off), nombre, liste ou texte (== / !=)
+        variable_t v;
+        if (!variables_find(c->var, &v) || v.type == VAR_BUTTON) return false;
+        if (v.type == VAR_SWITCH) {
+            bool want = !strcmp(c->value, "1") || !strcasecmp(c->value, "on") || !strcasecmp(c->value, "true");
+            bool on = !strcmp(v.value, "1");
+            return !strcmp(c->op, "!=") ? on != want : on == want;
+        }
+        if (v.type == VAR_NUMBER) {
+            double b;
+            if (!user_number(c->value, &b)) return false;
+            return cmp_num(c->op, strtod(v.value, NULL), b);
+        }
+        bool eq = text_equal(v.value, c->value);
+        return !strcmp(c->op, "!=") ? !eq : eq;
+    }
+
     if (strcmp(type, "device") != 0) return false;   // type inconnu
 
     char cur[DEVDATA_VALUE_LEN];
@@ -1305,6 +1331,8 @@ static void build_conditions_text(const rule_t *r, eval_ctx_t *x, char *out, siz
             if (at >= 0) snprintf(when, sizeof(when), " (%02d:%02d)", (at / 60) % 24, at % 60);
             snprintf(line, sizeof(line), "Soleil : %s%s%d min%s", is_rise ? "lever" : "coucher",
                      off < 0 ? " " : " +", off, when);
+        } else if (!strcmp(c->type, "variable")) {
+            snprintf(line, sizeof(line), "Variable %s %s %s", c->var, c->op, c->value);
         } else if (strcmp(c->type, "device") != 0 && strcmp(c->type, "device_compare") != 0) {
             if (!c->type[0]) continue;
             snprintf(line, sizeof(line), "%s: %s", c->type, c->value);
@@ -1350,8 +1378,16 @@ static const rule_cond_t *device_cond_nth(const rule_t *r, int n)
     return NULL;
 }
 
+bool rules_var_token(const char *tok, char *out, size_t len)
+{
+    if (strncmp(tok, "var:", 4) != 0) return false;
+    if (!variables_display(tok + 4, out, len)) jcopy(out, len, "?");
+    return true;
+}
+
 static bool token_value(const rule_t *r, const char *tok, char *out, size_t len)
 {
+    if (rules_var_token(tok, out, len)) return true;
     if (!strcmp(tok, "rule")) {
         jcopy(out, len, r->name);
         return true;
@@ -1407,8 +1443,8 @@ static void substitute(const rule_t *r, const char *in, char *out, size_t cap,
     while (*p && o + 1 < cap) {
         if (*p == '{') {
             const char *e = strchr(p, '}');
-            if (e && e - p > 1 && e - p < 24) {
-                char tok[24], val[96];
+            if (e && e - p > 1 && e - p < 40) {      // {var:Nom} : nom de 32 caracteres au plus
+                char tok[40], val[96];
                 size_t tl = (size_t)(e - p - 1);
                 memcpy(tok, p + 1, tl);
                 tok[tl] = '\0';
@@ -1488,6 +1524,14 @@ static void dispatch_action(const rule_t *r, const rule_action_t *a, eval_ctx_t 
         // suppression d'un autre groupe.
         if (action_groups_run_by_name(a->actionName) < 0) {
             ESP_LOGW(TAG, "Groupe d'actions '%s' introuvable, desactive ou imbrique", a->actionName);
+        }
+    } else if (!strcmp(a->type, "variable")) {
+        static char val[RULES_NOTIF_LEN];          // tache des regles seule
+        substitute(r, a->message, val, sizeof(val));
+        char msg[96], org[RULES_NAME_LEN + 8];
+        snprintf(org, sizeof(org), "r\xC3\xA8gle %s", r->name);
+        if (variables_apply(a->actionName, a->varOp, val, org, msg, sizeof(msg)) != ESP_OK) {
+            ESP_LOGW(TAG, "R\xC3\xA8gle '%s' : variable '%s' : %s", r->name, a->actionName, msg);
         }
     } else {
         ESP_LOGW(TAG, "Action de type inconnu '%s' (regle '%s')", a->type, r->name);
@@ -1590,6 +1634,11 @@ void rules_process_event(const rules_evt_t *e)
             if (!is_event || r->trig_ieee != e->ieee || (uint16_t)r->trig_cluster != e->cluster ||
                 (uint16_t)(r->trig_attribute & 0xFFFF) != e->attr) continue;
             evaluate_rule(r, &x);
+        } else if (e->kind == RULES_EVT_VAR) {
+            variable_t v;
+            if (strcmp(r->trig_mode, "var") != 0 || !variables_find_uid((uint32_t)e->ieee, &v) ||
+                strcasecmp(r->trig_var, v.name) != 0) continue;
+            evaluate_rule(r, &x);
         }
     }
     unlock_rules();
@@ -1630,6 +1679,34 @@ void rules_tick(void)
     save_status_if_dirty();
 }
 
+/**
+ * Changement d'une variable (toute tache) : evenement pour les regles
+ * "var". Garde anti-boucle : au-dela de 10 changements en 1 s pour une meme
+ * variable (une regle qui bascule la variable qui la declenche), ses regles
+ * sont suspendues 30 s.
+ */
+static void on_variable(const variable_t *v, const char *origin)
+{
+    (void)origin;
+    static uint32_t s_uid[4];
+    static int64_t s_t0[4], s_block[4];
+    static uint8_t s_cnt[4];
+    int64_t now = esp_timer_get_time();
+    int k = (int)(v->uid & 3);
+    if (s_uid[k] != v->uid) { s_uid[k] = v->uid; s_t0[k] = now; s_cnt[k] = 0; s_block[k] = 0; }
+    if (s_block[k] && now < s_block[k]) return;
+    if (now - s_t0[k] > 1000000) { s_t0[k] = now; s_cnt[k] = 0; }
+    if (++s_cnt[k] > 10) {
+        s_block[k] = now + 30LL * 1000000;
+        ESP_LOGW(TAG, "Variable '%s' : changements en boucle, r\xC3\xA8gles de cette variable suspendues 30 s", v->name);
+        return;
+    }
+    rules_evt_t e = {};
+    e.kind = RULES_EVT_VAR;
+    e.ieee = v->uid;
+    rules_post_event(&e);
+}
+
 esp_err_t rules_init(void)
 {
     if (s_inited) return ESP_OK;
@@ -1640,6 +1717,7 @@ esp_err_t rules_init(void)
     load_from_file();
     load_status();
     action_groups_load();
+    variables_add_listener(on_variable);
     esp_err_t err = rules_exec_start();
     if (err != ESP_OK) return err;
     s_inited = true;

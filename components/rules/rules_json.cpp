@@ -495,6 +495,14 @@ void rule_action_from_json(const cJSON *a, rule_action_t *act)
         jcopy(act->headers, sizeof(act->headers), jstr(a, "headers", ""));
         jcopy(act->message, sizeof(act->message), jstr(a, "body", act->message));
     }
+    if (!strcmp(act->type, "variable")) {
+        // Nom de la variable dans actionName, valeur (texte, variables admises) dans message
+        jcopy(act->actionName, sizeof(act->actionName), jstr(a, "var", act->actionName));
+        jcopy(act->varOp, sizeof(act->varOp), jstr(a, "op", "set"));
+        char v[RULES_NOTIF_LEN];
+        jitem_text(cJSON_GetObjectItemCaseSensitive(a, "value"), v, sizeof(v));
+        jcopy(act->message, sizeof(act->message), v);
+    }
 }
 
 bool rule_action_from_text(const char *text, size_t len, rule_action_t *act)
@@ -521,6 +529,13 @@ void rule_action_to_json(sb_t *sb, const rule_action_t *a, act_style_t style)
     } else if (a->command >= 0) {
         // Surcharge de commande ecrite a la main : conservee (l'editeur ne l'envoie pas)
         sb_kint(sb, "command", a->command);
+    }
+    if (!strcmp(a->type, "variable")) {
+        sb_kstr(sb, "var", a->actionName);
+        sb_kstr(sb, "op", a->varOp[0] ? a->varOp : "set");
+        sb_kstr(sb, "value", a->message);
+        sb_close(sb, '}');
+        return;
     }
     sb_kstr(sb, "value", a->value);
     if (!strcmp(a->type, "webhook")) {

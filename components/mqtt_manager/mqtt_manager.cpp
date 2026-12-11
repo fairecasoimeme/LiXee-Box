@@ -33,6 +33,7 @@
 #include "ntp_sync.h"
 #include "zigate_devices.h"
 #include "zigate_actions.h"
+#include "variables.h"
 
 static const char *TAG = "MQTT_MGR";
 
@@ -343,6 +344,20 @@ static esp_err_t publish_custom(const char *ieee, const char *cluster,
 
 static void builtin_cmd_handler(const char *ieee_str, const char *cmd_type, const char *payload)
 {
+    // lixee/cmd/var_<uid>/set : variable virtuelle (Home Assistant : switch,
+    // number, select, text, button)
+    if (!strncmp(ieee_str, "var_", 4)) {
+        variable_t v;
+        char msg[64];
+        if (strcmp(cmd_type, "set") != 0 || !variables_find_uid((uint32_t)strtoul(ieee_str + 4, NULL, 10), &v)) {
+            ESP_LOGW(TAG, "Commande de variable '%s/%s' inconnue", ieee_str, cmd_type);
+            return;
+        }
+        esp_err_t e = v.type == VAR_BUTTON ? variables_apply(v.name, "press", NULL, "MQTT", msg, sizeof(msg))
+                                           : variables_set(v.name, payload, "MQTT", msg, sizeof(msg));
+        if (e != ESP_OK) ESP_LOGW(TAG, "Variable '%s' : %s", v.name, msg);
+        return;
+    }
     // lixee/cmd/<IEEE>/action ou /switch (LiXee-Box) : action du template par son nom
     if (strcmp(cmd_type, "action") != 0 && strcmp(cmd_type, "switch") != 0) {
         ESP_LOGW(TAG, "Commande MQTT '%s' non geree", cmd_type);
@@ -394,6 +409,127 @@ static esp_err_t publish_json_retained(const char *topic, cJSON *root, int *coun
     if (err == ESP_OK && count) (*count)++;
     return err;
 }
+
+// ============================================================================
+// Variables virtuelles (Home Assistant) : un appareil "LiXee-Box Variables",
+// une entite par variable publiee. Etat : lixee/var/<uid>/state (retenu) ;
+// commande : lixee/cmd/var_<uid>/set.
+// ============================================================================
+
+static const char *const VAR_COMP[] = { "switch", "number", "select", "text", "button" };
+
+typedef struct { uint32_t uid; int8_t comp; } var_pub_t;
+static var_pub_t s_var_pub[VARS_MAX];       // entites publiees (retrait quand elles disparaissent)
+static int s_var_pub_n;
+static volatile bool s_var_sync_req = true;
+
+static void var_topics(uint32_t uid, int comp, char *cfg, size_t cl, char *state, size_t sl)
+{
+    if (cfg) snprintf(cfg, cl, "homeassistant/%s/lixeebox_var_%lu/config", VAR_COMP[comp], (unsigned long)uid);
+    if (state) snprintf(state, sl, "lixee/var/%lu/state", (unsigned long)uid);
+}
+
+static void var_publish_state(const variable_t *v)
+{
+    if (!s_connected || !v->mqtt || v->type == VAR_BUTTON) return;
+    char st[48];
+    var_topics(v->uid, (int)v->type, NULL, 0, st, sizeof(st));
+    mqtt_publish(st, v->value, 0, true);
+}
+
+static void var_publish_config(const variable_t *v)
+{
+    int comp = (int)v->type;
+    char cfg[96], st[48], cmd[48], uid[32];
+    var_topics(v->uid, comp, cfg, sizeof(cfg), st, sizeof(st));
+    snprintf(cmd, sizeof(cmd), "lixee/cmd/var_%lu/set", (unsigned long)v->uid);
+    snprintf(uid, sizeof(uid), "lixeebox_var_%lu", (unsigned long)v->uid);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "name", v->name);
+    cJSON_AddStringToObject(root, "unique_id", uid);
+    cJSON_AddStringToObject(root, "command_topic", cmd);
+    if (v->type != VAR_BUTTON) cJSON_AddStringToObject(root, "state_topic", st);
+    switch (v->type) {
+    case VAR_SWITCH:
+        cJSON_AddStringToObject(root, "payload_on", "1");
+        cJSON_AddStringToObject(root, "payload_off", "0");
+        cJSON_AddStringToObject(root, "state_on", "1");
+        cJSON_AddStringToObject(root, "state_off", "0");
+        break;
+    case VAR_NUMBER:
+        cJSON_AddNumberToObject(root, "min", v->min);
+        cJSON_AddNumberToObject(root, "max", v->max);
+        cJSON_AddNumberToObject(root, "step", v->step);
+        cJSON_AddStringToObject(root, "mode", "box");
+        if (v->unit[0]) cJSON_AddStringToObject(root, "unit_of_measurement", v->unit);
+        break;
+    case VAR_LIST: {
+        cJSON *a = cJSON_AddArrayToObject(root, "options");
+        const char *p = v->options;
+        while (*p) {
+            const char *e = strchr(p, '|');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            char opt[VAR_VALUE_LEN];
+            if (n >= sizeof(opt)) n = sizeof(opt) - 1;
+            memcpy(opt, p, n);
+            opt[n] = '\0';
+            cJSON_AddItemToArray(a, cJSON_CreateString(opt));
+            if (!e) break;
+            p = e + 1;
+        }
+        break;
+    }
+    case VAR_TEXT:
+        cJSON_AddNumberToObject(root, "max", VAR_VALUE_LEN - 1);
+        break;
+    case VAR_BUTTON:
+        cJSON_AddStringToObject(root, "payload_press", "PRESS");
+        break;
+    }
+    cJSON *d = cJSON_AddObjectToObject(root, "device");
+    cJSON_AddStringToObject(d, "name", "LiXee-Box Variables");
+    cJSON_AddStringToObject(d, "manufacturer", "LiXee");
+    cJSON_AddStringToObject(d, "model", "Variables");
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(d, "identifiers"), cJSON_CreateString("LiXee-Box_Variables"));
+    publish_json_retained(cfg, root, NULL);
+}
+
+/** Decouverte des variables : publiees, retirees (boucle principale). */
+static void var_sync(void)
+{
+    const cfg_general_t *gen = cfg_get_general();
+    if (!s_connected || !gen->ha_mqtt) return;
+    s_var_sync_req = false;
+    // Retrait des entites disparues, plus publiees ou changees de type
+    for (int i = 0; i < s_var_pub_n;) {
+        variable_t v;
+        bool keep = variables_find_uid(s_var_pub[i].uid, &v) && v.mqtt && (int)v.type == s_var_pub[i].comp;
+        if (keep) { i++; continue; }
+        char cfg[96], st[48];
+        var_topics(s_var_pub[i].uid, s_var_pub[i].comp, cfg, sizeof(cfg), st, sizeof(st));
+        mqtt_publish(cfg, "", 0, true);
+        mqtt_publish(st, "", 0, true);
+        s_var_pub[i] = s_var_pub[--s_var_pub_n];
+    }
+    int n = variables_count();
+    for (int k = 0; k < n; k++) {
+        variable_t v;
+        if (!variables_get(k, &v) || !v.mqtt) continue;
+        var_publish_config(&v);
+        var_publish_state(&v);
+        bool have = false;
+        for (int i = 0; i < s_var_pub_n; i++) if (s_var_pub[i].uid == v.uid) have = true;
+        if (!have && s_var_pub_n < VARS_MAX) s_var_pub[s_var_pub_n++] = { v.uid, (int8_t)v.type };
+    }
+}
+
+static void var_changed(const variable_t *v, const char *origin)
+{
+    (void)origin;
+    var_publish_state(v);
+}
+
+static void var_defs_changed(void) { s_var_sync_req = true; }
 
 /** Bloc "device" commun : memes identifiants que la LiXee-Box. */
 static void add_ha_device(cJSON *root, const zigate_device_t *dev, const char *ieee)
@@ -683,6 +819,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
 
         // Souscrire aux commandes
         esp_mqtt_client_subscribe(s_client, "lixee/cmd/#", 0);
+        s_var_sync_req = true;      // variables publiees par la boucle principale
         ESP_LOGI(TAG, "Subscribed to lixee/cmd/#");
         break;
 
@@ -1203,6 +1340,8 @@ esp_err_t mqtt_manager_init(void)
 
     // Log le mode actif
     if (gen->ha_mqtt) ESP_LOGI(TAG, "Mode: Home Assistant");
+    variables_add_listener(var_changed);
+    variables_add_defs_listener(var_defs_changed);
     if (gen->tb_mqtt) ESP_LOGI(TAG, "Mode: ThingsBoard");
     if (gen->custom_mqtt) ESP_LOGI(TAG, "Mode: Custom");
 
@@ -1479,6 +1618,8 @@ void mqtt_manager_loop(void)
 
     const cfg_settings_t *settings = cfg_get_settings();
     if (!settings->enable_mqtt) return;
+
+    if (s_var_sync_req && s_connected) var_sync();
 
     uint32_t now = now_ms();
 

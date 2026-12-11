@@ -1,5 +1,5 @@
 // ============================================================================
-// Groupes d'actions publies dans Matter
+// Groupes d'actions et variables virtuelles publies dans Matter
 //
 // Un groupe marque "matter" devient un interrupteur Matter (prise On/Off
 // virtuelle) :
@@ -7,14 +7,19 @@
 //    l'interrupteur revient seul sur "eteint" apres 0,3 s (bouton poussoir) ;
 //  - marche/arret : allumer lance le groupe, eteindre lance le groupe
 //    d'extinction ; l'etat reste celui demande.
+// Une variable marquee "matter" :
+//  - interrupteur : prise On/Off dont l'etat suit la variable dans les deux
+//    sens (controleur -> variable ; regle, page, IA, MQTT -> controleur) ;
+//  - bouton : impulsion comme un groupe sans extinction (appui de la variable).
 // Comme les thermostats virtuels : UniqueID stable, endpoint memorise,
 // retirable / remettable depuis la page Matter (liste d'exclusion).
-// Creation des endpoints et lancement des groupes dans une tache dediee
-// (pile en RAM interne : ecriture du fichier des groupes).
+// Creation des endpoints, lancement des groupes et changements de variables
+// dans une tache dediee (pile en RAM interne : ecriture des fichiers).
 // ============================================================================
 
 #include "group_matter.h"
 #include "action_groups.h"
+#include "variables.h"
 #include "matter_bridge.h"
 #include "matter_device_manager.h"
 #include "matter_profile.h"
@@ -30,7 +35,9 @@
 static const char *TAG = "GROUP_MATTER";
 
 #define GM_UID_BASE   0x4C58414700000000ULL      // UniqueID Matter : "LXAG" + uid du groupe
+#define VM_UID_BASE   0x4C58565200000000ULL      // UniqueID Matter : "LXVR" + uid de la variable
 #define GM_PULSE_MS   300       // assez pour que le controleur voie l'etat, sans paraitre allume
+#define VM_ORIGIN     "Matter"
 
 typedef struct {
     uint32_t uid;
@@ -40,37 +47,59 @@ typedef struct {
 } gm_entry_t;
 
 typedef struct {
-    uint8_t kind;          // 0 : synchronisation, 1 : ecriture
-    int     ep;
-    int32_t value;
+    uint32_t uid;
+    int      ep;
+    bool     button;
+    char     name[VAR_NAME_LEN];
+} vm_entry_t;
+
+typedef struct {
+    uint8_t  kind;         // 0 : synchronisation, 1 : ecriture, 2 : etat d'une variable vers Matter
+    int      ep;
+    int32_t  value;
+    uint32_t uid;
 } gm_msg_t;
 
-static gm_entry_t     s_e[ACTION_GROUPS_MAX];   // endpoints crees
+static gm_entry_t     s_e[ACTION_GROUPS_MAX];   // endpoints des groupes
 static int            s_n;
-static volatile int   s_eps[ACTION_GROUPS_MAX]; // copie lue par la tache CHIP
+static vm_entry_t     s_ve[VARS_MAX];           // endpoints des variables
+static int            s_vn;
+#define EPS_MAX (ACTION_GROUPS_MAX + VARS_MAX)
+static volatile int   s_eps[EPS_MAX];           // copie lue par la tache CHIP
 static QueueHandle_t  s_q;
 
 static void eps_rebuild(void)
 {
-    for (int i = 0; i < ACTION_GROUPS_MAX; i++) s_eps[i] = i < s_n ? s_e[i].ep : 0;
+    int k = 0;
+    for (int i = 0; i < s_n && k < EPS_MAX; i++) s_eps[k++] = s_e[i].ep;
+    for (int i = 0; i < s_vn && k < EPS_MAX; i++) s_eps[k++] = s_ve[i].ep;
+    while (k < EPS_MAX) s_eps[k++] = 0;
 }
 
 /** Ecriture d'un controleur (tache CHIP) : OnOff de l'un de nos endpoints. */
 static esp_err_t write_cb(int ep, uint32_t cluster, uint32_t attr, int32_t value, bool is_null)
 {
     bool ours = false;
-    for (int i = 0; i < ACTION_GROUPS_MAX && !ours; i++) ours = (s_eps[i] == ep && ep > 1);
+    for (int i = 0; i < EPS_MAX && !ours; i++) ours = (s_eps[i] == ep && ep > 1);
     if (!ours) return ESP_ERR_NOT_FOUND;
     if (cluster == 0x0006 && attr == 0x0000 && !is_null && s_q) {
-        gm_msg_t m = { 1, ep, value };
+        gm_msg_t m = { 1, ep, value, 0 };
         xQueueSend(s_q, &m, 0);
     }
     return ESP_OK;
 }
 
-static void sync(void)
+static matter_profile_t *onoff_profile(void)
 {
-    if (!matter_bridge_is_started()) return;
+    matter_profile_t *p = (matter_profile_t *)calloc(1, sizeof(matter_profile_t));
+    if (!p) return NULL;
+    p->caps = MCAP_ONOFF;
+    p->light = false;                              // prise On/Off : un interrupteur partout
+    return p;
+}
+
+static void sync_groups(void)
+{
     action_group_matter_t *want = (action_group_matter_t *)calloc(ACTION_GROUPS_MAX, sizeof(*want));
     if (!want) return;
     int nw = action_groups_matter_list(want, ACTION_GROUPS_MAX);
@@ -98,10 +127,8 @@ static void sync(void)
         bool have = false;
         for (int i = 0; i < s_n; i++) if (s_e[i].uid == want[k].uid) have = true;
         if (have || matter_device_manager_is_excluded(GM_UID_BASE | want[k].uid)) continue;
-        matter_profile_t *p = (matter_profile_t *)calloc(1, sizeof(matter_profile_t));
+        matter_profile_t *p = onoff_profile();
         if (!p) break;
-        p->caps = MCAP_ONOFF;
-        p->light = false;                          // prise On/Off : un interrupteur partout
         int ep = matter_bridge_add_virtual_endpoint(GM_UID_BASE | want[k].uid, p, want[k].name,
                                                     "Groupe d'actions", want[k].ep);
         free(p);
@@ -119,12 +146,77 @@ static void sync(void)
         ESP_LOGI(TAG, "groupe \"%s\" : interrupteur Matter sur l'endpoint %d (%s)", e->name, ep,
                  e->stateful ? "marche/arret" : "impulsion");
     }
-    eps_rebuild();
     free(want);
+}
+
+/** Variables publiees : interrupteurs et boutons marques "matter". */
+static void sync_vars(void)
+{
+    // 1. Retrait : variable disparue, plus publiee, retiree de Matter, renommee ou changee de type
+    for (int i = 0; i < s_vn;) {
+        variable_t v;
+        bool keep = variables_find_uid(s_ve[i].uid, &v) && v.matter &&
+                    (v.type == VAR_SWITCH || v.type == VAR_BUTTON) &&
+                    (v.type == VAR_BUTTON) == s_ve[i].button && !strcmp(v.name, s_ve[i].name) &&
+                    !matter_device_manager_is_excluded(VM_UID_BASE | s_ve[i].uid);
+        if (keep) { i++; continue; }
+        ESP_LOGI(TAG, "variable \"%s\" : endpoint %d retire", s_ve[i].name, s_ve[i].ep);
+        matter_bridge_remove_endpoint(s_ve[i].ep);
+        memmove(&s_ve[i], &s_ve[i + 1], sizeof(vm_entry_t) * (s_vn - i - 1));
+        s_vn--;
+    }
+    // 2. Creation
+    int n = variables_count();
+    for (int k = 0; k < n && s_vn < VARS_MAX; k++) {
+        variable_t v;
+        if (!variables_get(k, &v) || !v.matter || (v.type != VAR_SWITCH && v.type != VAR_BUTTON)) continue;
+        bool have = false;
+        for (int i = 0; i < s_vn; i++) if (s_ve[i].uid == v.uid) have = true;
+        if (have || matter_device_manager_is_excluded(VM_UID_BASE | v.uid)) continue;
+        matter_profile_t *p = onoff_profile();
+        if (!p) break;
+        int ep = matter_bridge_add_virtual_endpoint(VM_UID_BASE | v.uid, p, v.name, "Variable", v.matter_ep);
+        free(p);
+        if (ep <= 1) {
+            ESP_LOGW(TAG, "variable \"%s\" : endpoint Matter non cree", v.name);
+            continue;
+        }
+        vm_entry_t *e = &s_ve[s_vn++];
+        e->uid = v.uid;
+        e->ep = ep;
+        e->button = v.type == VAR_BUTTON;
+        strlcpy(e->name, v.name, sizeof(e->name));
+        matter_bridge_set_number(ep, 0x0006, 0x0000, (!e->button && !strcmp(v.value, "1")) ? 1 : 0, false);
+        if (ep != v.matter_ep) variables_set_matter_ep(v.uid, ep);
+        ESP_LOGI(TAG, "variable \"%s\" : %s Matter sur l'endpoint %d", e->name,
+                 e->button ? "bouton" : "interrupteur", ep);
+    }
+}
+
+static void sync(void)
+{
+    if (!matter_bridge_is_started()) return;
+    sync_groups();
+    sync_vars();
+    eps_rebuild();
 }
 
 static void apply_write(int ep, int32_t value)
 {
+    for (int i = 0; i < s_vn; i++) {
+        if (s_ve[i].ep != ep) continue;
+        vm_entry_t c = s_ve[i];
+        char msg[64];
+        if (c.button) {
+            if (!value) return;
+            variables_apply(c.name, "press", NULL, VM_ORIGIN, msg, sizeof(msg));
+            vTaskDelay(pdMS_TO_TICKS(GM_PULSE_MS));
+            matter_bridge_set_number(c.ep, 0x0006, 0x0000, 0, false);   // retour a "eteint"
+        } else {
+            variables_set(c.name, value ? "1" : "0", VM_ORIGIN, msg, sizeof(msg));
+        }
+        return;
+    }
     const gm_entry_t *e = NULL;
     for (int i = 0; i < s_n; i++) if (s_e[i].ep == ep) e = &s_e[i];
     if (!e) return;
@@ -142,6 +234,16 @@ static void apply_write(int ep, int32_t value)
     }
 }
 
+static void push_var(uint32_t uid, int32_t on)
+{
+    for (int i = 0; i < s_vn; i++) {
+        if (s_ve[i].uid == uid && !s_ve[i].button) {
+            matter_bridge_set_number(s_ve[i].ep, 0x0006, 0x0000, on ? 1 : 0, false);
+            return;
+        }
+    }
+}
+
 static void task(void *arg)
 {
     (void)arg;
@@ -149,26 +251,37 @@ static void task(void *arg)
     for (;;) {
         if (xQueueReceive(s_q, &m, portMAX_DELAY) != pdTRUE) continue;
         if (m.kind == 0) sync();
-        else apply_write(m.ep, m.value);
+        else if (m.kind == 1) apply_write(m.ep, m.value);
+        else push_var(m.uid, m.value);
     }
 }
 
 void group_matter_refresh(void)
 {
     if (!s_q) return;
-    gm_msg_t m = { 0, 0, 0 };
+    gm_msg_t m = { 0, 0, 0, 0 };
+    xQueueSend(s_q, &m, 0);
+}
+
+/** Changement d'une variable (toute tache) : etat d'un interrupteur publie vers Matter. */
+static void on_variable(const variable_t *v, const char *origin)
+{
+    if (!s_q || !v->matter || v->type != VAR_SWITCH || !strcmp(origin, VM_ORIGIN)) return;
+    gm_msg_t m = { 2, 0, !strcmp(v->value, "1") ? 1 : 0, v->uid };
     xQueueSend(s_q, &m, 0);
 }
 
 void group_matter_start(void)
 {
     if (s_q) return;
-    s_q = xQueueCreate(8, sizeof(gm_msg_t));
+    s_q = xQueueCreate(12, sizeof(gm_msg_t));
     if (!s_q || xTaskCreate(task, "group_matter", 4608, NULL, 4, NULL) != pdPASS) {
         ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
         return;
     }
     matter_bridge_set_virtual_write_cb(write_cb);
     action_groups_set_change_cb(group_matter_refresh);
+    variables_add_defs_listener(group_matter_refresh);
+    variables_add_listener(on_variable);
     group_matter_refresh();
 }

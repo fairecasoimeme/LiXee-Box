@@ -56,6 +56,7 @@ idf_component_register(
         thermostat
         delestage
         plug_guard
+        variables
         packages
         solar_router
         ocpp
