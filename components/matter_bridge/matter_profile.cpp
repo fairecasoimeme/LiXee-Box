@@ -246,7 +246,9 @@ static cls_t classify_generic(const devdata_template_state_t *s)
     } else if (ieq(dc, "current") || (!dc[0] && (!strcmp(u, "A") || !strcmp(u, "mA")))) {
         c.target = ML_EL_CURRENT;
     } else if (ieq(dc, "power") || (!dc[0] && (!strcmp(u, "W") || !strcmp(u, "kW")))) {
-        c.target = ML_EL_ACTIVE_POWER;
+        // "Puissance totale" (Tuya DP29...) : dediee, pas en concurrence avec
+        // la puissance d'une voie (issue #145)
+        c.target = icontains(n, "total") ? ML_EL_TOTAL_ACTIVE : ML_EL_ACTIVE_POWER;
     } else if (ieq(dc, "apparent_power") || (!dc[0] && (!strcmp(u, "VA") || !strcmp(u, "kVA")))) {
         c.target = ML_EL_APPARENT_POWER;
     } else if (ieq(dc, "power_factor")) {
@@ -278,11 +280,13 @@ static void set_cmd(matter_cmd_t *cmd, const devdata_template_action_t *a)
     cmd->mfr = a->manufacturer_code;
 }
 
-// Endpoint Zigbee d'une ligne d'etat : 0 = endpoint de l'appareil (pas de
-// champ "endpoint", ou endpoint 1), 2..15 sinon (voir devdata_ep_key)
+// Voie d'une ligne d'etat : 0 = endpoint de l'appareil (pas de champ
+// "endpoint", ou endpoint 1), 2..15 sinon : endpoint Zigbee reel (voir
+// devdata_ep_key) ou, a defaut, "voie" propre a Matter (issue #145)
 static uint8_t state_ep(const devdata_template_state_t *s)
 {
-    return (s->endpoint >= 2 && s->endpoint <= 15 && s->attribute >= 0x2000) ? s->endpoint : 0;
+    if (s->endpoint >= 2 && s->endpoint <= 15 && s->attribute >= 0x2000) return s->endpoint;
+    return (s->way >= 2 && s->way <= 15) ? s->way : 0;
 }
 
 static uint8_t action_ep(const devdata_template_action_t *a)
@@ -431,6 +435,31 @@ static bool target_is_single(uint8_t t)
     }
 }
 
+/**
+ * Cible electrique (0090/0091) : plusieurs sources par endpoint Matter sont
+ * normales (phases d'un ZCL 0B04), donc pas "single" au sens ci-dessus. Mais
+ * une ligne de template propre a un endpoint ("endpoint": N) ou a une voie
+ * ("voie": N) y est elle aussi admise comme voie exposee a part : deux voies
+ * Tuya d'un compteur bicanal ne doivent pas s'ecraser sur le meme endpoint
+ * Matter (issue #145).
+ */
+static bool target_is_electrical(uint8_t t)
+{
+    switch (t) {
+    case ML_EL_ACTIVE_POWER:
+    case ML_EL_APPARENT_POWER:
+    case ML_EL_TOTAL_APPARENT:
+    case ML_EL_VOLTAGE:
+    case ML_EL_CURRENT:
+    case ML_EL_POWER_FACTOR:
+    case ML_EL_ENERGY:
+    case ML_EL_TOTAL_ACTIVE:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Classe une ligne d'etat d'apres son attribut reel. Ligne propre a un
 // endpoint ("endpoint": 3) : cle composee 0x3000 | attribut, sinon jamais
 // reconnue (0402/0x3000 n'est pas une temperature) ; la liaison garde la cle
@@ -472,7 +501,8 @@ uint16_t matter_profile_ways(const devdata_template_t *tmpl, const char *model,
         const devdata_template_state_t *s = &tmpl->states[i];
         devdata_template_state_t real;
         cls_t c = classify_state(s, has_onoff_action, zlinky, meter_role, &real);
-        if (c.target == ML_NONE || c.target > ML_EL_TOTAL_ACTIVE || !target_is_single(c.target)) continue;
+        if (c.target == ML_NONE || c.target > ML_EL_TOTAL_ACTIVE) continue;
+        if (!target_is_single(c.target) && !target_is_electrical(c.target)) continue;
         eps_of[c.target] |= (uint16_t)(1u << state_ep(s));
     }
     // Une mesure sur plusieurs endpoints : chaque endpoint secondaire qui la

@@ -102,6 +102,8 @@ typedef struct {
     int      jauge_max;
     uint16_t poll;              // Periode de scrutation en MINUTES (0 = pas de poll)
     uint8_t  endpoint;          // Ligne propre a un endpoint (2..15), 0 = tout endpoint
+    uint8_t  way;               // "voie": N (2..15) : voie Matter exposee a part, cle de
+                                // stockage inchangee (DP Tuya d'un compteur bicanal) ; 0 = aucune
     bool     no_matter;         // "matter": 0 : jamais liee au pont Matter (prevision...)
 } devdata_template_state_t;
 
