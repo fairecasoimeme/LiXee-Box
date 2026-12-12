@@ -734,26 +734,36 @@ static void lumi_emit(const zigate_attribute_report_t *src, uint16_t cluster, ui
 }
 
 /**
- * Appareils Aqara / Lumi (issue #157, T2 lumi.switch.acn047) : leurs mesures
- * arrivent dans l'attribut fabricant 0xFCC0/0x00F7, une chaine d'octets faite
- * d'entrees (index, type ZCL, valeur little-endian), comme le decode
- * Zigbee2MQTT (buffer2DataObject). Le cluster 0x0B04 declare par le T2 ne
- * repond jamais. Les entrees connues sont remontees sous des attributs
- * standard, que le template, l'historique, MQTT et Matter reconnaissent :
+ * Aqara T2 lumi.switch.acn047 (issue #157) : ses mesures arrivent dans
+ * l'attribut fabricant 0xFCC0/0x00F7, une chaine d'octets faite d'entrees
+ * (index, type ZCL, valeur little-endian), comme le decode Zigbee2MQTT
+ * (buffer2DataObject). La ZiGate retire l'octet de longueur de la chaine
+ * (trame reelle : 03 28 22 05 21 6B 00... = entree 3, int8, 34 degC). Limite
+ * a ce modele : d'autres Aqara envoient 0x00F7 avec d'autres significations.
+ * Le cluster 0x0B04 declare par le T2 ne repond jamais. Les entrees connues
+ * sont remontees sous des attributs standard, que le template, l'historique,
+ * MQTT et Matter reconnaissent :
  *   3   temperature interne (degC)     -> 0002/0000 (DeviceTemperature, int16)
  *   149 energie (kWh)                   -> 0702/0000 (Wh, uint48)
  *   150 tension (dV)                    -> 0B04/0505 (cV, uint16 ; template x0,01)
  *   151 courant (mA)                    -> 0B04/0508 (mA, uint16 ; template x0,001)
  *   152 puissance (W)                   -> 0B04/050B (W, int16)
- * Le blob brut reste enregistre sous FCC0/00F7 (diagnostic).
+ * Le blob brut reste enregistre sous FCC0/00F7 (diagnostic). L'energie n'a
+ * qu'une source : un 0702/0000 natif du T2 (echelle inconnue, multiplicateur
+ * et diviseur jamais lus) est ignore, la valeur du blob (Wh) fait foi.
+ * Renvoie true si le rapport doit etre ignore.
  */
-static void lumi_fcc0_report(const zigate_attribute_report_t *report)
+static bool lumi_fcc0_report(const zigate_attribute_report_t *report)
 {
     static bool s_inside;
-    if (s_inside || report->cluster_id != 0xFCC0 || report->attr_id != 0x00F7 ||
-        (report->attr_type != 0x41 && report->attr_type != 0x42) || report->data_len < 3) return;
+    if (s_inside) return false;                  // rapport derive : a traiter
+    const bool native_energy = report->cluster_id == 0x0702 && report->attr_id == 0x0000;
+    const bool blob = report->cluster_id == 0xFCC0 && report->attr_id == 0x00F7 &&
+                      (report->attr_type == 0x41 || report->attr_type == 0x42) && report->data_len >= 3;
+    if (!native_energy && !blob) return false;
     const zigate_device_t *d = zigate_devices_find_by_short(report->short_addr);
-    if (!d || strncmp(d->model, "lumi.", 5) != 0) return;
+    if (!d || strcmp(d->model, "lumi.switch.acn047") != 0) return false;
+    if (native_energy) return true;
 
     // Copie : les rapports derives reutilisent un tampon statique
     uint8_t buf[sizeof(report->data)];
@@ -801,6 +811,7 @@ static void lumi_fcc0_report(const zigate_attribute_report_t *report)
         }
     }
     s_inside = false;
+    return false;
 }
 
 /**
@@ -842,7 +853,7 @@ static void on_zigbee_attribute_report(const zigate_attribute_report_t *report)
     if (tuya_meter_report(report)) return;
     sonoff_pm_report(report);
     tuya_meter_energy_report(report);
-    lumi_fcc0_report(report);
+    if (lumi_fcc0_report(report)) return;
 
     // Contacteur Legrand en mode heures creuses : 0006/0 est remplace par
     // l'etat de la sortie (FC41/1), et suit chaque rapport de celle-ci
