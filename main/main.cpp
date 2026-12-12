@@ -2051,6 +2051,9 @@ extern "C" void app_main(void)
         // Pont Matter des emetteurs LoRa apparus depuis (hors tache LoRa)
         lora_map_pending_tick();
 
+        // Calendrier HC/HP des EP Linky crees depuis (hors tache appelante)
+        matter_device_manager_tariff_calendar_poll();
+
         // Statistiques de puissance (traitement toutes les 10 s, ecriture horaire)
         power_stats_loop();
 

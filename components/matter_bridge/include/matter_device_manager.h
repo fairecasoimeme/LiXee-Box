@@ -146,6 +146,13 @@ void matter_device_manager_tariff_price_tick(void);
 void matter_device_manager_tariff_calendar_tick(void);
 
 /**
+ * A appeler chaque seconde depuis la tache principale : publie le calendrier
+ * tarifaire des EP Linky crees ou recomposes depuis (la creation d'endpoint
+ * ne le publie plus elle-meme, trop gourmand en pile pour la tache appelante).
+ */
+void matter_device_manager_tariff_calendar_poll(void);
+
+/**
  * Sauvegarde les mappings en NVS
  */
 esp_err_t matter_device_manager_save(void);

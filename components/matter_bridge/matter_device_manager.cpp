@@ -990,6 +990,24 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
     }
 }
 
+// Calendrier a publier pour un EP Linky cree ou recompose : publie par
+// matter_device_manager_tariff_calendar_poll() (tache principale), jamais
+// dans la tache qui cree l'endpoint. La mise a jour du cluster CommodityTariff
+// descend a ~7 Ko de pile (cadre de 2,8 Ko dans le SDK pour
+// UpdateTariffComponentAttrsDayEntryById) : bien plus que ce qui reste a
+// dev_setup, zigate_proc, httpd ou lora, et la tache principale ne gardait
+// que 260 octets quand elle le faisait au demarrage.
+static bool s_tariff_cal_due;
+
+void matter_device_manager_tariff_calendar_poll(void)
+{
+    if (!__atomic_exchange_n(&s_tariff_cal_due, false, __ATOMIC_RELAXED)) return;
+    if (!matter_bridge_is_started()) return;     // le tick de 60 s reprendra
+    map_lock();
+    for (int i = 0; i < s_mapping_count; i++) publish_tariff_calendar(i, &s_mappings[i]);
+    map_unlock();
+}
+
 void matter_device_manager_tariff_calendar_tick(void)
 {
     if (!matter_bridge_is_started()) return;
@@ -1019,9 +1037,11 @@ static void replay_stored_values(bridge_device_mapping_t *m)
     // un EP Linky recree au meme emplacement avec les memes horaires appris
     // (cas courant, les bascules sont globales a l'installation) ne recevrait
     // sinon jamais son calendrier (cf. revue PR #140).
+    // Publication confiee a la tache principale (voir s_tariff_cal_due),
+    // dans la seconde.
     int tariff_sig_idx = (int)(m - s_mappings);
     s_tariff_sig[tariff_sig_idx].valid = false;
-    publish_tariff_calendar(tariff_sig_idx, m);
+    __atomic_store_n(&s_tariff_cal_due, true, __ATOMIC_RELAXED);
 
     if (!p) return;
     for (int i = 0; i < p->link_count; i++) {

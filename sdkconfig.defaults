@@ -177,8 +177,10 @@ CONFIG_LWIP_MAX_SOCKETS=16
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # Tache principale : sequence d init ZiGate, init LoRa (template + sauvegarde),
-# notifications_tick / rules_tick (ecritures de fichiers JSON)
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# notifications_tick / rules_tick (ecritures de fichiers JSON), calendrier
+# CommodityTariff des EP Linky (~7 Ko a lui seul, voir
+# matter_device_manager_tariff_calendar_poll)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 
 # Cache des pages NVS en PSRAM (RAM interne economisee)
 CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
