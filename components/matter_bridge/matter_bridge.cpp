@@ -1000,6 +1000,8 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
 
         endpoint::water_heater::config_t cfg;
         cfg.thermostat.feature_flags = cluster::thermostat::feature::heating::get_id();
+        // LTNE : chauffe-eau sans sonde (voir water_heater.cpp, matter_sync_zone)
+        if (p->ltne) cfg.thermostat.feature_flags |= cluster::thermostat::feature::local_temperature_not_exposed::get_id();
         cfg.thermostat.control_sequence_of_operation = 2;     // chauffage seul
         cfg.thermostat.system_mode = 4;                       // Heat
         cfg.water_heater_management.delegate = mgmt_delegate;

@@ -87,6 +87,7 @@ typedef struct {
     bool    m_pushed;
     int32_t m_temp, m_sp, m_mode_val, m_run, m_system_mode;
     bool    m_heat_demand, m_boost_active;
+    bool    m_ltne;          // endpoint cree sans sonde (feature LTNE, comme le thermostat #109)
 } wh_t;
 
 static wh_t *s_z;
@@ -913,16 +914,29 @@ static void matter_sync_zone(wh_t *t, bool *dirty)
         }
         return;
     }
+    // Pas de sonde : LocalTemperature restera toujours null, on le signale au
+    // controleur par la feature LocalTemperatureNotExposed (comme le
+    // thermostat virtuel, issue #109). Les fonctions du cluster Thermostat sont
+    // fixees a la creation : sonde ajoutee/retiree -> endpoint recree.
+    bool ltne = !t->sensor[0];
+    if (t->m_created && t->m_ltne != ltne) {
+        matter_bridge_remove_endpoint(t->matter_ep);
+        t->m_created = false;
+        t->matter_ep = 0;
+        *dirty = true;
+    }
     if (!t->m_created) {
         matter_profile_t *p = (matter_profile_t *)calloc(1, sizeof(matter_profile_t));
         if (!p) return;
         p->caps = MCAP_WATER_HEATER;
+        p->ltne = ltne;
         int ep = matter_bridge_add_virtual_endpoint(MATTER_UID_BASE | t->uid, p, t->name,
                                                     "Chauffe-eau virtuel", t->matter_ep);
         free(p);
         if (ep <= 1) return;
         if (ep != t->matter_ep) { t->matter_ep = ep; *dirty = true; }
         t->m_created = true;
+        t->m_ltne = ltne;
         t->m_pushed = false;
         ESP_LOGI(TAG, "zone \"%s\" : Water Heater Matter sur l'endpoint %d", t->name, ep);
     }
