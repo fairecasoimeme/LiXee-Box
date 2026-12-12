@@ -854,6 +854,12 @@ static void on_ip_removed(uint64_t ieee)
  * Valeur decodee d'une trame LoRa (tache LoRa). Meme chemin que le Zigbee,
  * puis Matter : l'emetteur est ponte des que son modele est connu.
  */
+// Emetteurs LoRa a ponter vers Matter (bit = emplacement). Creer un endpoint
+// Matter demande trop de pile pour la tache LoRa (7 Ko) : debordement vu au
+// demarrage, quand la premiere trame arrive avant que la tache principale ait
+// repris les endpoints. La boucle principale s'en charge (lora_map_pending_tick).
+static uint32_t s_lora_map_pending;
+
 static void on_lora_report(const lora_report_t *r)
 {
     // Tache LoRa seule : rapport statique (~270 octets hors pile)
@@ -874,17 +880,32 @@ static void on_lora_report(const lora_report_t *r)
     lora_emitter_info_t info;
     if (slot < 0 || !lora_get_emitter(slot, &info)) return;
     if (!matter_device_manager_get_mapping_by_ieee(r->ieee_addr)) {
-        // Emetteur appaire apres le demarrage : endpoint cree des que son
-        // modele est connu. Un echec n'est retente qu'apres 60 s.
-        static uint32_t s_next_try_s[LORA_MAX_EMITTERS];
-        uint32_t now_s = (uint32_t)(esp_timer_get_time() / 1000000);
-        if (!info.identified || now_s < s_next_try_s[slot]) return;
-        if (!lora_map_to_matter(&info)) {
-            s_next_try_s[slot] = now_s + 60;
-            return;
-        }
+        // Emetteur pas encore ponte : endpoint cree par la boucle principale
+        // des que son modele est connu ; ses valeurs suivantes y arriveront
+        if (info.identified && slot < 32) __atomic_fetch_or(&s_lora_map_pending, 1u << slot, __ATOMIC_RELAXED);
+        return;
     }
     matter_device_manager_handle_report_for_ieee(r->ieee_addr, info.model, &rep);
+}
+
+/**
+ * Boucle principale (chaque seconde) : pont Matter des emetteurs LoRa signales
+ * par on_lora_report. Un echec n'est retente qu'apres 60 s.
+ */
+static void lora_map_pending_tick(void)
+{
+    static uint32_t s_next_try_s[LORA_MAX_EMITTERS];
+    uint32_t pend = __atomic_exchange_n(&s_lora_map_pending, 0, __ATOMIC_RELAXED);
+    if (!pend || !matter_enabled || !matter_bridge_is_started()) return;
+    uint32_t now_s = (uint32_t)(esp_timer_get_time() / 1000000);
+    for (int slot = 0; slot < LORA_MAX_EMITTERS; slot++) {
+        if (!(pend & (1u << slot))) continue;
+        lora_emitter_info_t info;
+        if (!lora_get_emitter(slot, &info) || !info.identified) continue;
+        if (matter_device_manager_get_mapping_by_ieee(info.ieee)) continue;
+        if (now_s < s_next_try_s[slot]) continue;
+        if (!lora_map_to_matter(&info)) s_next_try_s[slot] = now_s + 60;
+    }
 }
 
 /**
@@ -2026,6 +2047,9 @@ extern "C" void app_main(void)
 
         // MQTT: health check + reconnexion (chaque seconde)
         mqtt_manager_loop();
+
+        // Pont Matter des emetteurs LoRa apparus depuis (hors tache LoRa)
+        lora_map_pending_tick();
 
         // Statistiques de puissance (traitement toutes les 10 s, ecriture horaire)
         power_stats_loop();

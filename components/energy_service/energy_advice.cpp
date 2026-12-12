@@ -426,52 +426,58 @@ static void kva_text(long va, char *out, size_t len)
  * pourcentage que la carte de depassement du tableau de bord. -1 si inconnu
  * (pas d'abonnement, filtre pas encore chaud).
  */
+/** Carte « Marge avant coupure » (hors de la pile de cut_risk : la tache
+ * principale l'appelle chaque minute pour MQTT, sans JSON). */
+static __attribute__((noinline)) void cut_risk_json(const energy_live_t *L, const ps_cut_detail_t &cd,
+                                                   risk_level_t lv, double ratio, cJSON *root)
+{
+    static const char *const LABEL[3] = { "Large marge", "Marge réduite", "Coupure proche" };
+    const bool tri = L && L->tri;
+    const long sub = (L && L->goal_va > 0) ? L->goal_va : 0;
+    char text[220];
+    if (lv == RL_LOW) {
+        if (sub) {
+            char kva[16];
+            kva_text(lround(sub * 1.3 / (tri ? 3 : 1)), kva, sizeof(kva));
+            if (tri)
+                snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si une "
+                         "phase reste au-dessus de %s kVA assez longtemps (1,3 fois sa part de l'abonnement).", kva);
+            else
+                snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si vous "
+                         "restez au-dessus de %s kVA assez longtemps (1,3 fois votre abonnement).", kva);
+        } else {
+            strlcpy(text, "Vous pouvez allumer un gros appareil : le compteur ne coupe que si la puissance "
+                    "reste trop haute assez longtemps.", sizeof(text));
+        }
+    } else if (lv == RL_MEDIUM) {
+        strlcpy(text, "Attendez qu'un gros appareil s'arrête avant d'en lancer un autre.", sizeof(text));
+    } else {
+        strlcpy(text, "Le détail et les appareils à éteindre sont sur le tableau de bord.", sizeof(text));
+    }
+    cJSON *o = cJSON_AddObjectToObject(root, "cutRisk");
+    cJSON_AddStringToObject(o, "level", RL_KEY[lv]);
+    cJSON_AddStringToObject(o, "label", LABEL[lv]);
+    cJSON_AddNumberToObject(o, "ratio", round2(ratio));
+    cJSON_AddNumberToObject(o, "pct", cd.pct);
+    if (sub) cJSON_AddNumberToObject(o, "cutVA", lround(sub * 1.3));
+    if (tri && cd.phase) {
+        cJSON_AddNumberToObject(o, "phase", cd.phase);
+        cJSON *ph = cJSON_AddArrayToObject(o, "phases");
+        for (int i = 0; i < 3; i++)
+            cJSON_AddItemToArray(ph, cd.phase_pct[i] >= 0 ? cJSON_CreateNumber(cd.phase_pct[i]) : cJSON_CreateNull());
+    } else {
+        cJSON_AddNullToObject(o, "phase");
+    }
+    cJSON_AddStringToObject(o, "text", text);
+}
+
 static int cut_risk(const energy_live_t *L, cJSON *root)
 {
     ps_cut_detail_t cd;
     if (!power_stats_cut_detail(&cd)) return -1;
     double ratio = cd.pct / 100.0;
     risk_level_t lv = risk_of(ratio);
-    if (root) {
-        static const char *const LABEL[3] = { "Large marge", "Marge réduite", "Coupure proche" };
-        const bool tri = L && L->tri;
-        const long sub = (L && L->goal_va > 0) ? L->goal_va : 0;
-        char text[220];
-        if (lv == RL_LOW) {
-            if (sub) {
-                char kva[16];
-                kva_text(lround(sub * 1.3 / (tri ? 3 : 1)), kva, sizeof(kva));
-                if (tri)
-                    snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si une "
-                             "phase reste au-dessus de %s kVA assez longtemps (1,3 fois sa part de l'abonnement).", kva);
-                else
-                    snprintf(text, sizeof(text), "Vous pouvez allumer un gros appareil. Le compteur ne coupe que si vous "
-                             "restez au-dessus de %s kVA assez longtemps (1,3 fois votre abonnement).", kva);
-            } else {
-                strlcpy(text, "Vous pouvez allumer un gros appareil : le compteur ne coupe que si la puissance "
-                        "reste trop haute assez longtemps.", sizeof(text));
-            }
-        } else if (lv == RL_MEDIUM) {
-            strlcpy(text, "Attendez qu'un gros appareil s'arrête avant d'en lancer un autre.", sizeof(text));
-        } else {
-            strlcpy(text, "Le détail et les appareils à éteindre sont sur le tableau de bord.", sizeof(text));
-        }
-        cJSON *o = cJSON_AddObjectToObject(root, "cutRisk");
-        cJSON_AddStringToObject(o, "level", RL_KEY[lv]);
-        cJSON_AddStringToObject(o, "label", LABEL[lv]);
-        cJSON_AddNumberToObject(o, "ratio", round2(ratio));
-        cJSON_AddNumberToObject(o, "pct", cd.pct);
-        if (sub) cJSON_AddNumberToObject(o, "cutVA", lround(sub * 1.3));
-        if (tri && cd.phase) {
-            cJSON_AddNumberToObject(o, "phase", cd.phase);
-            cJSON *ph = cJSON_AddArrayToObject(o, "phases");
-            for (int i = 0; i < 3; i++)
-                cJSON_AddItemToArray(ph, cd.phase_pct[i] >= 0 ? cJSON_CreateNumber(cd.phase_pct[i]) : cJSON_CreateNull());
-        } else {
-            cJSON_AddNullToObject(o, "phase");
-        }
-        cJSON_AddStringToObject(o, "text", text);
-    }
+    if (root) cut_risk_json(L, cd, lv, ratio, root);
     return lv;
 }
 
