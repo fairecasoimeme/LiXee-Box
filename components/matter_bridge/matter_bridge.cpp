@@ -1333,11 +1333,18 @@ CHIP_ERROR GridConditionsInstance::Write(const chip::app::ConcreteDataAttributeP
     }
     chip::app::DataModel::Nullable<bool> v;
     ReturnErrorOnFailure(decoder.Decode(v));
-    ReturnErrorOnFailure(SetLocalGenerationAvailable(v));
     const int8_t lga = v.IsNull() ? GRID_LGA_AUTO : (v.Value() ? GRID_LGA_TRUE : GRID_LGA_FALSE);
+    grid_ep_t *g = nullptr;
     for (int i = 0; i < s_grid_count; i++) {
-        if (s_grid[i].ep == (int)path.mEndpointId) s_grid[i].lga_override = lga;
+        if (s_grid[i].ep == (int)path.mEndpointId) g = &s_grid[i];
     }
+    // null rend la main a la detection : publier tout de suite la valeur
+    // detectee, pour que le controleur relise la valeur effective sans
+    // attendre le prochain matter_bridge_grid_carbon_tick()
+    chip::app::DataModel::Nullable<bool> eff = v;
+    if (v.IsNull() && g && g->lga_auto != GRID_LGA_AUTO) eff.SetNonNull(g->lga_auto == GRID_LGA_TRUE);
+    ReturnErrorOnFailure(SetLocalGenerationAvailable(eff));
+    if (g) g->lga_override = lga;
     grid_lga_save(path.mEndpointId, lga);
     ESP_LOGI(TAG, "LocalGenerationAvailable ep=%d ecrit par un controleur : %s", path.mEndpointId,
              v.IsNull() ? "null (detection automatique)" : (v.Value() ? "true" : "false"));
