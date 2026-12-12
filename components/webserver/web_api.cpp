@@ -257,6 +257,10 @@ static esp_err_t api_matter_status_handler(httpd_req_t *req)
             cJSON_AddBoolToObject(g, "pending", gi.pending);
             cJSON_AddNumberToObject(g, "published", gi.published);
             cJSON_AddNumberToObject(g, "lastError", gi.last_error);
+            cJSON_AddBoolToObject(g, "surplus", gi.surplus);
+            if (gi.local_generation < 0) cJSON_AddNullToObject(g, "localGeneration");
+            else cJSON_AddBoolToObject(g, "localGeneration", gi.local_generation == 1);
+            cJSON_AddBoolToObject(g, "localGenerationForced", gi.local_generation_forced);
             cJSON_AddItemToArray(ga, g);
         }
     }

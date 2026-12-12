@@ -23,6 +23,8 @@
 #include "linky_tariff_delegate.h"
 #include "zigate_devices.h"
 #include "device_data.h"
+#include "energy_service.h"
+#include "config_manager.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_mac.h"
@@ -169,16 +171,34 @@ static int s_price_count = 0;
 // par grid_endpoint_init() comme celles du prix. Derniere valeur gardee pour
 // la republier une fois l'heure connue (periodStart obligatoire).
 class GridConditionsDelegate : public ElectricalGridConditions::Delegate {};
+
+// LocalGenerationAvailable est inscriptible (RW VO) mais l'Instance du SDK ne
+// gere pas l'ecriture : sans Write, la valeur ecrite partirait dans le
+// stockage esp_matter et la lecture (Instance) l'ignorerait. Ecriture gardee
+// en NVS, prioritaire sur la detection automatique ; null rend la main a la
+// detection (issue #154).
+class GridConditionsInstance : public ElectricalGridConditions::Instance {
+public:
+    using ElectricalGridConditions::Instance::Instance;
+    CHIP_ERROR Write(const chip::app::ConcreteDataAttributePath &path,
+                     chip::app::AttributeValueDecoder &decoder) override;
+};
+
 #define GRID_MAX_EPS 4
+// LocalGenerationAvailable force par un controleur (NVS) : aucune, false, true
+enum { GRID_LGA_AUTO = -1, GRID_LGA_FALSE = 0, GRID_LGA_TRUE = 1 };
 typedef struct {
     int ep;
-    ElectricalGridConditions::Instance *inst;
+    GridConditionsInstance *inst;
     GridConditionsDelegate *delegate;
     int32_t gco2;          // derniere valeur publiee ou en attente, -1 aucune
     uint32_t slot;         // quart d'heure publie (epoch / 900)
     bool pending;
     uint32_t published;    // publications reussies (diagnostic)
     int32_t last_error;    // derniere erreur CHIP (diagnostic)
+    int8_t lga_override;   // GRID_LGA_* ecrit par un controleur
+    bool surplus;          // surplus injecte au moment de la derniere publication
+    int8_t lga_auto;       // valeur detectee (GRID_LGA_AUTO : null)
 } grid_ep_t;
 static grid_ep_t s_grid[GRID_MAX_EPS];
 static int s_grid_count = 0;
@@ -1034,6 +1054,53 @@ static void price_endpoint_init(uint16_t ep_id)
     }
 }
 
+// LocalGenerationAvailable force par un controleur, par endpoint (issue #154)
+static void grid_lga_key(int ep, char *key, size_t n) { snprintf(key, n, "lga_%d", ep); }
+
+static int8_t grid_lga_load(int ep)
+{
+    nvs_handle_t h;
+    if (nvs_open("lx_matter", NVS_READONLY, &h) != ESP_OK) return GRID_LGA_AUTO;
+    char key[16];
+    grid_lga_key(ep, key, sizeof(key));
+    int8_t v = GRID_LGA_AUTO;
+    if (nvs_get_i8(h, key, &v) != ESP_OK || (v != GRID_LGA_FALSE && v != GRID_LGA_TRUE)) v = GRID_LGA_AUTO;
+    nvs_close(h);
+    return v;
+}
+
+static void grid_lga_save(int ep, int8_t v)
+{
+    nvs_handle_t h;
+    if (nvs_open("lx_matter", NVS_READWRITE, &h) != ESP_OK) return;
+    char key[16];
+    grid_lga_key(ep, key, sizeof(key));
+    esp_err_t e = v == GRID_LGA_AUTO ? nvs_erase_key(h, key) : nvs_set_i8(h, key, v);
+    if (e == ESP_OK || e == ESP_ERR_NVS_NOT_FOUND) nvs_commit(h);
+    else ESP_LOGW(TAG, "LocalGenerationAvailable ep=%d : NVS %s", ep, esp_err_to_name(e));
+    nvs_close(h);
+}
+
+// Tache Matter, verrou de la pile tenu
+CHIP_ERROR GridConditionsInstance::Write(const chip::app::ConcreteDataAttributePath &path,
+                                         chip::app::AttributeValueDecoder &decoder)
+{
+    if (path.mAttributeId != ElectricalGridConditions::Attributes::LocalGenerationAvailable::Id) {
+        return CHIP_NO_ERROR;
+    }
+    chip::app::DataModel::Nullable<bool> v;
+    ReturnErrorOnFailure(decoder.Decode(v));
+    ReturnErrorOnFailure(SetLocalGenerationAvailable(v));
+    const int8_t lga = v.IsNull() ? GRID_LGA_AUTO : (v.Value() ? GRID_LGA_TRUE : GRID_LGA_FALSE);
+    for (int i = 0; i < s_grid_count; i++) {
+        if (s_grid[i].ep == (int)path.mEndpointId) s_grid[i].lga_override = lga;
+    }
+    grid_lga_save(path.mEndpointId, lga);
+    ESP_LOGI(TAG, "LocalGenerationAvailable ep=%d ecrit par un controleur : %s", path.mEndpointId,
+             v.IsNull() ? "null (detection automatique)" : (v.Value() ? "true" : "false"));
+    return CHIP_NO_ERROR;
+}
+
 // Meme regle que price_endpoint_init : verrou tenu, endpoint deja actif.
 static void grid_endpoint_init(uint16_t ep_id)
 {
@@ -1045,15 +1112,20 @@ static void grid_endpoint_init(uint16_t ep_id)
 
     GridConditionsDelegate *delegate = new GridConditionsDelegate();
     chip::BitMask<ElectricalGridConditions::Feature> no_features(0u);
-    auto *inst = new ElectricalGridConditions::Instance((chip::EndpointId)ep_id, *delegate, no_features);
+    auto *inst = new GridConditionsInstance((chip::EndpointId)ep_id, *delegate, no_features);
     if (inst->Init() != CHIP_NO_ERROR) {
         ESP_LOGE(TAG, "ElectricalGridConditions: echec d'initialisation (ep=%d)", ep_id);
         delete inst;
         delete delegate;
         return;
     }
-    inst->SetLocalGenerationAvailable(chip::app::DataModel::NullNullable);
-    s_grid[s_grid_count++] = { (int)ep_id, inst, delegate, -1, 0, false, 0, 0 };
+    // Valeur forcee par un controleur, sinon inconnue jusqu'au prochain
+    // matter_bridge_grid_carbon_tick() (detection hors verrou de la pile)
+    const int8_t lga = grid_lga_load(ep_id);
+    chip::app::DataModel::Nullable<bool> v;
+    if (lga != GRID_LGA_AUTO) v.SetNonNull(lga == GRID_LGA_TRUE);
+    inst->SetLocalGenerationAvailable(v);
+    s_grid[s_grid_count++] = { (int)ep_id, inst, delegate, -1, 0, false, 0, 0, lga, false, GRID_LGA_AUTO };
 }
 
 // Meme regle que grid_endpoint_init. Tous les niveaux de l'enum (Fair,
@@ -1517,9 +1589,16 @@ static ElectricalGridConditions::ThreeLevelEnum grid_level(int32_t g)
     return ElectricalGridConditions::ThreeLevelEnum::kHigh;
 }
 
+// Surplus injecte sur le reseau, mesure (SINSTI, standard producteur) : le
+// logement consomme alors sa propre production. Mis a jour chaque minute par
+// matter_bridge_grid_carbon_tick(). L'injection estimee (U x I) n'est pas
+// prise en compte, trop fragile en triphase (#138).
+static volatile bool s_grid_surplus = false;
+
 // Verrou de la pile tenu. Periode : le quart d'heure en cours (pas de
-// publication RTE plus fine). Sans production locale connue, l'intensite
-// "locale" est celle du reseau (champs obligatoires).
+// publication RTE plus fine). Intensite "locale" (issue #154) : 0 et niveau
+// bas sur surplus injecte mesure, sinon celle du reseau (pas de mesure de la
+// production autoconsommee).
 static esp_err_t grid_publish_locked(grid_ep_t *g)
 {
     time_t now = time(NULL);
@@ -1537,13 +1616,15 @@ static esp_err_t grid_publish_locked(grid_ep_t *g)
     c.periodEnd.SetNonNull(end);
     c.gridCarbonIntensity = v;
     c.gridCarbonLevel = grid_level(v);
-    c.localCarbonIntensity = v;
-    c.localCarbonLevel = c.gridCarbonLevel;
+    const bool surplus = s_grid_surplus;
+    c.localCarbonIntensity = surplus ? 0 : v;
+    c.localCarbonLevel = surplus ? ElectricalGridConditions::ThreeLevelEnum::kLow : c.gridCarbonLevel;
     chip::app::DataModel::Nullable<ElectricalGridConditions::Structs::ElectricalGridConditionsStruct::Type> val;
     val.SetNonNull(c);
     CHIP_ERROR err = g->inst->SetCurrentConditions(val);
     g->pending = false;
     g->slot = slot;
+    g->surplus = surplus;
     if (err != CHIP_NO_ERROR) {
         g->last_error = (int32_t)err.AsInteger();
         ESP_LOGW(TAG, "ElectricalGridConditions ep=%d : %" CHIP_ERROR_FORMAT, g->ep, err.Format());
@@ -1563,6 +1644,9 @@ bool matter_bridge_grid_info(int index, matter_grid_info_t *out)
     out->pending = g->pending;
     out->published = g->published;
     out->last_error = g->last_error;
+    out->surplus = g->surplus;
+    out->local_generation_forced = g->lga_override != GRID_LGA_AUTO;
+    out->local_generation = g->lga_override != GRID_LGA_AUTO ? g->lga_override : g->lga_auto;
     return true;
 }
 
@@ -1930,16 +2014,35 @@ esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality)
     return ret;
 }
 
+// Chaque minute (tache principale) : production locale et surplus lus hors
+// verrou de la pile, puis LocalGenerationAvailable mis a jour (sauf valeur
+// forcee par un controleur) et CurrentConditions republie quand le surplus
+// apparait ou disparait : au plus un CurrentConditionsChanged par minute.
 void matter_bridge_grid_carbon_tick(void)
 {
-    if (!s_matter_started) return;
-    bool any = false;
-    for (int i = 0; i < s_grid_count; i++) any |= s_grid[i].pending;
-    if (!any) return;
+    if (!s_matter_started || s_grid_count == 0) return;
+
+    // Production locale connue : Linky en standard producteur ou compteur de
+    // production configure (page Energie). Sinon inconnue (null) : l'absence
+    // de compteur ne prouve pas l'absence de production.
+    energy_live_t live;
+    const bool producer = (energy_service_get_live(&live) && live.producer) ||
+                          cfg_get_general()->production[0] != '\0';
+    energy_grid_t grid;
+    s_grid_surplus = energy_service_get_grid(&grid) && grid.valid && grid.connected &&
+                     grid.exact && grid.net_va < 0;
+
     bool held;
     if (!stack_lock(&held)) return;
     for (int i = 0; i < s_grid_count; i++) {
-        if (s_grid[i].pending && s_grid[i].gco2 >= 0) grid_publish_locked(&s_grid[i]);
+        grid_ep_t *g = &s_grid[i];
+        g->lga_auto = producer ? GRID_LGA_TRUE : GRID_LGA_AUTO;
+        if (g->lga_override == GRID_LGA_AUTO) {
+            chip::app::DataModel::Nullable<bool> v;
+            if (producer) v.SetNonNull(true);
+            g->inst->SetLocalGenerationAvailable(v);   // signale seulement un changement
+        }
+        if (g->gco2 >= 0 && (g->pending || g->surplus != s_grid_surplus)) grid_publish_locked(g);
     }
     stack_unlock(held);
 }
