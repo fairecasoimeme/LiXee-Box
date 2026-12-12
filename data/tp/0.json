@@ -99,8 +99,7 @@
           "mqtt_icon": "transmission-tower",
           "type": "numeric",
           "unit": "Wh",
-          "visible": 1,
-          "poll": 1
+          "visible": 1
         },
         {
           "name": "Tension",
@@ -112,8 +111,110 @@
           "type": "float",
           "coefficient": 0.01,
           "unit": "V",
-          "visible": 1,
-          "poll": 1
+          "visible": 1
+        },
+        {
+          "name": "Courant",
+          "cluster": "0B04",
+          "attribut": 1288,
+          "mqtt_device_class": "current",
+          "mqtt_icon": "current-ac",
+          "mqtt_state_class": "measurement",
+          "type": "float",
+          "coefficient": 0.001,
+          "unit": "A",
+          "visible": 1
+        },
+        {
+          "name": "Temperature interne",
+          "cluster": "0002",
+          "attribut": 0,
+          "mqtt_device_class": "temperature",
+          "mqtt_icon": "thermometer",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "unit": "°C",
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Retour courant (0 On 1 Precedent 2 Off 3 Inverse)",
+          "cluster": "FCC0",
+          "attribut": 1303,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 32,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Interverrouillage L1/L2 (0 non 1 oui)",
+          "cluster": "FCC0",
+          "attribut": 720,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 16,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Mode (0 Alimente 1 Impulsion 3 Contact sec)",
+          "cluster": "FCC0",
+          "attribut": 649,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 32,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Duree impulsion (200 a 2000 ms)",
+          "cluster": "FCC0",
+          "attribut": 235,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "unit": "ms",
+          "writable": true,
+          "typewritable": 33,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Interrupteur filaire (1 Bascule 2 Poussoir 3 Aucun)",
+          "cluster": "FCC0",
+          "attribut": 10,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 32,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Bouton L1 (0 Decouple 1 Commande le relais)",
+          "cluster": "FCC0",
+          "attribut": 512,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 32,
+          "matter": 0,
+          "visible": 0
+        },
+        {
+          "name": "Bouton L2 (0 Decouple 1 Commande le relais)",
+          "cluster": "FCC0",
+          "attribut": 512,
+          "endpoint": 2,
+          "manufacturerSpecific": "115F",
+          "type": "numeric",
+          "writable": true,
+          "typewritable": 32,
+          "matter": 0,
+          "visible": 0
         }
       ],
       "bind": "6;1794;2820",

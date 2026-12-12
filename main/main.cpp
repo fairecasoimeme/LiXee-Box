@@ -687,6 +687,122 @@ static void tuya_meter_energy_report(const zigate_attribute_report_t *report)
     s_inside = false;
 }
 
+/** Valeur numerique d'une entree TLV Lumi (little-endian), false si type inconnu. */
+static bool lumi_tlv_number(uint8_t type, const uint8_t *v, int len, double *out)
+{
+    if (type == 0x39 && len == 4) {
+        uint32_t bits = (uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16) | ((uint32_t)v[3] << 24);
+        float f;
+        memcpy(&f, &bits, sizeof(f));
+        *out = f;
+        return f == f;                           // NaN : ignore
+    }
+    if (type == 0x3A && len == 8) {
+        uint64_t bits = 0;
+        for (int i = 7; i >= 0; i--) bits = (bits << 8) | v[i];
+        double d;
+        memcpy(&d, &bits, sizeof(d));
+        *out = d;
+        return d == d;
+    }
+    const bool is_signed = type >= 0x28 && type <= 0x2F;
+    const bool is_unsigned = type == 0x10 || (type >= 0x20 && type <= 0x27) ||
+                             (type >= 0x08 && type <= 0x0F) || (type >= 0x18 && type <= 0x1F) ||
+                             type == 0x30 || type == 0x31;
+    if ((!is_signed && !is_unsigned) || len < 1 || len > 8) return false;
+    uint64_t u = 0;
+    for (int i = len - 1; i >= 0; i--) u = (u << 8) | v[i];
+    if (is_signed && len < 8 && (u >> (8 * len - 1)) & 1) u |= ~0ULL << (8 * len);
+    *out = is_signed ? (double)(int64_t)u : (double)u;
+    return true;
+}
+
+/** Rapport derive d'un releve Lumi : entier non signe ou signe, big-endian (format 0x8102). */
+static void lumi_emit(const zigate_attribute_report_t *src, uint16_t cluster, uint16_t attr,
+                      uint8_t type, int64_t value)
+{
+    static zigate_attribute_report_t r;          // tache de traitement ZiGate seule
+    const int len = zigate_zcl_type_size(type);
+    if (len <= 0 || len > 8) return;
+    r = *src;
+    r.cluster_id = cluster;
+    r.attr_id = attr;
+    r.attr_type = type;
+    r.data_len = (uint16_t)len;
+    for (int i = 0; i < len; i++) r.data[i] = (uint8_t)((uint64_t)value >> (8 * (len - 1 - i)));
+    on_zigbee_attribute_report(&r);
+}
+
+/**
+ * Appareils Aqara / Lumi (issue #157, T2 lumi.switch.acn047) : leurs mesures
+ * arrivent dans l'attribut fabricant 0xFCC0/0x00F7, une chaine d'octets faite
+ * d'entrees (index, type ZCL, valeur little-endian), comme le decode
+ * Zigbee2MQTT (buffer2DataObject). Le cluster 0x0B04 declare par le T2 ne
+ * repond jamais. Les entrees connues sont remontees sous des attributs
+ * standard, que le template, l'historique, MQTT et Matter reconnaissent :
+ *   3   temperature interne (degC)     -> 0002/0000 (DeviceTemperature, int16)
+ *   149 energie (kWh)                   -> 0702/0000 (Wh, uint48)
+ *   150 tension (dV)                    -> 0B04/0505 (cV, uint16 ; template x0,01)
+ *   151 courant (mA)                    -> 0B04/0508 (mA, uint16 ; template x0,001)
+ *   152 puissance (W)                   -> 0B04/050B (W, int16)
+ * Le blob brut reste enregistre sous FCC0/00F7 (diagnostic).
+ */
+static void lumi_fcc0_report(const zigate_attribute_report_t *report)
+{
+    static bool s_inside;
+    if (s_inside || report->cluster_id != 0xFCC0 || report->attr_id != 0x00F7 ||
+        (report->attr_type != 0x41 && report->attr_type != 0x42) || report->data_len < 3) return;
+    const zigate_device_t *d = zigate_devices_find_by_short(report->short_addr);
+    if (!d || strncmp(d->model, "lumi.", 5) != 0) return;
+
+    // Copie : les rapports derives reutilisent un tampon statique
+    uint8_t buf[sizeof(report->data)];
+    const int n = report->data_len;
+    memcpy(buf, report->data, n);
+    const zigate_attribute_report_t src = *report;
+
+    s_inside = true;
+    int i = 0;
+    while (i + 2 <= n) {
+        const uint8_t index = buf[i];
+        const uint8_t type = buf[i + 1];
+        i += 2;
+        int len;
+        if (type == 0x41 || type == 0x42) {      // chaine : longueur sur 1 octet
+            if (i >= n) break;
+            len = 1 + buf[i];
+        } else {
+            len = zigate_zcl_type_size(type);
+        }
+        if (len <= 0 || i + len > n) break;      // type inconnu ou blob tronque
+        const uint8_t *v = buf + i;
+        i += len;
+
+        double x;
+        if (type == 0x41 || type == 0x42 || !lumi_tlv_number(type, v, len, &x)) continue;
+        switch (index) {
+        case 3:
+            if (x > -50 && x < 150) lumi_emit(&src, 0x0002, 0x0000, 0x29, llround(x));
+            break;
+        case 149:
+            if (x >= 0 && x < 1e9) lumi_emit(&src, 0x0702, 0x0000, 0x25, llround(x * 1000.0));
+            break;
+        case 150:
+            if (x >= 0 && x < 6553) lumi_emit(&src, 0x0B04, 0x0505, 0x21, llround(x * 10.0));
+            break;
+        case 151:
+            if (x >= 0 && x < 65535) lumi_emit(&src, 0x0B04, 0x0508, 0x21, llround(x));
+            break;
+        case 152:
+            if (x > -32767 && x < 32767) lumi_emit(&src, 0x0B04, 0x050B, 0x29, llround(x));
+            break;
+        default:
+            break;
+        }
+    }
+    s_inside = false;
+}
+
 /**
  * Codes IR enregistres d'une telecommande : une action par code (commande 201,
  * valeur = numero du code), apres les actions du template. Ils apparaissent
@@ -726,6 +842,7 @@ static void on_zigbee_attribute_report(const zigate_attribute_report_t *report)
     if (tuya_meter_report(report)) return;
     sonoff_pm_report(report);
     tuya_meter_energy_report(report);
+    lumi_fcc0_report(report);
 
     // Contacteur Legrand en mode heures creuses : 0006/0 est remplace par
     // l'etat de la sortie (FC41/1), et suit chaque rapport de celle-ci
