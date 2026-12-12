@@ -128,7 +128,13 @@ esp_err_t matter_bridge_report_tariff_price(int endpoint_id, double price_eur_pe
  */
 esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh);
 
-/** Republie les intensites carbone en attente d'heure synchronisee. */
+/**
+ * A appeler chaque minute : met a jour LocalGenerationAvailable (Linky
+ * producteur ou compteur de production configure, sauf valeur ecrite par un
+ * controleur), republie l'intensite locale quand un surplus injecte mesure
+ * apparait ou disparait (0 gCO2/kWh pendant le surplus, issue #154) et les
+ * intensites en attente d'heure synchronisee.
+ */
 void matter_bridge_grid_carbon_tick(void);
 
 /** Etat d'un endpoint Electrical Grid Conditions (diagnostic /api/matter/status). */
@@ -138,6 +144,9 @@ typedef struct {
     bool     pending;       // en attente de l'heure
     uint32_t published;     // nombre de publications reussies
     int32_t  last_error;    // derniere erreur CHIP (0 aucune)
+    bool     surplus;       // intensite locale publiee a 0 (surplus injecte)
+    int8_t   local_generation; // LocalGenerationAvailable : -1 null, 0 false, 1 true
+    bool     local_generation_forced; // ecrit par un controleur (NVS)
 } matter_grid_info_t;
 bool matter_bridge_grid_info(int index, matter_grid_info_t *out);
 
