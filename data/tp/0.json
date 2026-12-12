@@ -183,7 +183,7 @@
           "visible": 0
         },
         {
-          "name": "Interrupteur filaire (1 Bascule 2 Poussoir 3 Aucun)",
+          "name": "Inter filaire (1 Bascule 2 Poussoir 3 Aucun)",
           "cluster": "FCC0",
           "attribut": 10,
           "manufacturerSpecific": "115F",
