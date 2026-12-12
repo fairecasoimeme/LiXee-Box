@@ -59,6 +59,7 @@
     // tres clair) ne se voyait pas sur le fond de la barre d'actions. Fond,
     // bordure et marge de style.css (tout <input>) neutralises.
     '.zb-cover input{flex:1;min-width:0;margin:0;padding:0;border:0;background:transparent;accent-color:#0F70B7;height:24px;cursor:pointer}' +
+    '.zb-slide{width:150px;margin:0;padding:0;border:0;background:transparent;accent-color:#0F70B7;height:24px;cursor:pointer}' +
     '.zb-cover-val{font-family:"Courier New",monospace;font-size:13px;font-weight:600;min-width:44px;text-align:right}' +
     '.zb-changed{animation:zbFlash 2s ease-out}' +
     '@keyframes zbFlash{0%{background-color:rgba(255,193,7,.3)}100%{background-color:transparent}}' +
@@ -102,7 +103,7 @@
   /** Texte de l'etat (pastille), '' si rien en cours. */
   function pgPill(st, short) {
     if (!st) return '';
-    if (st.tripped) return '<span class="pg-pill pg-trip">' + SVG_TIMER + (short ? 'Coup\u00e9e (puissance)' : 'Coup\u00e9e par la protection de puissance') + '</span>';
+    if (st.tripped) return '<span class="pg-pill pg-trip">' + SVG_TIMER + (short ? 'Coup\u00e9 (puissance)' : 'Coup\u00e9 par la protection de puissance') + '</span>';
     if (st.offIn >= 0) return '<span class="pg-pill">' + SVG_TIMER + (short ? 'Arr\u00eat dans ' : 'Arr\u00eat automatique dans ') + pgDur(st.offIn) + '</span>';
     if (st.onIn >= 0) return '<span class="pg-pill">' + SVG_TIMER + (short ? 'Rallumage dans ' : 'Rallumage automatique dans ') + pgDur(st.onIn) + '</span>';
     return '';
@@ -118,10 +119,10 @@
         (on ? ' checked' : '') + '><label class="form-check-label" for="' + id + '">' + label + '</label></div>';
     }
     var h = '<div class="pg-item" style="border-top:none;padding-top:0">' + sw('pg-off', c.offOn, 'Arr\u00eat automatique') +
-        '<div class="pg-sub">\u00c9teint la prise apr\u00e8s un temps allum\u00e9e ; relanc\u00e9 \u00e0 chaque allumage.</div>' +
+        '<div class="pg-sub">\u00c9teint l\u2019appareil apr\u00e8s un temps allum\u00e9 ; d\u00e9compte relanc\u00e9 \u00e0 chaque allumage.</div>' +
         '<div class="pg-ctl">apr\u00e8s <input type="number" class="form-control form-control-sm" id="pg-offmin" min="1" max="1440" value="' + c.offMin + '"> min</div></div>' +
       '<div class="pg-item">' + sw('pg-on', c.onOn, 'Rallumage automatique') +
-        '<div class="pg-sub">Rallume la prise apr\u00e8s un temps \u00e9teinte (red\u00e9marrer une box internet\u2026). Jamais apr\u00e8s une coupure par la protection.</div>' +
+        '<div class="pg-sub">Rallume l\u2019appareil apr\u00e8s un temps \u00e9teint (red\u00e9marrer une box internet\u2026). Jamais apr\u00e8s une coupure par la protection.</div>' +
         '<div class="pg-ctl">apr\u00e8s <input type="number" class="form-control form-control-sm" id="pg-onmin" min="1" max="1440" value="' + c.onMin + '"> min</div></div>';
     if (pgHasPower(d)) {
       h += '<div class="pg-item">' + sw('pg-pwr', c.pwrOn, 'Protection de puissance') +
@@ -129,18 +130,18 @@
         '<div class="pg-ctl">couper au-del\u00e0 de <input type="number" class="form-control form-control-sm" id="pg-maxw" min="1" max="25000" value="' + c.maxW + '"> W pendant ' +
           '<input type="number" class="form-control form-control-sm" id="pg-maxs" min="1" max="300" value="' + c.maxS + '" style="width:70px"> s</div>' +
         '<div class="pg-ctl"><div class="form-check m-0"><input class="form-check-input" type="checkbox" id="pg-notify"' + (c.notify ? ' checked' : '') + '>' +
-          '<label class="form-check-label fw-normal" for="pg-notify">Me pr\u00e9venir (notification) quand elle coupe la prise</label></div></div></div>';
+          '<label class="form-check-label fw-normal" for="pg-notify">Me pr\u00e9venir (notification) quand elle coupe l\u2019appareil</label></div></div></div>';
     }
     if (g.zigbee) {
       h += '<div class="pg-item" id="pg-su-row"' + (g.startup >= 0 ? '' : ' style="display:none"') + '><div style="font-weight:500">Au retour du courant</div>' +
-        '<div class="pg-sub" style="margin-left:0">R\u00e9glage de la prise elle-m\u00eame (Zigbee StartUpOnOff).</div>' +
+        '<div class="pg-sub" style="margin-left:0">R\u00e9glage enregistr\u00e9 dans l\u2019appareil lui-m\u00eame (Zigbee StartUpOnOff).</div>' +
         '<div class="pg-ctl" style="margin-left:0"><select class="form-select form-select-sm" id="pg-startup" style="width:170px">' +
           [[255, 'Dernier \u00e9tat'], [0, '\u00c9teinte'], [1, 'Allum\u00e9e'], [2, 'Invers\u00e9e']].map(function(o) {
             return '<option value="' + o[0] + '"' + (o[0] === g.startup ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select></div></div>';
     }
     h += '<div class="d-flex justify-content-between align-items-center gap-2 pt-3" style="border-top:1px solid var(--bs-border-color-translucent)">' +
-      '<span class="small text-muted">G\u00e9r\u00e9 par la box : prises Zigbee, Tuya et IP, sans \u00e9crire de r\u00e8gle.</span>' +
+      '<span class="small text-muted">Appliqu\u00e9 par la box elle-m\u00eame, m\u00eame page ferm\u00e9e.</span>' +
       '<button class="btn btn-primary btn-sm" id="pg-save">Enregistrer</button></div>';
     return h;
   }
@@ -340,8 +341,10 @@
       if (a.cover || a.level) {
         // Volet : ouverture ; niveau (variateur, routeur solaire) : 0..100 %
         var o = a.level ? (d.level == null || d.level < 0 ? null : d.level) : coverOpen(d.cover, a.c);
+        var lo = a.min != null ? a.min : 0, hi = a.max != null ? a.max : 100;
         h += '<div class="zb-cover"><span class="small text-muted fw-semibold">' + esc(a.n) + '</span>' +
-          '<input type="range" class="zb-cover-range" min="0" max="100" step="1" value="' + (o == null ? 0 : o) + '"' +
+          '<input type="range" class="zb-cover-range" min="' + lo + '" max="' + hi + '" step="1" value="' +
+          (o == null ? lo : Math.min(Math.max(o, lo), hi)) + '" title="' + lo + ' \u00e0 ' + hi + ' %"' +
           ' data-ieee="' + esc(d.ieee) + '" data-i="' + a.i + '" data-c="' + a.c + '"' +
           (a.level ? ' data-level="1"' : '') + ' aria-label="' + esc(a.n) + '">' +
           '<span class="zb-cover-val">' + (o == null ? '–' : o + ' %') + '</span></div>';
@@ -648,7 +651,7 @@
           '<td style="font-family:Courier New,monospace;">' +
             (s.w && s.rmin != null
               // Curseur (modele : "jauge": "slider") : valeur envoyee au relachement
-              ? '<div class="d-flex align-items-center gap-2"><input type="range" class="form-range zb-slide" style="width:150px" data-i="' + s.i + '" min="' + s.rmin + '" max="' + s.rmax +
+              ? '<div class="d-flex align-items-center gap-2"><input type="range" class="zb-slide" data-i="' + s.i + '" min="' + s.rmin + '" max="' + s.rmax +
                   '" step="' + (s.rmax - s.rmin >= 1000 ? 100 : 1) + '" value="' + esc(parseFloat(s.v) || s.rmin) + '"><span id="' + id + '">' + esc(s.v === '' ? '-' : s.v) + '</span></div>'
               : s.w ? '<input type="text" class="form-control form-control-sm d-inline-block" style="width:110px;" id="' + id + '" value="' + esc(s.v) + '">'
                  : '<span id="' + id + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span>') +

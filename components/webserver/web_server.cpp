@@ -551,9 +551,22 @@ static void basic_guard_reset(void);
  * Rebinding DNS : sans mot de passe, un site dont le nom est ensuite resolu
  * vers le pont serait vu par le navigateur comme "meme origine" que lui. Sans
  * protection HTTP, seuls sont admis les Host qu'un tel site ne peut pas
- * presenter : adresse IP, nom sans point (LIXEEBOX-xxxx, localhost) ou .local.
- * Un nom de domaine (reverse proxy, DNS local) demande un mot de passe.
+ * presenter : adresse IP, nom sans point (LIXEEBOX-xxxx, localhost), .local,
+ * ou un suffixe reserve aux reseaux prives, qu'aucun site ne peut obtenir
+ * (.home.arpa, RFC 8375 ; .internal, reserve par l'ICANN ; .home, .lan,
+ * .localdomain, jamais delegues, ceux des box internet). Un vrai nom de
+ * domaine (reverse proxy) demande un mot de passe.
  */
+static bool private_suffix(const char *host, size_t n)
+{
+    static const char *const SFX[] = { ".local", ".home", ".lan", ".internal", ".localdomain", ".home.arpa" };
+    for (size_t i = 0; i < sizeof(SFX) / sizeof(SFX[0]); i++) {
+        size_t k = strlen(SFX[i]);
+        if (n > k && strcasecmp(host + n - k, SFX[i]) == 0) return true;
+    }
+    return false;
+}
+
 static bool host_ok(httpd_req_t *req)
 {
     char host[96];
@@ -569,7 +582,7 @@ static bool host_ok(httpd_req_t *req)
     bool ipv4 = true;
     for (const char *c = host; *c; c++) if (!isdigit((unsigned char)*c) && *c != '.') ipv4 = false;
     if (ipv4) return true;
-    return n > 6 && strcasecmp(host + n - 6, ".local") == 0;
+    return private_suffix(host, n);
 }
 
 /**

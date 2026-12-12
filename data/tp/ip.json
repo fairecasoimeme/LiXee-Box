@@ -1598,7 +1598,7 @@
      "max": 254
     },
     {
-     "name": "Blanc (kelvins)",
+     "name": "Temperature (2200-6500 K)",
      "cluster": "FF10",
      "attribut": 20,
      "json": "result.temp",

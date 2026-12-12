@@ -774,6 +774,13 @@ static esp_err_t parse_template_json(devdata_template_t *tmpl, const char *json_
             v = cJSON_GetObjectItem(act_obj, "visible");
             if (v) a->visible = cJSON_IsTrue(v) || (cJSON_IsNumber(v) && v->valuedouble != 0);
 
+            // Plage du curseur d'une action de niveau (ampoule WiZ : 10..100 %)
+            cJSON *mn = cJSON_GetObjectItem(act_obj, "min"), *mx = cJSON_GetObjectItem(act_obj, "max");
+            if (cJSON_IsNumber(mn) && cJSON_IsNumber(mx) && mn->valuedouble < mx->valuedouble) {
+                a->rmin = (int16_t)mn->valuedouble;
+                a->rmax = (int16_t)mx->valuedouble;
+            }
+
             v = cJSON_GetObjectItem(act_obj, "cluster");
             if (v) {
                 if (cJSON_IsString(v)) {

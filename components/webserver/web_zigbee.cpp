@@ -542,7 +542,10 @@ static void write_actions(jw_t *w, uint64_t ieee, const devdata_template_t *t)
         if (a->cluster) jw_kint(w, "cl", a->cluster);
         if (a->manufacturer_code) jw_kint(w, "m", a->manufacturer_code);
         if (zigate_action_is_cover_position(a->command)) jw_kbool(w, "cover", true);
-        if (zigate_action_is_level(a->command)) jw_kbool(w, "level", true);
+        if (zigate_action_is_level(a->command)) {
+            jw_kbool(w, "level", true);
+            if (a->rmin < a->rmax) { jw_kint(w, "min", a->rmin); jw_kint(w, "max", a->rmax); }
+        }
         if (zigate_action_is_setpoint(a->command)) {
             // Consigne : la fiche affiche un champ de temperature, prerempli
             // avec la consigne enregistree (0x0011 froid, 0x0012 chaud)

@@ -125,6 +125,7 @@ typedef struct {
     uint16_t cluster;
     uint16_t manufacturer_code;
     bool     visible;
+    int16_t  rmin, rmax;        // plage du curseur ("min"/"max"), rmin == rmax : 0..100
 } devdata_template_action_t;
 
 #define DEVDATA_MAX_TEMPLATE_STATES   64
