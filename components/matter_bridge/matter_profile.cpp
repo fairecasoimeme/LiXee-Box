@@ -542,6 +542,7 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
         l->write_type = (uint8_t)(s->type_writable > 0 ? s->type_writable : 0);
         l->mfr = s->manufacturer_code;
         l->scale = spec_scale(s->cluster, cs->attribute, s->coefficient);
+        if (s->matter_negate) l->scale = -l->scale;   // "matter": -1 (write_link divise aussi)
         l->unit_mul = (c.target == ML_EL_ENERGY && !unit_is_energy(s->unit)) ? 1.0f : unit_factor(s->unit);
     }
 
