@@ -84,6 +84,13 @@
           'débranchez puis rebranchez la box');
         cls = 'text-warning-emphasis';
         b = badge('bg-warning text-dark', 'Muette');
+      } else if (x.k === 'zigbee' && d.hardware.zigbeeDeaf) {
+        // Reseau sourd (#156) : la clé repond, plus aucun appareil entendu
+        var dm = Math.max(1, Math.round((d.hardware.zigbeeDeafFor || 0) / 60));
+        txt = 'Plus aucun appareil entendu depuis ' + dm + ' min : ' + (d.hardware.zigbeeCanReset ?
+          'redémarrage de la clé' : 'coupez l\'alimentation de la box quelques secondes');
+        cls = 'text-warning-emphasis';
+        b = badge('bg-warning text-dark', 'Réseau muet');
       }
       h += '<li class="list-group-item d-flex align-items-center gap-3">' + iconOf(x) +
         '<div class="flex-grow-1"><div class="fw-semibold">' + esc(x.name) + '</div>' +

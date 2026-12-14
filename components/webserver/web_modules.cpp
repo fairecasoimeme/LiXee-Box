@@ -60,6 +60,9 @@ cJSON *web_modules_json(void)
         cJSON_AddNumberToObject(hw, "zigbeeMuteFor", zh.mute_for);
         cJSON_AddNumberToObject(hw, "zigbeeResets", zh.attempts);
         cJSON_AddBoolToObject(hw, "zigbeeCanReset", zh.can_reset);
+        // Reseau sourd (#156) : la clé repond, plus aucun appareil entendu
+        cJSON_AddBoolToObject(hw, "zigbeeDeaf", zh.deaf);
+        cJSON_AddNumberToObject(hw, "zigbeeDeafFor", zh.deaf_for);
     }
     cJSON_AddBoolToObject(hw, "lora", lora_is_detected());
     cJSON_AddBoolToObject(hw, "ethernet", eth.detected);

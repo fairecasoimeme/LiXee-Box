@@ -774,6 +774,18 @@ esp_err_t zigate_leave_request(uint64_t ieee_addr)
     return zigate_send_command(ZIGATE_CMD_LEAVE_REQUEST, data, sizeof(data));
 }
 
+esp_err_t zigate_mgmt_leave_request(uint16_t short_addr, uint64_t ieee_addr)
+{
+    // adresse courte cible(2) IEEE(8) re-appairage(1) enfants retires(1)
+    uint8_t data[12];
+    data[0] = (uint8_t)(short_addr >> 8);
+    data[1] = (uint8_t)short_addr;
+    for (int i = 0; i < 8; i++) data[2 + i] = (uint8_t)(ieee_addr >> (56 - 8 * i));
+    data[10] = 0x00;                         // pas de re-appairage
+    data[11] = 0x00;                         // enfants conserves
+    return zigate_send_command(ZIGATE_CMD_MGMT_LEAVE, data, sizeof(data));
+}
+
 esp_err_t zigate_clean_ghosts(void)
 {
     // La reponse 0x8602 n'est traitee que si une demande est en cours

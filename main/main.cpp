@@ -977,7 +977,8 @@ static void zigate_replay_start(void)
 /** Evenements de la surveillance de la ZiGate : notifications, redemarrage. */
 static void on_zigate_health(zh_event_t ev, const char *msg)
 {
-    int type = ev == ZH_EV_RECOVERED ? NOTIF_INFO : ev == ZH_EV_MUTE ? NOTIF_WARNING : NOTIF_ERROR;
+    int type = ev == ZH_EV_RECOVERED ? NOTIF_INFO :
+               (ev == ZH_EV_MUTE || ev == ZH_EV_DEAF) ? NOTIF_WARNING : NOTIF_ERROR;
     notifications_add_alert("Zigbee", msg, type, ev == ZH_EV_RECOVERED ? "zigbee_ok" : "zigbee_mute", 0, 0);
     if (ev == ZH_EV_PROC_STUCK) maintenance_request_reboot(3000);   // traitement bloque : seul un redemarrage le relance
 }

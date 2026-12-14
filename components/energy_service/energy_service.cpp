@@ -1187,6 +1187,7 @@ char *energy_summary_json(const char *period)
         zigate_health_t zh;
         zigate_health_get(&zh);
         cJSON_AddBoolToObject(root, "zigbeeMute", zh.state == ZH_MUTE);
+        cJSON_AddBoolToObject(root, "zigbeeDeaf", zh.deaf);          // reseau sourd (#156)
         cJSON_AddBoolToObject(root, "zigbeeCanReset", zh.can_reset);
     }
     const char *alert = overload_alert(r.zl, L.mode);

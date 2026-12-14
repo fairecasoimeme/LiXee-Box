@@ -79,6 +79,7 @@ extern "C" {
 #define ZIGATE_CMD_SET_RAW_MODE        0x0002
 #define ZIGATE_CMD_SET_LED             0x0018
 #define ZIGATE_CMD_LEAVE_REQUEST       0x004C
+#define ZIGATE_CMD_MGMT_LEAVE          0x0047
 #define ZIGATE_CMD_NWK_RECOVERY_EXTRACT 0x0602
 #define ZIGATE_CMD_NWK_RECOVERY_RESTORE 0x0603
 
@@ -292,6 +293,14 @@ esp_err_t zigate_set_raw_mode(bool on);
  * utilisee par la LiXee-Box pour supprimer un appareil.
  */
 esp_err_t zigate_leave_request(uint64_t ieee_addr);
+
+/**
+ * Demande de depart adressee a l'appareil lui-meme (ZDO Mgmt_Leave_req,
+ * 0x0047). 0x004C ne vise que les enfants directs du coordinateur : un
+ * routeur (prise, relais, compteur sur secteur) l'ignore et reste sur le
+ * reseau (#157). Envoyee avant 0x004C a la suppression d'un appareil.
+ */
+esp_err_t zigate_mgmt_leave_request(uint16_t short_addr, uint64_t ieee_addr);
 
 /**
  * Nettoyage des appareils "fantomes" de la table de la ZiGate (firmware

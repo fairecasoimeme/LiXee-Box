@@ -10,6 +10,7 @@
 #include "zigate_ota.h"
 #include "zigate_ir.h"
 #include "zigate_netmap.h"
+#include "zigate_health.h"     // reseau sourd (#156)
 #include "esp_log.h"
 #include <string.h>
 #include <time.h>
@@ -376,6 +377,7 @@ static void notify_radio(uint16_t msg, uint16_t short_addr, uint8_t status)
  */
 static void touch_device(uint16_t short_addr, uint8_t lqi)
 {
+    zigate_health_on_device_rx();               // la radio entend (#156), appareil connu ou non
     zigate_device_t *dev = zigate_devices_find_by_short(short_addr);
     if (!dev) return;
     dev->last_rx_s = zigate_uptime_s();
@@ -1296,6 +1298,7 @@ void zigate_dispatch_packet(const zigate_packet_t *pkt)
             bool quiet = dst_ep == 0 &&
                          (st == 0xF0 || (dev && s_sleepy_cb && s_sleepy_cb(dev->ieee_addr)));
             if (dev && !quiet) dev->radio_status = st;
+            if (!quiet) zigate_health_on_send_fail(sa);
             if (quiet) {
                 ESP_LOGI(TAG, "APS fail 0x%02X vers 0x%04X ignore (requete reseau, appareil sur pile)", st, sa);
             } else {

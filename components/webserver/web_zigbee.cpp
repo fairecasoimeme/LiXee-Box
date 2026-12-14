@@ -1164,6 +1164,13 @@ static esp_err_t get_coordinator(httpd_req_t *req)
         jw_kint(&w, "bytesRx", zh.bytes_rx);
         jw_kint(&w, "badFrames", zh.bad_frames);
         jw_kint(&w, "dropped", zh.dropped);
+        // Reseau sourd (#156) : ZiGate joignable, plus aucun appareil entendu
+        jw_kbool(&w, "deaf", zh.deaf);
+        jw_kint(&w, "deafFor", zh.deaf_for);
+        jw_kint(&w, "deviceRxAgo", zh.dev_rx_ago);
+        jw_kint(&w, "sendFails", zh.dev_fails);
+        struct stat st;
+        jw_kbool(&w, "savedFrames", stat(ZH_SNAPSHOT_PATH, &st) == 0);
     }
     jw_kint(&w, "devices", zigate_devices_count());
     jw_kint(&w, "joinSeq", ci.join_seq);
@@ -1197,6 +1204,28 @@ static void console_line_cb(uint32_t seq, const char *line, void *ctx)
 /** Console des trames (portage de /logs + /getLogBuffer). */
 static esp_err_t get_console(httpd_req_t *req)
 {
+    // Dernieres trames gardees en flash quand la clé est declaree muette ou
+    // le reseau sourd (#156) : lisibles apres le redemarrage qui a suivi
+    if (query_long(req, "saved", 0)) {
+        jw_t w = {};
+        jw_obj(&w);
+        jw_key(&w, "lines");
+        jw_arr(&w);
+        FILE *f = fopen(ZH_SNAPSHOT_PATH, "r");
+        if (f) {
+            char line[ZIGATE_CONSOLE_LINE_LEN + 48];
+            while (fgets(line, sizeof(line), f)) {
+                line[strcspn(line, "\r\n")] = '\0';
+                jw_vstr(&w, line);
+            }
+            fclose(f);
+        }
+        jw_arr_end(&w);
+        jw_kbool(&w, "saved", f != NULL);
+        jw_obj_end(&w);
+        return jw_send(req, &w);
+    }
+
     long since = query_long(req, "since", 0);
     long max = query_long(req, "max", 200);
     if (since < 0) since = 0;
@@ -1630,7 +1659,11 @@ static esp_err_t post_delete(httpd_req_t *req, cJSON *j)
     zigate_device_t *d = body_device(j);
     if (!d) return send_not_found(req, "Appareil inconnu");
     const uint64_t ieee = d->ieee_addr;         // d n'est plus utilise ensuite
+    const uint16_t sa = d->short_addr;
 
+    // Mgmt_Leave a l'appareil lui-meme (un routeur ignore 0x004C, #157),
+    // puis 0x004C pour un enfant direct du coordinateur, comme avant
+    zigate_mgmt_leave_request(sa, ieee);
     zigate_leave_request(ieee);
 
     uint64_t *arg = (uint64_t *)malloc(sizeof(*arg));

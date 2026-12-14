@@ -1004,6 +1004,10 @@
       if (s.zigbeeMute) {
         t = 'ZLinky muet' + (mn ? ' depuis ' + mn + ' min' : '') + ' : la clé Zigbee ne répond plus. ' +
           (s.zigbeeCanReset ? 'Redémarrage de la clé en cours.' : 'Débranchez puis rebranchez la box.');
+      } else if (s.zigbeeDeaf) {
+        // Reseau sourd (#156) : la clé repond, plus aucun appareil entendu
+        t = 'ZLinky muet' + (mn ? ' depuis ' + mn + ' min' : '') + ' : le réseau Zigbee n\'entend plus aucun appareil. ' +
+          (s.zigbeeCanReset ? 'Redémarrage de la clé en cours.' : 'Coupez l\'alimentation de la box quelques secondes.');
       } else {
         t = 'ZLinky muet : ' + (mn ? 'aucune mesure depuis ' + mn + ' min' : 'aucune mesure reçue');
       }

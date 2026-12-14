@@ -9,8 +9,11 @@
 #include "board.h"
 
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 static const char *TAG = "ZIGATE_HEALTH";
 
@@ -39,6 +42,95 @@ static uint32_t   s_last_attempt_s;
 static int        s_recoveries;
 static bool       s_failed_sent, s_stuck_sent;
 static bool       s_signalled;        // episode signale a l'utilisateur
+
+// Reseau sourd (#156). Ecrits par la tache de traitement ZiGate, lus par la
+// boucle principale : valeurs 32 bits, un decalage d'un tour est sans effet.
+static volatile uint32_t s_dev_rx_s;           // derniere trame d'un appareil (0 : aucune)
+static volatile uint32_t s_dev_fails;          // envois en echec depuis
+static volatile uint16_t s_fail_sa[ZH_DEAF_TARGETS];
+static volatile int      s_fail_targets;       // appareils differents en echec depuis
+static bool     s_deaf;
+static uint32_t s_deaf_s;                      // entree en surdite
+static uint32_t s_deaf_quiet_since;            // derniere trame d'appareil avant la surdite
+static bool     s_deaf_reset_done, s_deaf_power_sent;
+
+void zigate_health_on_device_rx(void)
+{
+    s_dev_rx_s = zigate_uptime_s();
+    s_dev_fails = 0;
+    s_fail_targets = 0;
+}
+
+/** Appareil entendu il y a moins de ZH_DEAF_RECENT_S (date gardee en flash apres un redemarrage). */
+static bool heard_recently(const zigate_device_t *d)
+{
+    if (d->last_rx_s) return zigate_uptime_s() - d->last_rx_s < ZH_DEAF_RECENT_S;
+    const time_t now = time(NULL);
+    return now > 1600000000 && d->last_seen && now - (time_t)d->last_seen < ZH_DEAF_RECENT_S;
+}
+
+void zigate_health_on_send_fail(uint16_t short_addr)
+{
+    // Un appareil debranche depuis des jours echoue a chaque envoi : il ne
+    // dit rien de l'etat de la radio
+    const zigate_device_t *d = zigate_devices_find_by_short(short_addr);
+    if (!d || !heard_recently(d)) return;
+    s_dev_fails = s_dev_fails + 1;
+    int n = s_fail_targets;
+    if (n >= ZH_DEAF_TARGETS) return;
+    for (int i = 0; i < n; i++) if (s_fail_sa[i] == short_addr) return;
+    s_fail_sa[n] = short_addr;
+    s_fail_targets = n + 1;
+}
+
+// --- Dernieres trames gardees en flash (#156) ---
+typedef struct { char *buf; int n; } snap_ctx_t;
+
+static void snap_line(uint32_t seq, const char *line, void *ctx)
+{
+    snap_ctx_t *c = (snap_ctx_t *)ctx;
+    if (c->n >= ZH_SNAPSHOT_LINES) return;
+    strlcpy(c->buf + (size_t)c->n * ZIGATE_CONSOLE_LINE_LEN, line, ZIGATE_CONSOLE_LINE_LEN);
+    c->n++;
+}
+
+/**
+ * Copie les dernieres lignes de la console (en PSRAM, verrou de la console
+ * tenu le moins longtemps possible), puis les ecrit dans ZH_SNAPSHOT_PATH.
+ * Boucle principale : pile interne, ecriture en flash possible.
+ * fresh : la panne a commence depuis ce demarrage. Sinon (box redemarree
+ * alors que la clé etait deja muette), la console ne contient que des envois
+ * sans reponse : les trames gardees avant le redemarrage ne sont pas ecrasees.
+ */
+static void save_snapshot(const char *why, bool fresh)
+{
+    struct stat st;
+    if (!fresh && stat(ZH_SNAPSHOT_PATH, &st) == 0) {
+        ESP_LOGI(TAG, "Panne deja en cours au demarrage : trames precedentes conservees");
+        return;
+    }
+    snap_ctx_t c = {};
+    c.buf = (char *)heap_caps_malloc((size_t)ZH_SNAPSHOT_LINES * ZIGATE_CONSOLE_LINE_LEN,
+                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!c.buf) return;
+    zigate_console_foreach(0, ZH_SNAPSHOT_LINES, snap_line, &c);
+    FILE *f = fopen(ZH_SNAPSHOT_PATH, "w");
+    if (f) {
+        char when[32] = "";
+        time_t t = time(NULL);
+        if (t > 1600000000) {
+            struct tm tm;
+            localtime_r(&t, &tm);
+            strftime(when, sizeof(when), "%d/%m/%Y %H:%M:%S", &tm);
+        }
+        fprintf(f, "# %s (%s, %lu s apres le demarrage)\n", why, when[0] ? when : "heure inconnue",
+                (unsigned long)zigate_uptime_s());
+        for (int i = 0; i < c.n; i++) fprintf(f, "%s\n", c.buf + (size_t)i * ZIGATE_CONSOLE_LINE_LEN);
+        fclose(f);
+        ESP_LOGI(TAG, "%d dernieres trames enregistrees dans %s", c.n, ZH_SNAPSHOT_PATH);
+    }
+    free(c.buf);
+}
 
 void zigate_health_set_restart_cb(void (*cb)(void)) { s_restart_cb = cb; }
 void zigate_health_set_event_cb(void (*cb)(zh_event_t, const char *)) { s_event_cb = cb; }
@@ -82,6 +174,7 @@ static void enter_mute(uint32_t now, const zigate_link_stats_t *ls)
     // sans ZiGate (ou ZiGate pas encore programmee) : rien a signaler
     bool known = g_zigate_coord.frames_rx > 0 || zigate_devices_count() > 0;
     s_signalled = known;
+    if (known) save_snapshot("Clé Zigbee muette", g_zigate_coord.frames_rx > 0);
     if (known) emit(ZH_EV_MUTE, msg);
     else ESP_LOGI(TAG, "%s (aucun appareil, non signale)", msg);
 }
@@ -95,6 +188,58 @@ static void hard_reset(uint32_t now)
     zigate_reset();                         // reset, attente du demarrage
     if (s_restart_cb) s_restart_cb();       // reseau, LED, version
     s_probe_s = now;
+}
+
+/**
+ * Reseau sourd (#156) : la ZiGate repond, mais plus aucun appareil depuis
+ * ZH_DEAF_S alors que les envois vers plusieurs appareils echouent. Seule une
+ * coupure d'alimentation l'a relancee chez lboue (redemarrage logiciel sans
+ * effet) : reset materiel sur la Pro, sinon l'utilisateur est prevenu.
+ */
+static void deaf_tick(uint32_t now)
+{
+    const uint32_t dev_last = s_dev_rx_s;
+    char msg[200];
+    if (s_deaf) {
+        if (dev_last > s_deaf_quiet_since) {
+            s_deaf = false;
+            s_recoveries++;
+            snprintf(msg, sizeof(msg), "Réseau Zigbee de nouveau actif après %lu min sans appareil entendu%s",
+                     (unsigned long)((now - s_deaf_quiet_since) / 60),
+                     s_deaf_reset_done ? " (redémarrage matériel)" : "");
+            emit(ZH_EV_RECOVERED, msg);
+            return;
+        }
+        if (s_deaf_reset_done && !s_deaf_power_sent && now - s_deaf_s >= ZH_DEAF_S) {
+            s_deaf_power_sent = true;
+            emit(ZH_EV_RESET_FAILED, "Réseau Zigbee toujours muet après le redémarrage de la clé : coupez l'alimentation de la box quelques secondes");
+        }
+        return;
+    }
+    if (zigate_devices_count() == 0 || now - dev_last < ZH_DEAF_S) return;
+    if (s_dev_fails < ZH_DEAF_FAILS || s_fail_targets < ZH_DEAF_TARGETS) return;
+
+    s_deaf = true;
+    s_deaf_s = now;
+    s_deaf_quiet_since = dev_last;
+    s_deaf_reset_done = s_deaf_power_sent = false;
+    save_snapshot("Réseau Zigbee sourd", dev_last > 0);
+    const bool pro = board_has_zigate_isp();
+    const unsigned long mn = (unsigned long)((now - dev_last) / 60);
+    if (pro) {
+        snprintf(msg, sizeof(msg), "Réseau Zigbee muet : la clé répond mais n'entend plus aucun appareil depuis %lu min, redémarrage de la clé", mn);
+    } else {
+        snprintf(msg, sizeof(msg), "Réseau Zigbee muet : la clé répond mais n'entend plus aucun appareil depuis %lu min. S'ils sont bien alimentés, coupez l'alimentation de la box quelques secondes", mn);
+    }
+    emit(ZH_EV_DEAF, msg);
+    ESP_LOGW(TAG, "Reseau sourd : %lu echecs d'envoi vers %d appareils ou plus", (unsigned long)s_dev_fails, (int)s_fail_targets);
+    if (pro) {
+        s_deaf_reset_done = true;
+        zigate_console_printf("Réseau sourd : redémarrage matériel de la ZiGate");
+        zigate_reset();
+        if (s_restart_cb) s_restart_cb();
+        s_probe_s = now;
+    }
 }
 
 void zigate_health_tick(void)
@@ -116,6 +261,8 @@ void zigate_health_tick(void)
             s_probe_s = s_probe_start_s = now;
             s_dropped_at_probe = ls.dropped;
             zigate_get_version();
+        } else {
+            deaf_tick(now);                 // liaison bonne : le reseau, lui, entend-il ?
         }
         break;
 
@@ -189,6 +336,12 @@ void zigate_health_get(zigate_health_t *out)
     out->bytes_rx = ls.bytes_rx;
     out->bad_frames = ls.bad_frames;
     out->dropped = ls.dropped;
+    const uint32_t dev_last = s_dev_rx_s;
+    out->deaf = s_deaf;
+    out->deaf_for = s_deaf ? now - s_deaf_quiet_since : 0;
+    out->dev_rx_ago = now - dev_last;
+    out->dev_fails = s_dev_fails;
 }
 
 bool zigate_health_is_mute(void) { return s_state == ZH_MUTE; }
+bool zigate_health_is_deaf(void) { return s_deaf; }
