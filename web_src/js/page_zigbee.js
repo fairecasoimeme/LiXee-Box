@@ -140,8 +140,7 @@
             return '<option value="' + o[0] + '"' + (o[0] === g.startup ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select></div></div>';
     }
-    h += '<div class="d-flex justify-content-between align-items-center gap-2 pt-3" style="border-top:1px solid var(--bs-border-color-translucent)">' +
-      '<span class="small text-muted">Appliqu\u00e9 par la box elle-m\u00eame, m\u00eame page ferm\u00e9e.</span>' +
+    h += '<div class="d-flex justify-content-end pt-3" style="border-top:1px solid var(--bs-border-color-translucent)">' +
       '<button class="btn btn-primary btn-sm" id="pg-save">Enregistrer</button></div>';
     return h;
   }

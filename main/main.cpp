@@ -1284,6 +1284,7 @@ static void boot_reset_check(void)
 // Journal de debogage (addDebugLog de la LiXee-Box) : avec l'option Debug de
 // Config General, les avertissements et erreurs du firmware sont ecrits dans
 // /littlefs/debug/debug_JJ.log, prefixes de la date et de la memoire libre.
+// Plein (DBG_FILE_MAX), il devient debug_JJ_prec.log et un nouveau commence.
 // Le crochet de log ne fait que copier en RAM (il tourne dans toutes les
 // taches, dont celles a pile en PSRAM) ; la tache principale ecrit en flash.
 // ============================================================================
@@ -1374,7 +1375,15 @@ static void debug_log_flush(void)
     snprintf(stamp, sizeof(stamp), "%02d/%02d/%04d %02d:%02d", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900,
              lt.tm_hour, lt.tm_min);
     struct stat st;
-    if (stat(path, &st) == 0 && st.st_size > DBG_FILE_MAX) remove(path);   // fichier du jour plein
+    if (stat(path, &st) == 0 && st.st_size > DBG_FILE_MAX) {
+        // Fichier du jour plein : garde sous debug_JJ_prec.log (le precedent
+        // est remplace). Il etait efface : un message repete chaque minute
+        // faisait perdre ce qui precedait une panne (#156)
+        char prev[48];
+        snprintf(prev, sizeof(prev), "/littlefs/debug/debug_%02d_prec.log", lt.tm_mday);
+        remove(prev);
+        if (rename(path, prev) != 0) remove(path);
+    }
     FILE *f = fopen(path, "a");
     if (!f) return;
     // Une ligne par message : "[date] : Free Mem RAM : x / Free Mem PSRAM : y / Err :message"
