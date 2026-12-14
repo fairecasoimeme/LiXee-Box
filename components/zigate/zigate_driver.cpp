@@ -347,8 +347,18 @@ esp_err_t zigate_send_packet(const zigate_packet_t *pkt)
     return ret;
 }
 
+static zigate_command_prepare_t s_prepare;
+
+void zigate_set_command_prepare(zigate_command_prepare_t cb) { s_prepare = cb; }
+
 esp_err_t zigate_send_command(uint16_t cmd, const uint8_t *data, uint16_t len)
 {
+    if (s_prepare && data && !s_uart_suspended && data[0] == 0x02) {      // adresse courte
+        const uint16_t sa = (uint16_t)((data[1] << 8) | data[2]);
+        if (cmd == ZIGATE_CMD_ONOFF && len == 6) s_prepare(sa, data[4], 0x0006);
+        else if (cmd == ZIGATE_CMD_RAW_APS && len > 7 && data[5] == 0xFC && data[6] == 0x41)
+            s_prepare(sa, data[4], 0xFC41);
+    }
     // Rejeter plutot que de construire un paquet annoncant un payload
     // plus grand que celui reellement copie.
     if (len > sizeof(s_tx_pkt.payload)) {

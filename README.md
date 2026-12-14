@@ -1227,7 +1227,7 @@ Tout appareil Zigbee utilisant les clusters On/Off (0x0006) et optionnellement E
 
 | Marque | Modèles | Mesure énergie | Notes | Template | Testé |
 |--------|---------|:--------------:|-------|:--------:|:-----:|
-| **Legrand** | Contacteur (DIN) | ✅ | Puissance, tension, courant, conso. Modes : Auto / Force ON / Force OFF | 📋 | ✅ |
+| **Legrand** | Contacteur (DIN) | Puissance | ON / OFF : commandé par la box. AUTO : suit le contact heures creuses du compteur (bornes C1/C2) ; FORCE ON / FORCE OFF : forçage dans ce mode. La box change de mode toute seule. Pas de compteur d'énergie | 📋 | ✅ |
 | **NodOn** | SIN-4-1-20 | ❌ | Module multifonction 16A, contact sec, On/Off simple | 📋 | ✅ |
 | **Aqara** | T2 double relais (lumi.switch.acn047) | ✅ | Deux canaux L1 / L2 (marche / arrêt et état de chaque canal), puissance, consommation, tension. Dans Matter, une seule voie est publiée | 📋 | |
 

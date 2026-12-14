@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "device_setup.cpp"
+        "legrand_contactor.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES

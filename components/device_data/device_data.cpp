@@ -1961,6 +1961,20 @@ size_t device_data_format_state(uint64_t ieee_addr, const devdata_template_state
     // Copie locale : la valeur peut etre reecrite par la tache ZiGate pendant le formatage
     char hex[DEVDATA_VALUE_LEN];
     strlcpy(hex, a->value, sizeof(hex));
+    // Contacteur Legrand : mode et choix en clair (valeurs : legrand_contactor.h)
+    if (state->manufacturer_code == 0x1021 && state->attribute == 0x0000 && hex[0] &&
+        (state->cluster == 0xFC01 || state->cluster == 0xFC41)) {
+        static const char *const AUTO_TXT[4] = { "Arrêt forcé", "Marche forcée", "Automatique",
+                                                 "Marche jusqu'à la prochaine bascule" };
+        long v = strtol(hex, NULL, 16);
+        const char *txt = NULL;
+        if (state->cluster == 0xFC01) txt = v == 3 ? "Commandé par la box" : v == 4 ? "Heures creuses du compteur" : NULL;
+        else if (v >= 0 && v < 4) txt = AUTO_TXT[v];
+        if (txt) {
+            strlcpy(out, txt, out_len);
+            return strlen(out);
+        }
+    }
     return device_data_format_value(state->cluster, state->attribute, hex, a->type,
                                     state->type, state->coefficient, out, out_len);
 }

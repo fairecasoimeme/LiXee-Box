@@ -13,7 +13,18 @@
           "poll": 1
         },
         {
-          "name": "Etat contacteur",
+          "name": "Mode",
+          "cluster": "FC01",
+          "attribut": 0,
+          "manufacturerSpecific": "0x1021",
+          "mqtt_device_class": null,
+          "mqtt_icon": "cog",
+          "mqtt_state_class": null,
+          "visible": 1,
+          "poll": 10
+        },
+        {
+          "name": "Entrée heures creuses (C1/C2)",
           "cluster": "000F",
           "attribut": 85,
           "mqtt_device_class": null,
@@ -23,7 +34,7 @@
           "poll": 10
         },
         {
-          "name": "Statut Auto",
+          "name": "Choix en mode heures creuses",
           "cluster": "FC41",
           "attribut": 0,
           "manufacturerSpecific": "0x1021",
@@ -34,7 +45,7 @@
           "poll": 10
         },
         {
-          "name": "Etat Auto On/Off",
+          "name": "Sortie en mode heures creuses",
           "cluster": "FC41",
           "attribut": 1,
           "manufacturerSpecific": "0x1021",
@@ -79,22 +90,9 @@
           "type": "numeric",
           "visible": 1,
           "unit": "mA"
-        },
-        {
-          "name": "Consommation",
-          "cluster": "0702",
-          "attribut": 0,
-          "mqtt_device_class": "energy",
-          "mqtt_icon": "transmission-tower",
-          "mqtt_state_class": "total_increasing",
-          "type": "numeric",
-          "visible": 1,
-          "coefficient": 10,
-          "jauge": "text",
-          "unit": "Wh"
         }
       ],
-      "bind": "6;15;1794;2820;64577",
+      "bind": "6;15;2820;64577",
       "report": [
         {
           "cluster": "0006",
@@ -115,18 +113,9 @@
           "change": 1
         },
         {
-          "cluster": "0702",
-          "attribut": 0,
-          "type": 37,
-          "min": 60,
-          "max": 300,
-          "timeout": 0,
-          "change": 1
-        },
-        {
           "cluster": "0B04",
           "attribut": 1291,
-          "type": 37,
+          "type": 41,
           "min": 10,
           "max": 60,
           "timeout": 0,
@@ -199,7 +188,7 @@
           "endpoint": 1,
           "cluster": "FC41",
           "manufacturerSpecific": "0x1021",
-          "value": 2,
+          "value": 1,
           "visible": 1
         },
         {
@@ -208,7 +197,7 @@
           "endpoint": 1,
           "cluster": "FC41",
           "manufacturerSpecific": "0x1021",
-          "value": 1,
+          "value": 2,
           "visible": 1
         },
         {

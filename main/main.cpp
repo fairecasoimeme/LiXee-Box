@@ -39,6 +39,7 @@
 #include "cluster_handlers.h"
 #include "poll_engine.h"
 #include "device_setup.h"
+#include "legrand_contactor.h"
 #include "ntp_sync.h"
 #include "mqtt_manager.h"
 #include "energy_history.h"
@@ -726,6 +727,13 @@ static void on_zigbee_attribute_report(const zigate_attribute_report_t *report)
     sonoff_pm_report(report);
     tuya_meter_energy_report(report);
 
+    // Contacteur Legrand en mode heures creuses : 0006/0 est remplace par
+    // l'etat de la sortie (FC41/1), et suit chaque rapport de celle-ci
+    static zigate_attribute_report_t real;             // tache de traitement ZiGate seule
+    const bool fix = legrand_contactor_real_onoff(report, &real);
+    const bool extra = fix && report->cluster_id != 0x0006;
+    if (fix && !extra) report = &real;
+
     // SONOFF SNZB-01M (4 boutons) : FC12/0000 depuis l'endpoint du bouton, type
     // d'appui en valeur (1 simple, 2 double, 3 long, 4 triple). Action unique au
     // format de Zigbee2MQTT ("double_button_2"), rangee en texte sous FC12/0000
@@ -795,6 +803,8 @@ static void on_zigbee_attribute_report(const zigate_attribute_report_t *report)
 
     // Propager vers Matter
     matter_device_manager_handle_zigbee_report(report);
+
+    if (extra) on_zigbee_attribute_report(&real);       // etat On/Off deduit de la sortie
 }
 
 /**
@@ -1804,6 +1814,7 @@ extern "C" void app_main(void)
     rules_init();               // regles et groupes d'actions (lit rules.json, actiongroups.json)
     rules_set_command_executor(rules_zigbee_exec);
     zigate_actions_set_setpoint_source(hvac_setpoint_source);
+    legrand_contactor_init();   // mode du contacteur change avant la commande qui le demande
     rules_set_notify_cb(rules_notify);
     // water_heater_init() avant thermostat_init() : sa file doit exister pour
     // entrer dans le queue set construit par thermostat_init() (pas de tache

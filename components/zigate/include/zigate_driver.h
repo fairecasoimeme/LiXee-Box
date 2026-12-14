@@ -168,6 +168,16 @@ esp_err_t zigate_send_packet(const zigate_packet_t *pkt);
 esp_err_t zigate_send_command(uint16_t cmd, const uint8_t *data, uint16_t len);
 
 /**
+ * Appele juste avant l'emission d'une commande On/Off (0x0092, cluster 0x0006)
+ * ou d'une trame brute vers le cluster Legrand 0xFC41, quel que soit
+ * l'appelant : le rappel peut emettre la commande qui doit passer avant
+ * (mode du contacteur Legrand). Appele hors verrou d'emission, dans la tache
+ * de l'appelant ; il ne doit ni bloquer ni emettre lui-meme ces deux commandes.
+ */
+typedef void (*zigate_command_prepare_t)(uint16_t short_addr, uint8_t endpoint, uint16_t cluster);
+void zigate_set_command_prepare(zigate_command_prepare_t cb);
+
+/**
  * Execute fn(arg) sur la tache de traitement des trames ("zigate_proc"),
  * dans l'ordre des trames deja recues. Sert a serialiser avec les callbacks
  * ZiGate (depart d'un appareil, rapports d'attributs...) une operation qui
