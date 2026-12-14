@@ -180,6 +180,69 @@ esp_err_t matter_device_manager_set_excluded(uint64_t ieee, bool excluded)
 }
 
 static void replay_stored_values(bridge_device_mapping_t *m);
+static void apply_link(bridge_device_mapping_t *m, const matter_link_t *l, double raw);
+static void grid_replay(void);
+
+// ============================================================================
+// Intensite carbone sur l'endpoint du ZLinky (issue #162)
+//
+// Electrical Grid Conditions decrit le reseau en amont du point de livraison :
+// sa place est sur l'endpoint Electrical Utility Meter. Avec un ZLinky, la
+// valeur du paquet Intensite carbone y est donc publiee et le paquet n'a plus
+// son propre endpoint "tarif". Choix fait au demarrage, avant de creer les
+// endpoints : ajoute ensuite, le paquet garde son endpoint jusqu'au prochain.
+// ============================================================================
+
+static uint64_t s_grid_src, s_grid_host;     // 0 : pas de report
+static matter_link_t s_grid_link;            // liaison retiree du profil de la source
+static bool s_grid_link_ok;
+
+void matter_device_manager_set_grid_route(uint64_t source, uint64_t host)
+{
+    map_lock();
+    s_grid_src = host ? source : 0;
+    s_grid_host = source ? host : 0;
+    s_grid_link_ok = false;
+    map_unlock();
+}
+
+/** Ajuste un profil construit : cluster ajoute au ZLinky, retire a la source (NULL si elle n'a plus rien). */
+static matter_profile_t *grid_adjust(uint64_t ieee, matter_profile_t *p)
+{
+    if (!p || !s_grid_src) return p;
+    if (ieee == s_grid_host) {
+        if (p->zlinky && (p->caps & MCAP_ENERGY)) p->caps |= MCAP_GRID_CONDITIONS;
+    } else if (ieee == s_grid_src && (p->caps & MCAP_GRID_CONDITIONS)) {
+        int j = 0;
+        for (int i = 0; i < p->link_count; i++) {
+            if (p->links[i].target == ML_GRID_CARBON) {
+                s_grid_link = p->links[i];
+                s_grid_link_ok = true;
+            } else {
+                p->links[j++] = p->links[i];
+            }
+        }
+        p->link_count = j;
+        p->caps &= ~MCAP_GRID_CONDITIONS;
+        if (!p->caps) {
+            free(p);
+            return NULL;
+        }
+    }
+    return p;
+}
+
+/** Endpoint du ZLinky qui porte le cluster, NULL s'il n'est pas (encore) cree. */
+static bridge_device_mapping_t *grid_host_mapping(void)
+{
+    if (!s_grid_host || !s_grid_link_ok) return NULL;
+    for (int i = 0; i < s_mapping_count; i++) {
+        bridge_device_mapping_t *m = &s_mappings[i];
+        if (m->active && m->zigbee_ieee == s_grid_host && !m->zb_ep && m->profile &&
+            (m->profile->caps & MCAP_GRID_CONDITIONS)) return m;
+    }
+    return NULL;
+}
 
 // Role de l'index d'energie d'un appareil (config Energie), voir matter_profile.h
 static matter_meter_role_t meter_role(uint64_t ieee)
@@ -344,6 +407,7 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
     matter_profile_t *profile = matter_profile_build(device_data_get_template(zigbee_dev->ieee_addr),
                                                      zigbee_dev->model, zigbee_dev->device_id,
                                                      meter_role(zigbee_dev->ieee_addr));
+    profile = grid_adjust(zigbee_dev->ieee_addr, profile);
 
     // Creer l'endpoint Matter
     const char *label = zigbee_dev->alias[0] ? zigbee_dev->alias : zigbee_dev->model;
@@ -583,7 +647,7 @@ bool matter_device_manager_nothing_to_bridge(uint64_t ieee, const char *model)
     if (model && strncmp(model, "ZLinky", 6) == 0) return false;
     const devdata_template_t *t = device_data_get_template(ieee);
     if (!t || !t->loaded) return false;             // pas encore charge : on ne sait pas
-    matter_profile_t *p = matter_profile_build(t, model, 0, meter_role(ieee));
+    matter_profile_t *p = grid_adjust(ieee, matter_profile_build(t, model, 0, meter_role(ieee)));
     if (!p) return true;
     free(p);
     return false;
@@ -599,6 +663,10 @@ int matter_device_manager_map_lora_device(uint64_t ieee, const char *model,
     matter_profile_t *profile = matter_profile_build(device_data_get_template(ieee), model, 0,
                                                      meter_role(ieee));
     bool zlinky = model && strncmp(model, "ZLinky", 6) == 0;
+    map_lock();
+    profile = grid_adjust(ieee, profile);
+    if (ieee == s_grid_src) grid_replay();       // valeur connue, vers l'endpoint du ZLinky
+    map_unlock();
     if (!profile && !zlinky) return -1;
 
     map_lock();
@@ -1023,6 +1091,48 @@ void matter_device_manager_tariff_calendar_tick(void)
  * restait sans valeur jusqu'au rapport suivant de l'appareil (index du ZLinky
  * rapportes toutes les 5 min, et pas du tout s'ils ne changent pas).
  */
+/** Derniere valeur rangee (hexadecimal, octets dans l'ordre des rapports). */
+static bool stored_raw(uint64_t ieee, uint16_t cluster, uint16_t attr, double *raw)
+{
+    const devdata_attr_t *a = device_data_get_attr(ieee, cluster, attr);
+    if (!a || !a->value[0]) return false;
+    uint8_t data[16];
+    size_t n = strlen(a->value) / 2;
+    if (n == 0 || n > sizeof(data)) return false;
+    for (size_t k = 0; k < n; k++) {
+        char hx[3] = { a->value[2 * k], a->value[2 * k + 1], 0 };
+        char *end;
+        data[k] = (uint8_t)strtoul(hx, &end, 16);
+        if (*end != '\0') return false;
+    }
+    return matter_profile_raw_value(data, (uint16_t)n, a->type, raw);
+}
+
+/** Intensite carbone connue, publiee sur l'endpoint du ZLinky (verrou des mappings tenu). */
+static void grid_replay(void)
+{
+    bridge_device_mapping_t *m = grid_host_mapping();
+    double raw;
+    if (m && stored_raw(s_grid_src, s_grid_link.cluster, s_grid_link.attr, &raw)) apply_link(m, &s_grid_link, raw);
+}
+
+bool matter_device_manager_route_grid_report(uint64_t ieee, const zigate_attribute_report_t *report)
+{
+    if (!ieee || ieee != s_grid_src || matter_device_manager_is_excluded(ieee)) return false;
+    bool done = false;
+    map_lock();
+    if (s_grid_link_ok && report->cluster_id == s_grid_link.cluster && report->attr_id == s_grid_link.attr) {
+        bridge_device_mapping_t *m = grid_host_mapping();
+        double raw;
+        if (m && matter_profile_raw_value(report->data, report->data_len, report->attr_type, &raw)) {
+            apply_link(m, &s_grid_link, raw);
+            done = true;
+        }
+    }
+    map_unlock();
+    return done;
+}
+
 static void replay_stored_values(bridge_device_mapping_t *m)
 {
     const matter_profile_t *p = m->profile;
@@ -1048,23 +1158,10 @@ static void replay_stored_values(bridge_device_mapping_t *m)
         const matter_link_t *l = &p->links[i];
         // Evenements de bouton : un appui passe ne se rejoue pas
         if (l->target == ML_SWITCH_PRESS || l->target == ML_SWITCH_MULTI) continue;
-        const devdata_attr_t *a = device_data_get_attr(m->zigbee_ieee, l->cluster, l->attr);
-        if (!a || !a->value[0]) continue;
-        // Valeur rangee en hexadecimal, octets dans l'ordre des rapports
-        uint8_t data[16];
-        size_t n = strlen(a->value) / 2;
-        if (n == 0 || n > sizeof(data)) continue;
-        bool ok = true;
-        for (size_t k = 0; k < n && ok; k++) {
-            char hx[3] = { a->value[2 * k], a->value[2 * k + 1], 0 };
-            char *end;
-            data[k] = (uint8_t)strtoul(hx, &end, 16);
-            ok = (*end == '\0');
-        }
         double raw;
-        if (!ok || !matter_profile_raw_value(data, (uint16_t)n, a->type, &raw)) continue;
-        apply_link(m, l, raw);
+        if (stored_raw(m->zigbee_ieee, l->cluster, l->attr, &raw)) apply_link(m, l, raw);
     }
+    if (m->zigbee_ieee == s_grid_host) grid_replay();
 }
 
 /**

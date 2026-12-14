@@ -173,6 +173,15 @@ bool matter_device_manager_is_excluded(uint64_t ieee);
  */
 bool matter_device_manager_nothing_to_bridge(uint64_t ieee, const char *model);
 
+/**
+ * Intensite carbone du paquet "source" publiee sur l'endpoint du ZLinky
+ * "host" (issue #162). A appeler au demarrage, avant de creer les
+ * endpoints ; 0 pour l'un des deux : le paquet garde son propre endpoint.
+ */
+void matter_device_manager_set_grid_route(uint64_t source, uint64_t host);
+/** Rapport de la source : true s'il a ete publie sur l'endpoint du ZLinky. */
+bool matter_device_manager_route_grid_report(uint64_t ieee, const zigate_attribute_report_t *report);
+
 /** Liste des appareils retires, a liberer par free() (tableau JSON d'IEEE). */
 char *matter_device_manager_excluded_json(void);
 

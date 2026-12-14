@@ -249,6 +249,47 @@ static bool ip_map_to_matter(const ipdev_info_t *info)
     return true;
 }
 
+/** ZLinky connu de la box (Zigbee actif ou LoRa identifie) et expose a Matter. */
+static bool zlinky_for_matter(uint64_t ieee, const lora_emitter_info_t *lem, int nlem)
+{
+    if (!ieee || matter_device_manager_is_excluded(ieee)) return false;
+    const zigate_device_t *dev = zigate_devices_find_by_ieee(ieee);
+    if (dev && dev->active) return strncmp(dev->model, "ZLinky", 6) == 0;
+    for (int i = 0; i < nlem; i++)
+        if (lem[i].ieee == ieee && lem[i].identified) return strncmp(lem[i].model, "ZLinky", 6) == 0;
+    return false;
+}
+
+/**
+ * Intensite carbone (Electrical Grid Conditions) sur l'endpoint du ZLinky
+ * principal, celui de Config Energie, sinon le premier trouve (issue #162).
+ * Avant la creation des endpoints. Sans ZLinky : endpoint propre au paquet.
+ */
+static void matter_grid_route_setup(void)
+{
+    uint64_t src = 0;
+    for (int i = 0; i < ip_devices_count() && !src; i++) {
+        ipdev_info_t ip;
+        if (ip_devices_get(i, &ip) && ip_devices_has_cluster(ip.ieee, 0x00A0) &&
+            !matter_device_manager_is_excluded(ip.ieee)) src = ip.ieee;
+    }
+    if (!src) return;
+    lora_emitter_info_t lem[LORA_MAX_EMITTERS];
+    const int nlem = lora_get_emitters(lem, LORA_MAX_EMITTERS);
+    uint64_t host = strtoull(cfg_get_general()->zlinky, NULL, 16);
+    if (!zlinky_for_matter(host, lem, nlem)) {
+        host = 0;
+        for (int i = 0; i < zigate_devices_count() && !host; i++) {
+            const zigate_device_t *dev = zigate_devices_get(i);
+            if (dev && zlinky_for_matter(dev->ieee_addr, lem, nlem)) host = dev->ieee_addr;
+        }
+        for (int i = 0; i < nlem && !host; i++)
+            if (zlinky_for_matter(lem[i].ieee, lem, nlem)) host = lem[i].ieee;
+    }
+    matter_device_manager_set_grid_route(src, host);
+    if (host) ESP_LOGI(TAG, "Intensite carbone : publiee sur l'endpoint Matter du ZLinky %016llX", (unsigned long long)host);
+}
+
 /** Commande d'un controleur Matter vers un appareil IP. */
 static esp_err_t on_matter_ext_cmd(uint64_t ieee, int command, uint8_t endpoint, int32_t value)
 {
@@ -827,6 +868,7 @@ static void on_ip_report(const ipdev_report_t *r)
     // Matter : appareil ponte a son premier releve s'il a ete ajoute apres le
     // demarrage ; un echec n'est retente qu'apres 60 s
     if (!matter_enabled || !matter_bridge_is_started()) return;
+    if (matter_device_manager_route_grid_report(r->ieee, &rep)) return;   // intensite carbone : endpoint du ZLinky
     ipdev_info_t info;
     if (!ip_devices_find(r->ieee, &info)) return;
     if (!matter_device_manager_get_mapping_by_ieee(r->ieee)) {
@@ -1974,6 +2016,7 @@ extern "C" void app_main(void)
             // attributs Matter de l'endpoint (voir matter_profile.h).
             // Les voies des appareils multi-voies viennent apres tous les
             // appareils : une box pleine garde ses appareils d'avant la 3.4
+            matter_grid_route_setup();
             matter_device_manager_defer_ways(true);
             for (int i = 0; i < zigate_devices_count(); i++) {
                 zigate_device_t *dev = zigate_devices_get(i);
