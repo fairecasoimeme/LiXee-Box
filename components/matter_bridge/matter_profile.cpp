@@ -431,6 +431,24 @@ static bool target_is_single(uint8_t t)
     }
 }
 
+// Mesures electriques instantanees : une valeur par phase et par endpoint
+// Matter (les index d'energie, eux, sont distincts par attribut)
+static bool target_is_elec_measure(uint8_t t)
+{
+    switch (t) {
+    case ML_EL_ACTIVE_POWER:
+    case ML_EL_TOTAL_ACTIVE:
+    case ML_EL_APPARENT_POWER:
+    case ML_EL_TOTAL_APPARENT:
+    case ML_EL_VOLTAGE:
+    case ML_EL_CURRENT:
+    case ML_EL_POWER_FACTOR:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Classe une ligne d'etat d'apres son attribut reel. Ligne propre a un
 // endpoint ("endpoint": 3) : cle composee 0x3000 | attribut, sinon jamais
 // reconnue (0402/0x3000 n'est pas une temperature) ; la liaison garde la cle
@@ -524,6 +542,21 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
                 }
             }
         }
+        // Mesure electrique (hors index d'energie) : une source par phase.
+        // Toutes les lignes en W d'un appareil IP (sortie, MPPT, charge,
+        // decharge...) tombaient sur ActivePower et s'ecrasaient a chaque
+        // releve ; la premiere ligne du template est la mesure exposee.
+        if (!dup && target_is_elec_measure(c.target)) {
+            const uint8_t ph = c.phase ? c.phase : 1;
+            for (int k = 0; k < p->link_count && !dup; k++) {
+                const matter_link_t *o = &p->links[k];
+                if (o->target == c.target && (o->phase ? o->phase : 1) == ph) {
+                    ESP_LOGI(TAG, "'%s' : %s (phase %u) deja lie, ligne ignoree pour Matter",
+                             s->name, matter_link_target_name(c.target), (unsigned)ph);
+                    dup = true;
+                }
+            }
+        }
         if (dup) continue;
         if (p->link_count >= MATTER_PROFILE_MAX_LINKS) {
             ESP_LOGW(TAG, "Plus de %d liaisons : '%s' ignore", MATTER_PROFILE_MAX_LINKS, s->name);
@@ -542,6 +575,7 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
         l->write_type = (uint8_t)(s->type_writable > 0 ? s->type_writable : 0);
         l->mfr = s->manufacturer_code;
         l->scale = spec_scale(s->cluster, cs->attribute, s->coefficient);
+        if (s->matter_negate) l->scale = -l->scale;   // "matter": -1 (write_link divise aussi)
         l->unit_mul = (c.target == ML_EL_ENERGY && !unit_is_energy(s->unit)) ? 1.0f : unit_factor(s->unit);
     }
 

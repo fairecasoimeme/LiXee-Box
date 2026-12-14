@@ -706,9 +706,15 @@ static esp_err_t parse_template_json(devdata_template_t *tmpl, const char *json_
 
             // "matter": 0 (ou false) : valeur qui n'est pas une mesure (une
             // prevision...) et ne doit pas etre exposee au pont Matter, ou un
-            // controleur la prendrait pour une mesure reelle (issue #141)
+            // controleur la prendrait pour une mesure reelle (issue #141).
+            // "matter": -1 : exposee avec le signe inverse. Matter compte une
+            // puissance positive comme consommee : la sortie d'un onduleur ou
+            // d'une batterie vers la maison doit y etre negative.
             v = cJSON_GetObjectItem(state_obj, "matter");
-            if (v) s->no_matter = cJSON_IsFalse(v) || (cJSON_IsNumber(v) && v->valuedouble == 0);
+            if (v) {
+                s->no_matter = cJSON_IsFalse(v) || (cJSON_IsNumber(v) && v->valuedouble == 0);
+                s->matter_negate = cJSON_IsNumber(v) && v->valuedouble < 0;
+            }
 
             v = cJSON_GetObjectItem(state_obj, "writable");
             if (v) s->writable = cJSON_IsTrue(v);

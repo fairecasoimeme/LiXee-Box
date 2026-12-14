@@ -85,6 +85,7 @@ Même format que `data/tp/*.json`, pour que `device_data_load_template()`, la fi
 - **`default`** : valeur de l'appareil prise quand le chemin manque dans une réponse lue (avec `offset` et `scale` appliqués). Sans `default`, une mesure absente garde sa dernière valeur.
 - **`map`** : texte → nombre (`"ON"`/`"OFF"`, `true`/`false`).
 - **`"matter": 0`** : la valeur n'est jamais exposée au pont Matter. À mettre sur ce qui n'est pas une mesure, comme une prévision (paquet Prévision solaire) : un contrôleur Matter la prendrait pour une puissance ou une énergie réellement mesurées. Un appareil dont aucune valeur ne reste exposée n'est plus ponté au démarrage suivant. Valable aussi dans les templates Zigbee.
+- **`"matter": -1`** : la valeur est exposée avec le signe inversé. En Matter, une puissance positive est consommée et une puissance négative est produite. À mettre sur la sortie d'un onduleur ou d'une batterie vers la maison (Zendure `outputHomePower`), positive dans l'appareil et dans la box.
 - **Les actions reprennent les numéros de commande des templates Zigbee** (146 = On/Off, comme `16.json`...). Une règle, le délestage ou Matter qui demandent « Off » trouvent donc la même action, et seule l'exécution change (HTTP au lieu de radio).
 
 Templates du premier lot :

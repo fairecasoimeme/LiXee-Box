@@ -103,6 +103,7 @@ typedef struct {
     uint16_t poll;              // Periode de scrutation en MINUTES (0 = pas de poll)
     uint8_t  endpoint;          // Ligne propre a un endpoint (2..15), 0 = tout endpoint
     bool     no_matter;         // "matter": 0 : jamais liee au pont Matter (prevision...)
+    bool     matter_negate;     // "matter": -1 : signe inverse pour Matter (puissance produite)
 } devdata_template_state_t;
 
 /**
