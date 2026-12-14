@@ -144,12 +144,13 @@
   // ==========================================================================
   // PAGE : centre de notifications (/notifications LiXee-Box)
   // ==========================================================================
-  var ntPage = 1, ntPerPage = 10, ntHash = '';
+  var ntPage = 1, ntPerPage = 10, ntHash = '', ntAll = false;   // ntAll : toutes, sinon les non lues
 
   function pageNotifications() {
     ntHash = '';
     var p = App.params();
-    if (p.page) ntPage = Math.max(1, toInt(p.page, 1));
+    ntAll = p.all === '1';
+    ntPage = p.page ? Math.max(1, toInt(p.page, 1)) : 1;
     App.setContent(
       '<div class="container py-4" id="nt-root">' +
         '<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">' +
@@ -161,6 +162,10 @@
           '</div>' +
         '</div>' +
         '<div class="card shadow-sm"><div class="card-body">' +
+          '<div class="btn-group btn-group-sm mb-3" role="group" aria-label="Notifications affich&eacute;es">' +
+            '<button type="button" class="btn nt-view" data-all="0">Non lues</button>' +
+            '<button type="button" class="btn nt-view" data-all="1">Toutes</button>' +
+          '</div>' +
           '<div id="nt-list"><div class="text-center p-3"><div class="spinner-border" role="status"></div></div></div>' +
           '<div class="d-flex flex-wrap justify-content-between align-items-center mt-2 gap-2">' +
             '<small class="text-muted" id="nt-info"></small>' +
@@ -199,6 +204,12 @@
         .then(function() { ntLoad(true); refreshUnread(); },
               function(xhr) { App.showAlert(errText(xhr), 'danger'); });
     });
+    root.on('click', '.nt-view, .nt-view-all', function(e) {
+      e.preventDefault();
+      ntAll = $(this).hasClass('nt-view-all') || toInt($(this).data('all'), 0) === 1;
+      ntPage = 1;
+      ntLoad(true);
+    });
     root.on('click', '.nt-page', function(e) {
       e.preventDefault();
       var pg = toInt($(this).data('page'), 1);
@@ -236,18 +247,35 @@
     return h;
   }
 
+  // Non lues / Toutes : vue choisie en plein, nombres mis a jour a chaque lecture
+  function ntViewButtons(unread, count) {
+    $('#nt-root .nt-view').each(function() {
+      var isAll = toInt($(this).data('all'), 0) === 1, on = isAll === ntAll;
+      $(this).toggleClass('btn-primary', on).toggleClass('btn-outline-primary', !on).attr('aria-pressed', on ? 'true' : 'false');
+      if (count !== undefined) $(this).text(isAll ? 'Toutes (' + count + ')' : 'Non lues (' + unread + ')');
+    });
+  }
+
   // force : redessine meme si rien n'a change (rafraichissement periodique sinon)
   function ntLoad(force) {
-    $.getJSON('/api/notifications', { page: ntPage, limit: ntPerPage }, function(data) {
+    var all = ntAll, q = { page: ntPage, limit: ntPerPage };
+    if (!all) q.unread = 1;
+    ntViewButtons();
+    $.getJSON('/api/notifications', q, function(data) {
+      if (all !== ntAll) return;                     // vue changee entre-temps
       var list = (data && data.notifications) || [];
-      var total = (data && data.total) || 0;
+      var count = (data && data.total) || 0, unread = (data && data.unread) || 0;
+      var total = all ? count : unread;
+      ntViewButtons(unread, count);
       var pages = Math.max(1, Math.ceil(total / ntPerPage));
       if (ntPage > pages) { ntPage = pages; ntLoad(true); return; }
       var hash = JSON.stringify(data);
       if (!force && hash === ntHash) return;
       ntHash = hash;
       if (!list.length) {
-        $('#nt-list').html('<div class="alert alert-info mb-0">Aucune notification.</div>');
+        $('#nt-list').html(all || !count ? '<div class="alert alert-info mb-0">Aucune notification.</div>' :
+          '<div class="text-center text-muted py-4">Aucune notification non lue.<br>' +
+            '<a href="#" class="nt-view-all">Voir toutes les notifications (' + count + ')</a></div>');
       } else {
         var rows = '';
         for (var i = 0; i < list.length; i++) rows += ntRow(list[i]);
@@ -258,10 +286,11 @@
       }
       var start = total ? data.offset + 1 : 0;
       var end = Math.min(data.offset + list.length, total);
-      $('#nt-info').text(total ? ('Affichage ' + start + '-' + end + ' sur ' + total + ' notifications (' + (data.unread || 0) + ' non lues)') : '');
+      $('#nt-info').text(total ? ('Affichage ' + start + '-' + end + ' sur ' + total + (total > 1 ? ' notifications' : ' notification') +
+        (all ? ' (' + unread + (unread > 1 ? ' non lues)' : ' non lue)') : '')) : '');
       $('#nt-pages').html(ntPagination(total));
-      $('.AlertNotif').css('display', (data.unread || 0) > 0 ? 'inline-block' : 'none');
-      $('#notif-unread-badge').text(String(data.unread || 0)).toggle((data.unread || 0) > 0);
+      $('.AlertNotif').css('display', unread > 0 ? 'inline-block' : 'none');
+      $('#notif-unread-badge').text(unread > 99 ? '99+' : String(unread)).toggle(unread > 0);
     }).fail(function(xhr) {
       if (force) $('#nt-list').html('<div class="alert alert-danger mb-0">Erreur lors du chargement des notifications : ' + errText(xhr) + '</div>');
     });
@@ -615,6 +644,7 @@
     });
   }
 
+  App.refreshUnread = refreshUnread;       // tableau de bord Energie : apres « Vu » sur une alerte
   App.registerPage('notifications', pageNotifications);
   App.registerPage('configNotifications', pageConfigNotifications);
   // Email : non propose sur la LiXee-Box (la route reste "non disponible" d'app.js)

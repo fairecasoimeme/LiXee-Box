@@ -1617,10 +1617,11 @@ Les routes de l'API sont servies par la box : `http://<HOST>/api/...` en local, 
 | `/api/mcp`, `/api/mcp/...` | GET / POST | Assistants IA : état, jetons, révocation ; le serveur MCP lui-même répond sur `/mcp` | v3.4 |
 | **Alertes et notifications** | | | |
 | [`/api/alerts?since=`](#apialerts) | GET | 20 dernières alertes, lisibles sans être consommées | v2.26 |
-| `/api/notifications?page=&limit=` | GET | Notifications enregistrées (100 au plus), paginées | |
+| `/api/notifications?page=&limit=&unread=` | GET | Notifications enregistrées (100 au plus), paginées ; `unread=1` : non lues seulement | v3.5 |
 | `/api/notifications` | POST | Créer une notification (corps JSON : `title`, `message`, `type`) | |
 | `/api/notifications/read?id=` | PUT | Marquer une notification comme lue | |
 | `/api/notifications/read-all` | PUT | Tout marquer comme lu | |
+| `/api/notifications/alert-seen` | POST | « Vu » sur une alerte du tableau de bord Énergie : `{"alert":N}` (numéro donné par `/api/energy/advice`) ou `{"code":"alert.…"}` pour une alerte calculée, masquée jusqu'au lendemain | v3.5 |
 | `/api/notifications/delete?id=` | DELETE | Supprimer une notification | |
 | `/api/notifications/clear` | DELETE | Tout supprimer | |
 | `/api/notifications/stats` | GET | Nombre de notifications : total, lues, non lues | `/api/stats` |

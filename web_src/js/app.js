@@ -1034,10 +1034,25 @@
       var h = list.map(function(a) {
         var when = a.at ? ' <span class="small text-muted">' +
           new Date(a.at * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
-        return '<div class="alert alert-' + (ALERT_LEVELS[a.level] || 'info') + ' py-2 mb-2"><strong>' + escHtml(a.title) + '</strong>' +
-          when + (a.text ? '<div class="small">' + escHtml(a.text) + '</div>' : '') + '</div>';
+        // « Vu » : alerte de la box (numero) ou calculee (code) ; un danger calcule n'a pas de bouton
+        var key = a.alert ? ' data-alert="' + (parseInt(a.alert, 10) || 0) + '"' :
+          /^alert\.(tomorrow|yesterday)_/.test(a.code || '') ? ' data-code="' + escHtml(a.code) + '"' : '';
+        return '<div class="alert alert-' + (ALERT_LEVELS[a.level] || 'info') + ' py-2 mb-2 d-flex align-items-center gap-3"><div><strong>' +
+          escHtml(a.title) + '</strong>' + when + (a.text ? '<div class="small">' + escHtml(a.text) + '</div>' : '') + '</div>' +
+          (key ? '<button type="button" class="btn btn-sm ms-auto flex-shrink-0 energy-alert-seen"' + key +
+            ' style="color:inherit;border-color:currentColor" title="Ne plus afficher cette alerte">Vu</button>' : '') + '</div>';
       }).join('');
-      $('#energy-alerts').html(h + '<div class="text-end small"><a href="#notifications">Toutes les notifications ›</a></div>').show();
+      $('#energy-alerts').html(h + '<div class="text-end small"><a href="#notifications?all=1">Toutes les notifications ›</a></div>').show();
+      $('#energy-alerts').off('click.seen').on('click.seen', '.energy-alert-seen', function() {
+        var btn = $(this).prop('disabled', true), id = btn.data('alert');
+        postJSON('/api/notifications/alert-seen', id ? { alert: id } : { code: btn.data('code') }).then(function() {
+          if (window.LixeeApp.refreshUnread) window.LixeeApp.refreshUnread();
+          loadEnergyAlerts(gen);
+        }, function(xhr) {
+          btn.prop('disabled', false);
+          showAlert(escHtml(apiErrorText(xhr)), 'danger');
+        });
+      });
     });
   }
 

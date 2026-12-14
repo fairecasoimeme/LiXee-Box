@@ -122,18 +122,28 @@ int  notifications_unread(void);
  * JSON des notifications, plus recentes d'abord :
  * {"total":N,"unread":U,"offset":o,"limit":l,"page":p,"notifications":[{id,title,
  *  message,timeStamp,ts,type,viewed,alertType}]}
+ * unread_only : offset et limit portent sur les non lues ("total" reste le
+ * nombre de toutes les notifications).
  * Chaine allouee (PSRAM) a liberer par free(), NULL si memoire insuffisante.
  */
-char *notifications_list_json(int offset, int limit);
+char *notifications_list_json(int offset, int limit, bool unread_only = false);
 /** {"total","unread","read","maxCapacity","psramFree","psramTotal"} */
 char *notifications_stats_json(void);
 
 /**
  * Historique des 20 dernieres alertes (alertHistory de la LiXee-Box), en RAM :
- * {"alerts":[{id,ts,type,level,title,message,value,threshold}],"lastId":n}.
+ * {"alerts":[{id,ts,type,level,title,message,value,threshold,notif0,notif,seen}],
+ *  "lastId":n,"masked":{day,codes}}. seen : sa notification est lue ou supprimee.
  * @param since seules les alertes d'id superieur (0 : toutes)
  */
 char *notifications_alerts_json(uint32_t since);
+
+/** « Vu » sur une alerte du tableau de bord : elle et sa notification. false si inconnue. */
+bool notifications_alert_seen(uint32_t alert_id);
+
+/** « Vu » sur une alerte calculee (sans notification) : masquee jusqu'au lendemain. */
+void notifications_mask_computed(const char *code);
+bool notifications_computed_masked(const char *code);
 /** {"total","psramFree","notifications":[{index,id,title,viewed}]} */
 char *notifications_debug_json(void);
 /** Etat des envois : {"mail":{...},"webpush":{...},"queue":{...}} */

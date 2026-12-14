@@ -425,6 +425,8 @@ typedef struct {
     char     title[NOTIF_TITLE_LEN];
     char     msg[NOTIF_MSG_LEN];
     float    value, threshold;
+    uint32_t nid0, nid1;                    // notifications liees (premiere et derniere repetition)
+    bool     seen;                          // vue ou supprimee : plus montree au tableau de bord
 } alert_hist_t;
 static alert_hist_t *s_alerts = NULL;       // PSRAM, a la premiere alerte
 static int           s_alert_n = 0;
@@ -434,8 +436,46 @@ static int64_t       s_alert_dirty_since;
 #define ALERT_FILE   "/littlefs/hst/alerts.json"   // alertHistory.cpp de la Box
 #define ALERT_DEDUP_S 600                    // meme alerte ignoree pendant 10 min
 
+// Alertes calculees (energy_advice : sans notification) masquees par « Vu »
+// jusqu'au lendemain ; gardees dans ALERT_FILE
+#define MASK_MAX      8
+#define MASK_CODE_LEN 32
+static int  s_mask_day;                     // AAAAMMJJ local
+static int  s_mask_n;
+static char s_mask[MASK_MAX][MASK_CODE_LEN];
+
+static int local_ymd(void)
+{
+    time_t now = time(NULL);
+    struct tm t;
+    localtime_r(&now, &t);
+    return (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
+}
+
+/** Historique des alertes a ecrire (verrou pris). */
+static void alerts_mark_dirty(void)
+{
+    if (!s_alert_dirty) s_alert_dirty_since = esp_timer_get_time();
+    s_alert_dirty = true;
+}
+
+/**
+ * Notification lue ou supprimee (id 0 : toutes) : son alerte quitte le tableau
+ * de bord. Une alerte repetee en moins de 10 min compte sur la derniere
+ * notification. Verrou pris.
+ */
+static void alerts_seen_by_notif(uint32_t nid)
+{
+    for (int i = 0; s_alerts && i < s_alert_n; i++) {
+        alert_hist_t *a = &s_alerts[i];
+        if (a->seen || (nid && a->nid1 != nid)) continue;
+        a->seen = true;
+        alerts_mark_dirty();
+    }
+}
+
 static void alert_hist_add(const char *stamp, const char *alert_type, int level, const char *title,
-                           const char *msg, float value, float threshold)
+                           const char *msg, float value, float threshold, uint32_t nid)
 {
     if (!s_alerts) {
         s_alerts = (alert_hist_t *)heap_caps_calloc(ALERT_HIST_MAX, sizeof(alert_hist_t), MALLOC_CAP_SPIRAM);
@@ -444,9 +484,14 @@ static void alert_hist_add(const char *stamp, const char *alert_type, int level,
     // Doublon : meme titre et meme message il y a moins de 10 min (alertHistoryAdd)
     static int64_t s_last_add_us;
     if (s_alert_n > 0) {
-        const alert_hist_t *l = &s_alerts[s_alert_n - 1];
+        alert_hist_t *l = &s_alerts[s_alert_n - 1];
         if (!strcmp(l->title, title) && !strcmp(l->msg, msg) &&
-            esp_timer_get_time() - s_last_add_us < (int64_t)ALERT_DEDUP_S * 1000000) return;
+            esp_timer_get_time() - s_last_add_us < (int64_t)ALERT_DEDUP_S * 1000000) {
+            l->nid1 = nid;
+            l->seen = false;                // repetee : une nouvelle notification est non lue
+            alerts_mark_dirty();
+            return;
+        }
     }
     s_last_add_us = esp_timer_get_time();
     if (s_alert_n >= ALERT_HIST_MAX) {
@@ -463,8 +508,8 @@ static void alert_hist_add(const char *stamp, const char *alert_type, int level,
     copy_utf8(a->msg, msg, sizeof(a->msg));
     a->value = value;
     a->threshold = threshold;
-    if (!s_alert_dirty) s_alert_dirty_since = esp_timer_get_time();
-    s_alert_dirty = true;
+    a->nid0 = a->nid1 = nid;
+    alerts_mark_dirty();
 }
 
 /** Relit l'historique des alertes et le dernier numero (demarrage). */
@@ -500,7 +545,16 @@ static void alerts_load(void)
         if (cJSON_IsString(v = cJSON_GetObjectItem(o, "message"))) copy_utf8(a->msg, v->valuestring, sizeof(a->msg));
         if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "value"))) a->value = (float)v->valuedouble;
         if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "threshold"))) a->threshold = (float)v->valuedouble;
+        if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "notif0"))) a->nid0 = (uint32_t)v->valuedouble;
+        if (cJSON_IsNumber(v = cJSON_GetObjectItem(o, "notif"))) a->nid1 = (uint32_t)v->valuedouble;
+        a->seen = cJSON_IsTrue(cJSON_GetObjectItem(o, "seen"));
         if (a->id > last) last = a->id;
+    }
+    const cJSON *mk = cJSON_GetObjectItem(doc, "masked"), *md = cJSON_GetObjectItem(mk, "day");
+    s_mask_day = cJSON_IsNumber(md) ? md->valueint : 0;
+    s_mask_n = 0;
+    cJSON_ArrayForEach(o, cJSON_GetObjectItem(mk, "codes")) {
+        if (cJSON_IsString(o) && s_mask_n < MASK_MAX) strlcpy(s_mask[s_mask_n++], o->valuestring, MASK_CODE_LEN);
     }
     const cJSON *li = cJSON_GetObjectItem(doc, "lastId");
     if (cJSON_IsNumber(li) && (uint32_t)li->valuedouble > last) last = (uint32_t)li->valuedouble;
@@ -529,11 +583,74 @@ char *notifications_alerts_json(uint32_t since)
         nbuf_json_str(&b, a->title);
         nbuf_str(&b, ",\"message\":");
         nbuf_json_str(&b, a->msg);
-        nbuf_printf(&b, ",\"value\":%.2f,\"threshold\":%.2f}", (double)a->value, (double)a->threshold);
+        nbuf_printf(&b, ",\"value\":%.2f,\"threshold\":%.2f", (double)a->value, (double)a->threshold);
+        nbuf_printf(&b, ",\"notif0\":%lu,\"notif\":%lu,\"seen\":%s}", (unsigned long)a->nid0,
+                    (unsigned long)a->nid1, a->seen ? "true" : "false");
+    }
+    nbuf_printf(&b, "],\"lastId\":%lu", (unsigned long)last);
+    if (s_mask_n) {
+        nbuf_printf(&b, ",\"masked\":{\"day\":%d,\"codes\":[", s_mask_day);
+        for (int i = 0; i < s_mask_n; i++) {
+            if (i) nbuf_add(&b, ",", 1);
+            nbuf_json_str(&b, s_mask[i]);
+        }
+        nbuf_str(&b, "]}");
     }
     unlock();
-    nbuf_printf(&b, "],\"lastId\":%lu}", (unsigned long)last);
+    nbuf_add(&b, "}", 1);
     return nbuf_finish(&b);
+}
+
+bool notifications_alert_seen(uint32_t alert_id)
+{
+    if (!s_items || !alert_id) return false;
+    bool found = false;
+    lock();
+    for (int i = 0; s_alerts && i < s_alert_n && !found; i++) {
+        alert_hist_t *a = &s_alerts[i];
+        if (a->id != alert_id) continue;
+        found = true;
+        if (!a->seen) {
+            a->seen = true;
+            alerts_mark_dirty();
+        }
+        // Notification liee, et ses repetitions de moins de 10 min
+        for (int k = 0; a->nid1 && k < s_count; k++) {
+            notif_entry_t *e = &s_items[k];
+            if (e->viewed || e->id < a->nid0 || e->id > a->nid1) continue;
+            if (strcmp(e->title, a->title) || strcmp(e->msg, a->msg)) continue;
+            e->viewed = 1;
+            mark_dirty();
+        }
+    }
+    unlock();
+    return found;
+}
+
+void notifications_mask_computed(const char *code)
+{
+    if (!s_items || !code || !code[0]) return;
+    int day = local_ymd();
+    lock();
+    if (s_mask_day != day) { s_mask_day = day; s_mask_n = 0; }
+    bool known = false;
+    for (int i = 0; i < s_mask_n && !known; i++) known = !strcmp(s_mask[i], code);
+    if (!known && s_mask_n < MASK_MAX) {
+        strlcpy(s_mask[s_mask_n++], code, MASK_CODE_LEN);
+        alerts_mark_dirty();
+    }
+    unlock();
+}
+
+bool notifications_computed_masked(const char *code)
+{
+    if (!s_items || !code || !code[0]) return false;
+    int day = local_ymd();
+    bool masked = false;
+    lock();
+    for (int i = 0; s_mask_day == day && i < s_mask_n && !masked; i++) masked = !strcmp(s_mask[i], code);
+    unlock();
+    return masked;
 }
 
 void notifications_tick(void)
@@ -548,18 +665,17 @@ void notifications_tick(void)
     if (due) notifications_flush();
     if (alerts_due) {
         // Historique des alertes (et dernier numero) : tache principale
+        // Drapeau efface avant la copie : un changement fait pendant l'ecriture est garde
+        lock();
+        s_alert_dirty = false;
+        unlock();
         char *js = notifications_alerts_json(0);
-        if (js) {
+        if (!js || cfg_write_file(ALERT_FILE, js) != ESP_OK) {
             lock();
-            s_alert_dirty = false;
+            alerts_mark_dirty();
             unlock();
-            if (cfg_write_file(ALERT_FILE, js) != ESP_OK) {
-                lock();
-                s_alert_dirty = true;
-                unlock();
-            }
-            free(js);
         }
+        free(js);
     }
 }
 
@@ -626,7 +742,7 @@ uint32_t notifications_add_alert(const char *title, const char *message, int typ
     copy_utf8(e->msg, message ? message : "", sizeof(e->msg));
     if (alert_type) strlcpy(e->alert, alert_type, sizeof(e->alert));
     uint32_t id = e->id;
-    if (alert_type) alert_hist_add(stamp, alert_type, type, title, message ? message : "", value, threshold);
+    if (alert_type) alert_hist_add(stamp, alert_type, type, title, message ? message : "", value, threshold, id);
 
     // File /poll (LiXee-Assist) : la plus ancienne part si elle est pleine,
     // comme notifList->shift() + push()
@@ -681,6 +797,7 @@ bool notifications_mark_read(uint32_t id)
         s_items[i].viewed = 1;
         mark_dirty();
     }
+    if (i >= 0) alerts_seen_by_notif(id);
     unlock();
     return i >= 0;
 }
@@ -694,6 +811,7 @@ int notifications_mark_all_read(void)
         if (!s_items[i].viewed) { s_items[i].viewed = 1; n++; }
     }
     if (n) mark_dirty();
+    alerts_seen_by_notif(0);
     unlock();
     return n;
 }
@@ -707,6 +825,7 @@ bool notifications_delete(uint32_t id)
         memmove(&s_items[i], &s_items[i + 1], sizeof(notif_entry_t) * (size_t)(s_count - i - 1));
         s_count--;
         mark_dirty();
+        alerts_seen_by_notif(id);
     }
     unlock();
     return i >= 0;
@@ -719,6 +838,7 @@ void notifications_clear(void)
     s_count = 0;
     s_poll_n = 0;
     mark_dirty();
+    alerts_seen_by_notif(0);
     unlock();
 }
 
@@ -761,7 +881,7 @@ static void entry_json(nbuf_t *b, const notif_entry_t *e)
     nbuf_add(b, "}", 1);
 }
 
-char *notifications_list_json(int offset, int limit)
+char *notifications_list_json(int offset, int limit, bool unread_only)
 {
     if (!s_items) return NULL;
     if (offset < 0) offset = 0;
@@ -773,9 +893,11 @@ char *notifications_list_json(int offset, int limit)
     nbuf_printf(&b, "{\"total\":%d,\"unread\":%d,\"offset\":%d,\"limit\":%d,\"page\":%d,\"notifications\":[",
                 s_count, unread_locked(), offset, limit, offset / limit + 1);
     // Plus recentes d'abord, comme NotificationManager::toJson()
-    int n = 0;
-    for (int i = s_count - 1 - offset; i >= 0 && n < limit; i--, n++) {
-        if (n) nbuf_add(&b, ",", 1);
+    int n = 0, skip = offset;
+    for (int i = s_count - 1; i >= 0 && n < limit; i--) {
+        if (unread_only && s_items[i].viewed) continue;
+        if (skip > 0) { skip--; continue; }
+        if (n++) nbuf_add(&b, ",", 1);
         entry_json(&b, &s_items[i]);
     }
     unlock();

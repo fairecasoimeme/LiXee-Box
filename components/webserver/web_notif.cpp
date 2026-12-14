@@ -4,7 +4,7 @@
 // /configNotifMail + /saveConfigNotificationMail, /generateNotif, /getAlert).
 //
 // Contrat :
-//   GET  /api/notifications?page=1&limit=10   liste, plus recentes d'abord
+//   GET  /api/notifications?page=1&limit=10[&unread=1]   liste, plus recentes d'abord
 //        -> {total,unread,offset,limit,page,notifications:[{id,title,message,
 //            timeStamp,ts,type,viewed,alertType}]}
 //   GET  /api/notifications/stats   (alias GET /api/stats)
@@ -14,6 +14,8 @@
 //   POST /api/notifications            {title,message,type,alertType?} -> {status,id}
 //   POST /api/notifications/read       {id} (ou ?id=)
 //   POST /api/notifications/read-all
+//   POST /api/notifications/alert-seen {alert:N} alerte du tableau de bord Energie,
+//        ou {code:"alert.xxx"} alerte calculee (masquee jusqu'au lendemain)
 //   POST /api/notifications/delete     {id} (ou ?id=)
 //   POST /api/notifications/clear
 //   POST /api/notifications/test       notification de test (/generateNotif)
@@ -208,7 +210,8 @@ static esp_err_t notif_get_handler(httpd_req_t *req)
         if (limit < 1) limit = 1;
         if (limit > 50) limit = 50;
         if (page > NOTIF_MAX) page = NOTIF_MAX;
-        return send_json_owned(req, notifications_list_json((int)((page - 1) * limit), (int)limit));
+        return send_json_owned(req, notifications_list_json((int)((page - 1) * limit), (int)limit,
+                                                            query_long(req, "unread", 0) == 1));
     }
     if (strcmp(sub, "stats") == 0)       return send_json_owned(req, stats_with_urgent());
     if (strcmp(sub, "debug") == 0)       return send_json_owned(req, notifications_debug_json());
@@ -266,6 +269,25 @@ static esp_err_t notif_post_handler(httpd_req_t *req)
         snprintf(buf, sizeof(buf), "{\"status\":\"ok\",\"success\":true,\"marked\":%d}", n);
         httpd_resp_set_type(req, "application/json");
         ret = httpd_resp_sendstr(req, buf);
+    } else if (strcmp(sub, "alert-seen") == 0) {
+        const cJSON *c = cJSON_GetObjectItem(doc, "code");
+        long alert = json_long(doc, "alert", 0);
+        if (alert > 0) {
+            if (notifications_alert_seen((uint32_t)alert)) {
+                notifications_flush();
+                ret = send_status(req, "200 OK", "Alerte vue");
+            } else {
+                ret = send_status(req, "404 Not Found", "Alerte non trouvee");
+            }
+        } else if (cJSON_IsString(c) && (!strncmp(c->valuestring, "alert.tomorrow_", 15) ||
+                                         !strncmp(c->valuestring, "alert.yesterday_", 16)) &&
+                   strlen(c->valuestring) < 32) {
+            // Les dangers en cours (coupure, eau) ne se masquent pas
+            notifications_mask_computed(c->valuestring);
+            ret = send_status(req, "200 OK", "Alerte masquee jusqu'a demain");
+        } else {
+            ret = send_status(req, "400 Bad Request", "Parametre alert ou code invalide");
+        }
     } else if (strcmp(sub, "clear") == 0) {
         notifications_clear();
         notifications_flush();

@@ -272,7 +272,8 @@ static bool overload_shown(void)
  * les alertes calculees (computed, consomme) qui ne les doublent pas.
  * dashboard : tableau de bord Energie, sans ce que montrent deja la carte de
  * depassement (puissance, tant qu'elle est affichee) et le bandeau urgent
- * (eau qui coule, tant qu'elle coule).
+ * (eau qui coule, tant qu'elle coule), ni les alertes deja vues. Sinon une
+ * alerte vue reste dans la liste avec "seen":true.
  */
 static cJSON *merged_alerts(cJSON *computed, bool dashboard)
 {
@@ -284,12 +285,24 @@ static cJSON *merged_alerts(cJSON *computed, bool dashboard)
     bool power = false, water = false, tomorrow = false, anomaly = false;
     cJSON *recent = cJSON_CreateArray();
     time_t now = time(NULL);
+    struct tm today;
+    localtime_r(&now, &today);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItem(box, "alerts")) {
         const cJSON *ty = cJSON_GetObjectItem(a, "type"), *ti = cJSON_GetObjectItem(a, "title");
         const cJSON *ms = cJSON_GetObjectItem(a, "message"), *ts = cJSON_GetObjectItem(a, "ts");
         const char *type = cJSON_IsString(ty) ? ty->valuestring : "";
         time_t at = box_alert_time(cJSON_IsString(ts) ? ts->valuestring : NULL);
+        const bool seen = cJSON_IsTrue(cJSON_GetObjectItem(a, "seen"));
+        if (seen && at) {
+            // Vue aujourd'hui : l'alerte calculee equivalente ne la remplace pas apres 6 h
+            struct tm d;
+            localtime_r(&at, &d);
+            if (d.tm_year == today.tm_year && d.tm_yday == today.tm_yday) {
+                if (!strcmp(type, "color_tomorrow")) tomorrow = true;
+                if (!strcmp(type, "daily_anomaly")) anomaly = true;
+            }
+        }
         if (!at || now - at > 6 * 3600 || now < at - 300 || !cJSON_IsString(ti) || !ti->valuestring[0]) continue;
         const bool is_power = !strcmp(type, "subscribed_power") || !strcmp(type, "over_power");
         const bool is_water_run = !strcmp(type, "water_continuous");
@@ -297,7 +310,7 @@ static cJSON *merged_alerts(cJSON *computed, bool dashboard)
         if (strstr(type, "water")) water = true;
         if (!strcmp(type, "color_tomorrow")) tomorrow = true;
         if (!strcmp(type, "daily_anomaly")) anomaly = true;
-        if ((hide_power && is_power) || (hide_water && is_water_run)) continue;
+        if ((hide_power && is_power) || (hide_water && is_water_run) || (dashboard && seen)) continue;
         char code[48];
         snprintf(code, sizeof(code), "box.%s", type[0] ? type : "alert");
         cJSON *o = cJSON_CreateObject();
@@ -306,6 +319,9 @@ static cJSON *merged_alerts(cJSON *computed, bool dashboard)
         cJSON_AddStringToObject(o, "title", ti->valuestring);
         cJSON_AddStringToObject(o, "text", cJSON_IsString(ms) ? ms->valuestring : "");
         cJSON_AddNumberToObject(o, "at", (double)at);
+        const cJSON *id = cJSON_GetObjectItem(a, "id");
+        if (cJSON_IsNumber(id)) cJSON_AddNumberToObject(o, "alert", id->valuedouble);
+        if (seen) cJSON_AddTrueToObject(o, "seen");
         cJSON_AddItemToArray(recent, o);
     }
     cJSON_Delete(box);
@@ -321,8 +337,10 @@ static cJSON *merged_alerts(cJSON *computed, bool dashboard)
         bool dup = (power && !strcmp(k, "alert.near_max_power")) || (water && !strcmp(k, "alert.water_continuous")) ||
                    (tomorrow && !strncmp(k, "alert.tomorrow_", 15)) || (anomaly && !strcmp(k, "alert.yesterday_high")) ||
                    (hide_power && !strcmp(k, "alert.near_max_power")) || (hide_water && !strcmp(k, "alert.water_continuous"));
-        if (dup) cJSON_Delete(c);
-        else cJSON_AddItemToArray(out, c);
+        const bool masked = notifications_computed_masked(k);
+        if (dup || (dashboard && masked)) { cJSON_Delete(c); continue; }
+        if (masked) cJSON_AddTrueToObject(c, "seen");
+        cJSON_AddItemToArray(out, c);
     }
     return out;
 }
