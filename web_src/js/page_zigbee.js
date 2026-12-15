@@ -41,6 +41,9 @@
     '.pg-sub{font-size:12.5px;color:var(--bs-secondary-color);margin:2px 0 0 2.5em}' +
     '.pg-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 0 2.5em;font-size:13px}' +
     '.pg-ctl input[type=number]{width:84px}' +
+    '.pg-ok{display:inline-flex;align-items:center;font-size:12px;font-weight:400;color:var(--bs-success-text-emphasis);' +
+      'background:var(--bs-success-bg-subtle);border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}' +
+    '.pg-bad{font-size:12px;color:var(--bs-danger-text-emphasis)}' +
     '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:#6c757d;background:var(--bs-tertiary-bg);border-radius:10px;padding:3px 8px}' +
     '.zb-radio{display:inline-flex;cursor:help}.zb-radio svg{width:18px;height:18px;fill:#0F70B7}#zb-radio svg{width:20px;height:20px}.zb-radio:empty{display:none}' +
     '.zb-body{padding:8px 16px}' +
@@ -112,8 +115,17 @@
   function pgHasOnOff(d) { return (d.states || []).some(function(x) { return x.cl === 6 && x.at === 0; }); }
   function pgHasPower(d) { return (d.states || []).some(function(x) { return x.cl === 0x0B04 && x.at === 0x050B; }); }
 
+  var PG_DEF = { offOn: false, offMin: 30, onOn: false, onMin: 1, pwrOn: false, maxW: 2500, maxS: 10, notify: true };
+
+  // Champ du formulaire -> [cle de cfg, min, max, message] (nombres) ou [cle] (cases)
+  var PG_FIELDS = {
+    'pg-off': ['offOn'], 'pg-on': ['onOn'], 'pg-pwr': ['pwrOn'], 'pg-notify': ['notify'],
+    'pg-offmin': ['offMin', 1, 1440, 'De 1 \u00e0 1440 min'], 'pg-onmin': ['onMin', 1, 1440, 'De 1 \u00e0 1440 min'],
+    'pg-maxw': ['maxW', 1, 25000, 'De 1 \u00e0 25000 W'], 'pg-maxs': ['maxS', 1, 300, 'De 1 \u00e0 300 s']
+  };
+
   function pgFormHtml(d, g) {
-    var c = g.cfg || { offOn: false, offMin: 30, onOn: false, onMin: 1, pwrOn: false, maxW: 2500, maxS: 10, notify: true };
+    var c = $.extend({}, PG_DEF, g.cfg || {});
     function sw(id, on, label) {
       return '<div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" role="switch" id="' + id + '"' +
         (on ? ' checked' : '') + '><label class="form-check-label" for="' + id + '">' + label + '</label></div>';
@@ -140,8 +152,6 @@
             return '<option value="' + o[0] + '"' + (o[0] === g.startup ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') + '</select></div></div>';
     }
-    h += '<div class="d-flex justify-content-end pt-3" style="border-top:1px solid var(--bs-border-color-translucent)">' +
-      '<button class="btn btn-primary btn-sm" id="pg-save">Enregistrer</button></div>';
     return h;
   }
 
@@ -713,9 +723,15 @@
 
     // Minuterie et protections : formulaire construit une fois, etat rafraichi
     var pgTried = false;
+    var pgSaved = null, pgWant = null;                 // reglages acceptes par la box / voulus
+    var pgQueue = $.Deferred().resolve().promise();    // envois l'un apres l'autre
     function pgLoad(first) {
       $.getJSON('/api/plugguard', { ieee: ieee }).done(function(g) {
-        if (first) $('#pg-box').html(pgFormHtml(cur, g));
+        if (first) {
+          $('#pg-box').html(pgFormHtml(cur, g));
+          pgSaved = $.extend({}, PG_DEF, g.cfg || {});
+          pgWant = $.extend({}, pgSaved);
+        }
         $('#pg-pill').html(pgPill(g, false));
         if (g.power >= 0) $('#pg-power').text('Puissance mesur\u00e9e : ' + g.power + ' W');
         if (g.zigbee) {
@@ -873,25 +889,62 @@
         '/api/zigbee/delete', { ieee: ieee }, function() { window.location.hash = '#zigbee'; });
     });
 
-    $c.on('click.zbdev', '#pg-save', function() {
-      function n(id) { return Number($('#' + id).val()); }
-      var cfg = {
-        offOn: $('#pg-off').is(':checked'), offMin: n('pg-offmin'),
-        onOn: $('#pg-on').is(':checked'), onMin: n('pg-onmin'),
-        pwrOn: $('#pg-pwr').is(':checked'), maxW: $('#pg-maxw').length ? n('pg-maxw') : 2500,
-        maxS: $('#pg-maxs').length ? n('pg-maxs') : 10, notify: $('#pg-notify').is(':checked')
+    // Minuterie et protections : chaque changement est enregistre (#148). Une case
+    // des le clic, un nombre quand on quitte le champ ou sur Entree (et 0,7 s apres
+    // le dernier clic sur ses fleches, champ garde). Envois l'un apres l'autre : pgWant porte
+    // tous les changements voulus, pgSaved ce que la box a accepte.
+    function pgMark($el, html) {
+      var $at = $el.is('[type=number]') ? $el.closest('.pg-ctl') : $el.closest('.form-check');
+      $at.find('.pg-ok, .pg-bad').remove();
+      if (html) $at.append(html);
+      return $at;
+    }
+    function pgSave($el) {
+      var f = PG_FIELDS[$el.attr('id')];
+      if (!f) return;
+      var key = f[0], v;
+      if (f.length > 1) {
+        v = Number($el.val());
+        if ($el.val() === '' || !(v >= f[1] && v <= f[2])) {
+          $el.addClass('is-invalid');
+          pgMark($el, '<span class="pg-bad">' + f[3] + ' : non enregistr\u00e9</span>');
+          return;
+        }
+        $el.removeClass('is-invalid');
+      } else {
+        v = $el.is(':checked');
+      }
+      pgMark($el, '');
+      pgWant[key] = v;
+      var cfg = $.extend({}, pgWant);
+      var run = function() {
+        return post('/api/plugguard', { op: 'save', ieee: ieee, cfg: cfg })
+          .done(function() {
+            pgSaved = $.extend({}, cfg);
+            var $ok = $('<span class="pg-ok">\u2713 Enregistr\u00e9</span>');
+            pgMark($el, $ok);
+            setTimeout(function() { $ok.fadeOut(300, function() { $ok.remove(); }); }, 3000);
+            pgLoad(false);
+          })
+          .fail(function(xhr) {
+            // Refuse ou box injoignable : le champ reprend la valeur enregistree
+            pgWant[key] = pgSaved[key];
+            if (f.length > 1) $el.val(pgSaved[key]); else $el.prop('checked', !!pgSaved[key]);
+            A.showAlert(esc(errMsg(xhr)), 'danger');
+          })
+          .then(null, function() { return $.Deferred().resolve(); });
       };
-      if (!(cfg.offMin >= 1 && cfg.offMin <= 1440) || !(cfg.onMin >= 1 && cfg.onMin <= 1440)) {
-        A.showAlert('Dur\u00e9es : de 1 \u00e0 1440 minutes', 'warning'); return;
-      }
-      if (!(cfg.maxW >= 1 && cfg.maxW <= 25000) || !(cfg.maxS >= 1 && cfg.maxS <= 300)) {
-        A.showAlert('Protection : de 1 \u00e0 25000 W, de 1 \u00e0 300 s', 'warning'); return;
-      }
-      var $b = $(this).prop('disabled', true);
-      post('/api/plugguard', { op: 'save', ieee: ieee, cfg: cfg })
-        .done(function() { A.showAlert('R\u00e9glages enregistr\u00e9s'); pgLoad(false); })
-        .fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); })
-        .always(function() { $b.prop('disabled', false); });
+      pgQueue = pgQueue.then(run, run);
+    }
+    $c.on('change.zbdev', '#pg-box input', function() {
+      var $el = $(this);
+      clearTimeout($el.data('pgT'));
+      // Fleches du champ (focus garde) : un seul envoi apres le dernier clic
+      if (!$el.is('[type=number]') || document.activeElement !== this) { pgSave($el); return; }
+      $el.data('pgT', setTimeout(function() { pgSave($el); }, 700));
+    });
+    $c.on('keydown.zbdev', '#pg-box input[type=number]', function(e) {
+      if (e.key === 'Enter') { e.preventDefault(); this.blur(); }      // la sortie du champ enregistre
     });
     $c.on('change.zbdev', '#pg-startup', function() {
       var $s = $(this).data('busy', 1);
@@ -1215,9 +1268,14 @@
     // Appareil : son icone (modele, puis DeviceId, comme les cartes) sur un
     // disque blanc ; pastille du type (C coordinateur, R routeur, T terminal)
     var BADGE = [['C', '#0d6efd'], ['R', '#198754'], ['T', '#6c757d'], ['?', '#adb5bd']];
+    // Coordinateur sans reponse (#163) : certaines ZiGate ne renvoient pas leur
+    // propre table. Rien ne manque (la carte vient des tables des routeurs) : gris,
+    // pas rouge. Seul un routeur muet est signale en rouge.
+    function noAnswer(n) { return n.status === 2 && n.type !== 0; }
+    var coordMute = nodes.some(function(n) { return n.type === 0 && n.status === 2; });
     nodes.forEach(function(n) {
       var x = n.x.toFixed(1), y = n.y.toFixed(1), R = 17;
-      var stroke = n.short === focus ? '#0d6efd' : (n.status === 2 ? '#dc3545' : '#adb5bd');
+      var stroke = n.short === focus ? '#0d6efd' : (noAnswer(n) ? '#dc3545' : '#adb5bd');
       var label = n.type === 0 ? 'ZiGate' : (n.name || hex4(n.short));
       if (label.length > 16) label = label.slice(0, 15) + '…';
       var inner;
@@ -1236,9 +1294,10 @@
       var dim = focus != null && !near[n.short];
       svg += '<g data-sa="' + n.short + '" style="cursor:pointer" opacity="' + (dim ? 0.3 : 1) + '"><title>' +
           esc((n.type === 0 ? 'ZiGate' : (n.name || n.ieee || '')) + ' ' + hex4(n.short) + ' – ' + NET_TYPE[n.type] +
-          (n.status === 2 ? ' – sans réponse' : '') + ' (cliquer : ses liens)') + '</title>' +
+          (n.status === 2 ? (n.type === 0 ? ' – table non fournie par la clé' : ' – sans réponse') : '') +
+          ' (cliquer : ses liens)') + '</title>' +
         '<circle cx="' + x + '" cy="' + y + '" r="' + R + '" fill="#fff" stroke="' + stroke +
-          '" stroke-width="' + (n.status === 2 || n.short === focus ? 3 : 1.5) + '"/>' + inner +
+          '" stroke-width="' + (noAnswer(n) || n.short === focus ? 3 : 1.5) + '"/>' + inner +
         '<circle cx="' + (n.x + 13).toFixed(1) + '" cy="' + (n.y - 13).toFixed(1) + '" r="7" fill="' + bd[1] + '" stroke="#fff" stroke-width="1.5"/>' +
         '<text x="' + (n.x + 13).toFixed(1) + '" y="' + (n.y - 10).toFixed(1) + '" text-anchor="middle" font-size="9" font-weight="bold" fill="#fff">' + bd[0] + '</text>' +
         '<text x="' + x + '" y="' + (n.y + R + 12).toFixed(1) + '" text-anchor="middle" fill="currentColor"' +
@@ -1249,7 +1308,9 @@
       '<b style="color:#6c757d">T</b> terminal (end device). ' +
       'Lien plein : rattachement de chaque appareil à son meilleur voisin plus proche du coordinateur ; pointillé : autre voisin. ' +
       'Couleur : <span style="color:#198754">LQI ≥ 150</span>, <span style="color:#fd7e14">80 à 149</span>, <span style="color:#dc3545">&lt; 80</span>. ' +
-      'Contour rouge : routeur qui n\'a pas répondu. Cliquer sur un appareil affiche tous ses liens.</div>';
+      'Contour rouge : routeur qui n\'a pas répondu. Cliquer sur un appareil affiche tous ses liens.' +
+      (coordMute ? ' La ZiGate n\'a pas renvoyé sa propre table de voisinage : la carte est construite avec les tables ' +
+        'des routeurs.' : '') + '</div>';
     $('#zn-graph').html(svg);
 
     var STATUS = ['à interroger', 'table lue', 'sans réponse', 'non interrogé'];
@@ -1263,11 +1324,12 @@
       });
       var parent = n.up ? other(n.up, n) : null;
       var seenTxt = n.ago != null && n.ago >= 0 ? 'il y a ' + fmtAgo(n.ago) + (n.lqi ? ' (LQI ' + n.lqi + ')' : '') : '-';
-      return '<tr data-sa="' + n.short + '" style="cursor:pointer" class="' + (n.short === focus ? 'table-primary' : (n.status === 2 ? 'table-danger' : '')) + '">' +
+      return '<tr data-sa="' + n.short + '" style="cursor:pointer" class="' + (n.short === focus ? 'table-primary' : (noAnswer(n) ? 'table-danger' : '')) + '">' +
         '<td>' + (n.type === 0 ? 'Coordinateur (ZiGate)' : n.known ? esc(n.name || '-') : '<small class="text-muted">Inconnu de la box</small><br><small>' + esc(n.ieee || '-') + '</small>') + '</td>' +
         '<td>' + hex4(n.short) + '</td><td>' + NET_TYPE[n.type] + '</td><td>' + (n.depthL != null ? n.depthL : '-') + '</td>' +
         '<td>' + (parent ? esc(parent.type === 0 ? 'ZiGate' : (parent.name || hex4(parent.short))) : '-') + '</td>' +
-        '<td>' + STATUS[n.status] + (n.status === 1 ? ' (' + n.entries + ')' : '') + '</td>' +
+        '<td>' + (n.type === 0 && n.status === 2 ? 'non fournie par la clé' : STATUS[n.status]) +
+          (n.status === 1 ? ' (' + n.entries + ')' : '') + '</td>' +
         '<td class="small">' + seenTxt + '</td>' +
         '<td class="small">' + (nb.join(', ') || '-') + '</td></tr>';
     });

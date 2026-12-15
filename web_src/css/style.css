@@ -221,6 +221,11 @@ form#upload_form {
 [data-bs-theme=dark] .info-list li { background: var(--bs-tertiary-bg); }
 [data-bs-theme=dark] .info-list li:hover { background: var(--bs-secondary-bg); }
 [data-bs-theme=dark] .highlight { color: #212529; }
+/* Listes dans un encadre jaune : cases claires, sinon texte fonce sur fond fonce (#146) */
+[data-bs-theme=dark] .highlight .info-list li { background: rgba(255,255,255,.5); }
+[data-bs-theme=dark] .highlight .info-list li:hover { background: rgba(255,255,255,.7); }
+[data-bs-theme=dark] .popup-header { color: var(--bs-emphasis-color); }
+[data-bs-theme=dark] .popup-text { color: var(--bs-secondary-color); }
 [data-bs-theme=dark] .cursor-horizontal { color: var(--bs-body-color); }
 /* Lignes de tableau colorees (table-success...) : fixes et claires dans Bootstrap 5.3.0, teintees en sombre */
 [data-bs-theme=dark] .table-success { --bs-table-color: var(--bs-body-color); --bs-table-bg: rgba(25,135,84,.22); --bs-table-border-color: var(--bs-border-color); --bs-table-striped-bg: rgba(25,135,84,.28); --bs-table-striped-color: var(--bs-body-color); --bs-table-active-bg: rgba(25,135,84,.34); --bs-table-active-color: var(--bs-body-color); --bs-table-hover-bg: rgba(25,135,84,.3); --bs-table-hover-color: var(--bs-body-color); }
