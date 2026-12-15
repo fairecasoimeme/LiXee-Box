@@ -1369,13 +1369,15 @@ static char *tool_save_scene(const cJSON *args, char *err, size_t err_len)
         snprintf(err, err_len, "'scene' doit être un objet avec un 'name'");
         return NULL;
     }
+    const char *old = arg_str(args, "replace");
+    // Modification : 'actions' absent garde celles du groupe
     const cJSON *acts = cJSON_GetObjectItem(sc, "actions");
-    if (!cJSON_IsArray(acts) || cJSON_GetArraySize(acts) == 0 ||
-        cJSON_GetArraySize(acts) > ACTION_GROUPS_MAX_ACTIONS) {
+    if ((acts || !old || !old[0]) &&
+        (!cJSON_IsArray(acts) || cJSON_GetArraySize(acts) == 0 ||
+         cJSON_GetArraySize(acts) > ACTION_GROUPS_MAX_ACTIONS)) {
         snprintf(err, err_len, "'actions' : de 1 à %d actions", ACTION_GROUPS_MAX_ACTIONS);
         return NULL;
     }
-    const char *old = arg_str(args, "replace");
     int idx = -1, dup = -1;
     cJSON *cur = (old && old[0]) ? scene_find(old, &idx) : NULL;
     if (old && old[0] && !cur) { snprintf(err, err_len, "Scène '%s' à remplacer inconnue (voir list_scenes)", old); return NULL; }
@@ -1395,6 +1397,12 @@ static char *tool_save_scene(const cJSON *args, char *err, size_t err_len)
     if (cur) {
         const char *ic = cJSON_GetStringValue(cJSON_GetObjectItem(cur, "icon"));
         if (ic) cJSON_AddStringToObject(body, "icon", ic);
+        // Champs non envoyes : ceux du groupe modifie (sinon couleur perdue, sortie de Matter)
+        static const char *const KEEP[] = { "enabled", "color", "matter", "matterOff", "actions" };
+        for (const char *k : KEEP) {
+            const cJSON *v = cJSON_GetObjectItem(cur, k);
+            if (v && !cJSON_HasObjectItem(body, k)) cJSON_AddItemToObject(body, k, cJSON_Duplicate(v, true));
+        }
     }
     if (webhook_headers_walk(body, true)) {
         char *cj = cur ? cJSON_PrintUnformatted(cur) : NULL;
@@ -1928,8 +1936,9 @@ static const mcp_tool_t TOOLS[] = {
     { "list_rules", "Règles",
       "Règles d'automatisation définies sur la box et leur état.",
       NO_ARGS, false, tool_rules },
-    { "list_scenes", "Scènes",
-      "Scènes (groupes d'actions) définies sur la box.",
+    { "list_scenes", "Groupes d'actions (scènes)",
+      "Groupes d'actions de la box (appelés scènes dans ces outils) : nom, actions, couleur, état. Les créer, "
+      "modifier, activer ou supprimer : save_scene, enable_scene, delete_scene (droit avancé).",
       NO_ARGS, false, tool_scenes },
     { "control_device", "Commander un appareil",
       "Commande un appareil : allumer (on), éteindre (off), basculer (toggle), ouvrir (open), fermer (close) "
@@ -1945,10 +1954,10 @@ static const mcp_tool_t TOOLS[] = {
       "\"way\":{\"type\":\"integer\",\"description\":\"Voie d'un appareil multi-voies (endpoint), facultatif\"}},"
       "\"required\":[\"device\",\"action\"],\"additionalProperties\":false}",
       true, tool_control_device },
-    { "run_scene", "Lancer une scène",
-      "Lance une scène (groupe d'actions) définie sur la box, par son nom (list_scenes).",
+    { "run_scene", "Lancer un groupe d'actions (scène)",
+      "Lance un groupe d'actions (scène) défini sur la box, par son nom (list_scenes).",
       "{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"string\","
-      "\"description\":\"Nom de la scène\"}},\"required\":[\"scene\"],\"additionalProperties\":false}",
+      "\"description\":\"Nom du groupe d'actions\"}},\"required\":[\"scene\"],\"additionalProperties\":false}",
       true, tool_run_scene },
     { "list_variables", "Variables",
       "Variables virtuelles de la box (Config > Variables) : nom, type (switch interrupteur \"1\"/\"0\", number "
@@ -1964,9 +1973,11 @@ static const mcp_tool_t TOOLS[] = {
       "\"value\":{\"type\":[\"string\",\"number\",\"boolean\"]}},"
       "\"required\":[\"name\"],\"additionalProperties\":false}",
       true, tool_set_variable },
-    { "save_scene", "Créer ou modifier une scène",
-      "Crée une scène (groupe d'actions : un bouton de la page Appareils, lancé aussi par run_scene ou une "
-      "règle), ou remplace la scène nommée dans 'replace'. 8 scènes au plus, 10 actions par scène. Format (celui "
+    { "save_scene", "Créer ou modifier un groupe d'actions (scène)",
+      "Crée un groupe d'actions, appelé ici scène (un bouton de la page Appareils, lancé aussi par run_scene ou "
+      "une règle), ou modifie celui nommé dans 'replace' : les champs non envoyés sont gardés, mais "
+      "'actions' remplace toute la liste (la lire avant avec list_scenes). Renommer : nouveau 'name', ancien nom "
+      "dans 'replace', puis corriger les règles qui l'appellent par son nom. 8 scènes au plus, 10 actions par scène. Format (celui "
       "de list_scenes) : {\"name\", \"enabled\": true, \"color\": \"#0d6efd\" (bouton), \"matter\": false (publier "
       "comme interrupteur Matter), \"matterOff\": nom de la scène lancée à l'extinction (vide : bouton poussoir), "
       "\"actions\": [...]}. Actions : {\"type\":\"device\", IEEE, actionName (nom d'action de get_device), "
@@ -1978,18 +1989,18 @@ static const mcp_tool_t TOOLS[] = {
       "(variable virtuelle). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
       "Résumer la scène à l'utilisateur avant de l'enregistrer.",
       "{\"type\":\"object\",\"properties\":{"
-      "\"scene\":{\"type\":\"object\",\"description\":\"La scène complète\"},"
-      "\"replace\":{\"type\":\"string\",\"description\":\"Nom de la scène existante à remplacer (facultatif)\"}},"
+      "\"scene\":{\"type\":\"object\",\"description\":\"Le groupe d'actions ; 'name' toujours requis\"},"
+      "\"replace\":{\"type\":\"string\",\"description\":\"Nom de la scène existante à modifier (facultatif)\"}},"
       "\"required\":[\"scene\"],\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_save_scene },
-    { "delete_scene", "Supprimer une scène",
-      "Supprime définitivement une scène (list_scenes), et son interrupteur Matter s'il est publié. Demander "
+    { "delete_scene", "Supprimer un groupe d'actions (scène)",
+      "Supprime définitivement un groupe d'actions (scène de list_scenes), et son interrupteur Matter s'il est publié. Demander "
       "confirmation à l'utilisateur avant.",
       "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],"
       "\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_delete_scene },
-    { "enable_scene", "Activer ou désactiver une scène",
-      "Active ou désactive une scène sans la supprimer (désactivée : ni bouton, ni run_scene, ni règle).",
+    { "enable_scene", "Activer ou désactiver un groupe d'actions (scène)",
+      "Active ou désactive un groupe d'actions (scène) sans le supprimer (désactivé : ni bouton, ni run_scene, ni règle).",
       "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"enabled\":{\"type\":\"boolean\"}},"
       "\"required\":[\"name\",\"enabled\"],\"additionalProperties\":false}",
       MCP_RIGHT_ADMIN, tool_enable_scene },

@@ -866,6 +866,7 @@ Ce que l'assistant peut faire :
 
 * **Lire** (tous les accès) : appareils et leurs valeurs, électricité en ce moment, historiques, compteur Linky, tarifs, conseils et abonnement, délestage, routeur solaire, bornes de recharge, chauffage, règles, notifications, état de la box.
 * **Commander** (accès autorisés) : allumer, éteindre, ouvrir ou fermer un appareil, lancer un groupe d'actions, régler le chauffage, le délestage ou le routeur solaire, démarrer, arrêter ou limiter une borne de recharge.
+* **Avancé** (accès autorisés) : créer, modifier, activer ou supprimer des règles et des groupes d'actions (groupes d'actions à partir de la v3.5), lire et écrire des attributs Zigbee. À cocher à la création du jeton ou à la connexion de l'assistant.
 * **Jamais** : mise à jour, réseau, appairage, suppression d'appareils, sauvegarde, ni installation d'un paquet qui demande une clé. Chaque commande est inscrite au journal de la box.
 
 Exemples de questions : « Combien m'a coûté l'électricité cette semaine ? », « Mon abonnement est-il bien taillé ? », « Éteins la prise du bureau ».

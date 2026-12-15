@@ -662,10 +662,10 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
         "<div class='form-check mb-1'><input class='form-check-input' type='checkbox' checked disabled id='r'>"
         "<label class='form-check-label' for='r'>Lire les appareils, l'énergie, le chauffage, les règles</label></div>"
         "<div class='form-check mb-1'><input class='form-check-input' type='checkbox' name='control' value='1' id='w'%s>"
-        "<label class='form-check-label' for='w'>Commander : allumer, éteindre, volets, scènes, chauffage</label></div>"
+        "<label class='form-check-label' for='w'>Commander : allumer, éteindre, volets, groupes d'actions, chauffage</label></div>"
         "<div class='form-check mb-3'><input class='form-check-input' type='checkbox' name='admin' value='1' id='a'%s "
         "onchange=\"if(this.checked)document.getElementById('w').checked=true\">"
-        "<label class='form-check-label' for='a'>Avancé : requêtes Zigbee et création de règles</label></div>",
+        "<label class='form-check-label' for='a'>Avancé : créer, modifier ou supprimer des règles et des groupes d'actions, requêtes Zigbee</label></div>",
         x->name, x->host_e,
         error ? "<div class='alert alert-danger py-2 small'>" : "", x->err, error ? "</div>" : "",
         x->cid, x->red, x->st, x->ch, x->sc, p->ts, p->sig, want_control ? " checked" : "", want_admin ? " checked" : "");

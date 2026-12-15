@@ -34,7 +34,7 @@ typedef char *(*mcp_tool_fn)(const cJSON *args, char *err, size_t err_len);
 // Droit requis par un outil
 #define MCP_RIGHT_READ     0   // lecture : tous les acces
 #define MCP_RIGHT_CONTROL  1   // commandes (appareils, scenes, chauffage)
-#define MCP_RIGHT_ADMIN    2   // avance : requetes Zigbee brutes, edition des regles
+#define MCP_RIGHT_ADMIN    2   // avance : requetes Zigbee brutes, edition des regles et des groupes d'actions
 
 typedef struct {
     const char *name;          // nom stable (anglais, snake_case)
