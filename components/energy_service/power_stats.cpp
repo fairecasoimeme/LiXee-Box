@@ -558,7 +558,7 @@ static long hist_phase_average(int p, long total_avg, uint32_t now)
 static bool read_indexes(uint64_t z, int64_t *cons, int64_t *inj)
 {
     *cons = 0;
-    for (int a = 256; a <= 272; a += 2) *cons += hexval(z, 0x0702, (uint16_t)a);
+    for (int a = 256; a <= 274; a += 2) *cons += hexval(z, 0x0702, (uint16_t)a);
     if (*cons == 0) *cons = hexval(z, 0x0702, 0);        // Historique BASE : index total seul
     *inj = hexval(z, 0x0702, 1);
     const char *pr = cfg_get_general()->production;

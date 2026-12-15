@@ -116,7 +116,7 @@
         {
           "name": "EASF09",
           "cluster": "0702",
-          "attribut": 270,
+          "attribut": 272,
           "mqtt_device_class": "energy",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "total_increasing",
@@ -128,7 +128,7 @@
         {
           "name": "EASF10",
           "cluster": "0702",
-          "attribut": 272,
+          "attribut": 274,
           "mqtt_device_class": "energy",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "total_increasing",
@@ -617,7 +617,7 @@
         {
           "name": "CCAIN",
           "cluster": "FF66",
-          "attribut": 522,
+          "attribut": 528,
           "mqtt_device_class": "power",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "measurement",
@@ -629,7 +629,7 @@
         {
           "name": "CCAIN-1",
           "cluster": "FF66",
-          "attribut": 523,
+          "attribut": 529,
           "mqtt_device_class": "power",
           "mqtt_icon": "transmission-tower",
           "mqtt_state_class": "measurement",
@@ -765,6 +765,15 @@
         {
           "cluster": "0702",
           "attribut": 272,
+          "type": 37,
+          "min": 1,
+          "max": 300,
+          "timeout": 0,
+          "change": 10
+        },
+        {
+          "cluster": "0702",
+          "attribut": 274,
           "type": 37,
           "min": 1,
           "max": 300,
@@ -998,8 +1007,8 @@
         },
         {
           "cluster": "FF66",
-          "attribut": 522,
-          "type": 41,
+          "attribut": 528,
+          "type": 33,
           "min": 61,
           "max": 300,
           "timeout": 0,

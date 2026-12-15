@@ -654,6 +654,21 @@ static esp_err_t publish_discovery_impl(const zigate_device_t *dev, uint64_t iee
     int count = 0;
     esp_err_t last_err = ESP_OK;
 
+    // CCAIN / CCAIN-1 ont change de numero (FF66/522-523 -> 528-529) : la
+    // decouverte retenue par le broker sous l'ancien numero est effacee, sinon
+    // Home Assistant garde deux entites sans valeur.
+    if (strncmp(dev->model, "ZLinky", 6) == 0) {
+        for (unsigned old = 522; old <= 523; old++) {
+            bool used = false;
+            for (int i = 0; i < t->state_count && !used; i++)
+                used = t->states[i].cluster == 0xFF66 && t->states[i].attribute == old;
+            if (used) continue;                  // template personnalise
+            char topic[256];
+            snprintf(topic, sizeof(topic), "%s%s_%u_%u/config", gen->header_mqtt, ieee, 0xFF66u, old);
+            mqtt_publish(topic, "", 0, true);
+        }
+    }
+
     // --- Capteurs : etats ayant une icone MQTT ---
     for (int i = 0; i < t->state_count; i++) {
         const devdata_template_state_t *s = &t->states[i];

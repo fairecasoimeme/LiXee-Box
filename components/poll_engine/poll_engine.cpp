@@ -279,6 +279,28 @@ static int repair_decimal_clusters(device_data_t *dd)
     return fixed;
 }
 
+/**
+ * Retire les lectures de CCAIN / CCAIN-1 a leur ancien numero (FF66/0x020A et
+ * 0x020B) : les templates d'avant la 3.5 se trompaient, le ZLinky n'a jamais
+ * eu ces attributs (0x0210 et 0x0211) et les refusait a chaque cycle.
+ */
+static int drop_old_ccain(device_data_t *dd)
+{
+    const devdata_template_t *tmpl = dd->tmpl;
+    int dropped = 0;
+    for (int k = 0; k < dd->poll_count; ) {
+        devdata_poll_item_t *pi = &dd->poll_list[k];
+        bool old = pi->cluster_id == 0xFF66 && (pi->attr_id == 0x020A || pi->attr_id == 0x020B);
+        for (int i = 0; i < tmpl->state_count && old; i++)
+            if (tmpl->states[i].cluster == 0xFF66 && tmpl->states[i].attribute == pi->attr_id) old = false;
+        if (!old) { k++; continue; }
+        memmove(pi, pi + 1, (size_t)(dd->poll_count - k - 1) * sizeof(*pi));
+        dd->poll_count--;
+        dropped++;
+    }
+    return dropped;
+}
+
 static esp_err_t load_poll_list_from_template(device_data_t *dd)
 {
     if (!dd || !dd->tmpl || !dd->tmpl->loaded) {
@@ -291,7 +313,7 @@ static esp_err_t load_poll_list_from_template(device_data_t *dd)
     // du template v3 : la puissance souscrite (0B01) n'etait alors jamais
     // relue apres un changement de contrat (issue #65).
     const bool merge = dd->poll_count > 0;
-    const int repaired = merge ? repair_decimal_clusters(dd) : 0;
+    const int repaired = merge ? repair_decimal_clusters(dd) + drop_old_ccain(dd) : 0;
 
     // Seuls les etats marques "poll" dans le template sont scrutes, a la
     // periode indiquee (en minutes, comme le cycle de 60 s de la passerelle

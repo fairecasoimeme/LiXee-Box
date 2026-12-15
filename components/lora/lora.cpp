@@ -1040,7 +1040,7 @@ static void map_extended(emitter_t *e, const uint8_t *b, int len)
         if (cfg_std) {
             push_num(e, 0xFF66, 520, getU16(&b[5]), 2);     // SMAXIN
             push_num(e, 0xFF66, 519, getU16(&b[7]), 2);     // SINSTI
-            push_num(e, 0xFF66, 522, getU16(&b[9]), 2);     // CCAIN
+            push_num(e, 0xFF66, 528, getU16(&b[9]), 2);     // CCAIN (0x0210)
             push_num(e, 0xFF66, 513, b[13], 1);             // NTARF
             push_num(e, 0x0B01, 14, b[14], 1);              // PCOUP
         }
