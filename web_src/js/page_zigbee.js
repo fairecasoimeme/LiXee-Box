@@ -1748,8 +1748,15 @@
         if (c.channel && !$ch.data('prefilled') && !$ch.val() && document.activeElement !== $ch[0]) {
           $ch.val(c.channel).data('prefilled', true);
         }
+        // Sans reponse (0x8602) : la commande n'existe qu'a partir du firmware
+        // ZiGate 3.24 (serie 03xx < 03A0 ; 3.A0 = autre serie, sans elle) (#163)
+        var fw = /Ver:\s*([0-9a-f]{4})/i.exec(c.version || '');
+        var fwv = fw ? parseInt(fw[1], 16) : -1;
+        var noCmd = fwv >= 0 && (fwv < 0x0324 || fwv >= 0x03A0);
         $('#zb-ghost').text(c.ghostPending ? 'en cours...' :
-          c.ghostResult === -2 ? 'pas de r\u00e9ponse de la ZiGate' :
+          c.ghostResult === -2 ? (noCmd ?
+            'non disponible : le firmware de la ZiGate (' + fw[1] + ') n\u2019a pas cette commande, il faut le firmware 3.24 ou plus r\u00e9cent' :
+            'pas de r\u00e9ponse de la ZiGate, r\u00e9essayer') :
           (c.ghostResult >= 0 ? c.ghostResult + ' fant\u00f4me(s) trouv\u00e9(s), d\u00e9tail dans la console' : ''));
       }).fail(function() { $('#zb-coord').html('<div class="text-danger">Erreur de chargement.</div>'); });
     }
