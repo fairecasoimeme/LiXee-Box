@@ -705,11 +705,13 @@ static void subscription_json(cJSON *root)
                     }
                 }
             }
-            if (best <= 0) continue;
+            // Toujours les trois phases : "va" null tant qu'aucun pic n'est
+            // mesure sur l'une d'elles (une phase absente passait inapercue)
             cJSON *e = cJSON_CreateObject();
             cJSON_AddNumberToObject(e, "phase", ph);
-            cJSON_AddNumberToObject(e, "va", best);
-            if (at[0]) cJSON_AddStringToObject(e, "at", at);
+            if (best > 0) cJSON_AddNumberToObject(e, "va", best);
+            else cJSON_AddNullToObject(e, "va");
+            if (best > 0 && at[0]) cJSON_AddStringToObject(e, "at", at);
             else cJSON_AddNullToObject(e, "at");
             cJSON_AddItemToArray(pa, e);
         }

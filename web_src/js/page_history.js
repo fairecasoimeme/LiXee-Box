@@ -960,19 +960,33 @@
     var pk = -1;
     consK.forEach(function(v, j) { if (v != null && (pk < 0 || v > consK[pk])) pk = j; });
     if (pk >= 0 && consK[pk] > 0) H.push(statCard('Pic de consommation', fmtQ(consK[pk]) + ' kWh', tooltipTitle(keys[pk])));
-    // Talon : moyenne des minima horaires de la nuit (0 h - 6 h), en W
+    // Consommation de fond, comme le talon du graphe (refLines) et baseLoad de
+    // /api/energy/advice : l'heure complete la plus faible de chaque jour, a
+    // n'importe quelle heure (la nuit, c'est souvent le ballon ou le chauffage
+    // en heures creuses), creneau en cours et heures de production exclus ;
+    // moyenne de ces minima sur les jours de la periode, en W. Les jours sont
+    // reperes par leur cle (jours de 23 ou 25 h au changement d'heure).
     if (S.gran === 'hour') {
-      var mins = [];
-      for (var day = 0; day * 24 < n; day++) {
-        var m = null;
-        for (var h = 0; h < 6; h++) {
-          var v = consK[day * 24 + h];
-          if (v != null && (m == null || v < m)) m = v;
-        }
-        if (m != null) mins.push(m);
+      var prodH = (kwhSets.filter(function(s) { return s.type === 'prod'; })[0] || {}).data || [];
+      var lastH = -1;
+      consK.forEach(function(v, j) { if (v != null) lastH = j; });
+      if (!(lastH >= 0 && range().to >= today())) lastH = -1;
+      var byDay = {}, dayKeys = [];
+      for (var j2 = 0; j2 < n; j2++) {
+        var v2 = consK[j2];
+        if (v2 == null || v2 <= 0 || j2 === lastH || num(prodH[j2]) !== 0) continue;
+        var dk = String(keys[j2]).slice(0, 10), hh = Number(String(keys[j2]).slice(11, 13));
+        if (!byDay[dk]) { byDay[dk] = { v: v2, h: hh }; dayKeys.push(dk); }
+        else if (v2 < byDay[dk].v) byDay[dk] = { v: v2, h: hh };
       }
-      if (mins.length) H.push(statCard('Consommation de fond', fmt(sumArr(mins) / mins.length * 1000, 0) + ' W',
-                                       'Plus faible heure de la nuit (0 h – 6 h)'));
+      if (dayKeys.length) {
+        var mins = dayKeys.map(function(k) { return byDay[k].v; });
+        var hLabel = function(h) { return h + ' h – ' + ((h + 1) % 24) + ' h'; };
+        var sub = dayKeys.length === 1
+          ? 'Plus faible heure : ' + hLabel(byDay[dayKeys[0]].h)
+          : 'Moyenne de l’heure la plus faible de chaque jour (' + dayKeys.length + ' jours)';
+        H.push(statCard('Consommation de fond', fmt(sumArr(mins) / mins.length * 1000, 0) + ' W', sub));
+      }
     }
     // Heures creuses / pleines (noms des index)
     var hc = 0, hp = 0;

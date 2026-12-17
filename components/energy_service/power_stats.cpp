@@ -130,6 +130,7 @@ typedef struct {
     long      lkX;
     uint32_t  lkMs, lkLastSampleMs;
     long      lkPending;                // plus haute sortie depuis la derniere boucle, -1 sinon
+    uint32_t  lkStarts;                 // series demarrees depuis le demarrage (diagnostic)
 } chan_rt_t;
 
 static day_stat_t   *s_days;
@@ -145,6 +146,7 @@ static uint32_t s_phaseLastMs[PS_CH];
 // Historique triphase : derniers PAPP (0) et IINST1..3 (1..3), et leur date
 static long     s_histLast[4];
 static uint32_t s_histLastMs[4];
+static uint32_t s_histCount[4];         // rapports recus depuis le demarrage (diagnostic)
 static uint32_t s_lastAvgMs, s_minuteMs;
 // Derniere charge sur 1 min valide (risque de coupure) et sa phase
 static int      s_loadPct = -1, s_loadPhase;
@@ -385,6 +387,7 @@ static void lk_sample(chan_rt_t *r, long va, uint32_t now)
         // Depart a l'equilibre sur la premiere valeur, sorties ignorees
         // pendant PS_LK_WARM_S
         r->lkOn = true;
+        r->lkStarts++;
         r->lkY = (double)va * va;
         r->lkWarmS = 0;
         r->lkMs = now;
@@ -482,6 +485,7 @@ void power_stats_on_attribute(uint64_t ieee, uint16_t cluster, uint16_t attr, in
         uint32_t now = now_ms();
         s_histLast[k] = (long)value;
         s_histLastMs[k] = now ? now : 1;
+        s_histCount[k]++;
         if (k == 0) {
             long isum = 0;
             bool shares = true;
@@ -1405,6 +1409,49 @@ static void worst_json(cJSON *parent, int c, bool mark = false)
     }
 }
 
+/**
+ * Historique triphase : ce qui alimente le calcul par phase, pour diagnostiquer
+ * a distance des pics par phase absents ou trop bas (box sans acces direct) :
+ * age et nombre des PAPP et IINST1..3 recus depuis le demarrage, etat du
+ * filtre du Linky de chaque phase (serie en cours, duree suivie, series
+ * demarrees), et valeurs du jour. Verrou tenu par l'appelant.
+ */
+static void diag_json(cJSON *root)
+{
+    uint32_t now = now_ms();
+    cJSON *dg = cJSON_AddObjectToObject(root, "diag");
+    cJSON_AddNumberToObject(dg, "uptimeS", now / 1000);
+    cJSON_AddNumberToObject(dg, "shareMaxS", PS_HIST_SHARE_MS / 1000);
+    cJSON_AddNumberToObject(dg, "warmS", PS_LK_WARM_S);
+    if (s_histLastMs[0]) cJSON_AddNumberToObject(dg, "pappAgeS", (now - s_histLastMs[0]) / 1000);
+    else cJSON_AddNullToObject(dg, "pappAgeS");
+    cJSON_AddNumberToObject(dg, "pappCount", s_histCount[0]);
+    const day_stat_t *d = s_count > 0 ? &s_days[s_count - 1] : NULL;
+    if (d) {
+        cJSON_AddStringToObject(dg, "day", d->date);
+        cJSON_AddNumberToObject(dg, "dayObservedMin", d->obsMin);
+        cJSON_AddNumberToObject(dg, "dayCalc", d->pc);
+    }
+    cJSON *ph = cJSON_AddArrayToObject(dg, "phases");
+    for (int p = 1; p <= 3; p++) {
+        const chan_rt_t *r = &s_rt[p];
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "phase", p);
+        if (s_histLastMs[p]) cJSON_AddNumberToObject(x, "iinstAgeS", (now - s_histLastMs[p]) / 1000);
+        else cJSON_AddNullToObject(x, "iinstAgeS");
+        cJSON_AddNumberToObject(x, "iinstCount", s_histCount[p]);
+        cJSON_AddNumberToObject(x, "iinstLast", s_histLast[p]);
+        cJSON_AddBoolToObject(x, "lkOn", r->lkOn);
+        cJSON_AddNumberToObject(x, "lkWarmS", lround(r->lkWarmS));
+        cJSON_AddNumberToObject(x, "lkStarts", r->lkStarts);
+        if (d) {
+            set_or_null(x, "dayVaLinky", d->ch[p].vaLk);
+            set_or_null(x, "dayVa1m", d->ch[p].va1m);
+        }
+        cJSON_AddItemToArray(ph, x);
+    }
+}
+
 char *power_stats_summary_json(void)
 {
     int mode = linky_mode(zlinky());
@@ -1446,6 +1493,7 @@ char *power_stats_summary_json(void)
     cJSON_AddStringToObject(root, "frequencyBasis", tri ? "phases" : "total");
     cJSON_AddStringToObject(root, "frequencyValue", "vaLinky");
     if (hist_tri) cJSON_AddNumberToObject(root, "phaseCalc", PS_PHASE_CALC);
+    if (hist_tri) diag_json(root);
     freq_json(root, "frequency", false);
     freq_json(root, "frequencyAll", true);
 
