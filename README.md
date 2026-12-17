@@ -14,6 +14,17 @@ La **v3.0** est une réécriture complète du firmware sous **ESP-IDF 5.5** (le 
 - Tout sur le pont Matter → [Pont Matter](#-pont-matter-à-partir-de-la-v30)
 - Les changements depuis la v2.27 → [changelog.md](changelog.md)
 
+### Nouveautés de la v3.5
+- **Prises : minuterie et protections** dans la fiche de chaque prise Zigbee, Tuya ou IP, sans écrire de règle : arrêt automatique après X minutes, rallumage automatique (redémarrer une box internet…), coupure au-delà d'une puissance, état au retour du courant
+- **Coupure imminente** : la carte de dépassement du tableau de bord Énergie donne le délai avant que le Linky ne coupe, la phase en cause et les appareils à éteindre d'un clic ; bandeau d'alerte sur toutes les pages et notification
+- **Règles** : **variables virtuelles** (interrupteur, nombre, liste, texte, bouton), aussi dans Matter et Home Assistant, et action **Requête HTTP (webhook)** vers Home Assistant, ntfy, Jeedom… → [RULES.md](RULES.md)
+- **Appareils IP** : ampoules **WiZ**, batteries **Marstek Venus**, transport UDP (bêta) → [Ajouter un appareil IP](#-ajouter-un-appareil-ip-à-partir-de-la-v34)
+- **Pont Matter** : liste des contrôleurs associés et retrait d'un seul d'entre eux → [Plusieurs contrôleurs](#plusieurs-contrôleurs) ; plus stable (calendrier tarifaire, box retrouvée par ses contrôleurs après un redémarrage en Ethernet)
+- **Mode sombre** (**Config générale** → **Interface**) et pages harmonisées
+- **Zigbee** : réseau muet détecté, routeur vraiment retiré à sa suppression, ZLinky (puissance injectée CCAIN, index 9 et 10), contacteur Legrand, prise Sonoff S60ZBTPF
+- **Notifications** : « Vu » masque une alerte sans la supprimer
+- Tout le détail → [changelog.md](changelog.md)
+
 ### Nouveautés de la v3.4
 - **Appareils IP** : Shelly, Tasmota, borne go-e, Freebox… relevés et commandés comme les appareils Zigbee (règles, délestage, thermostats, historique, Matter) → [Ajouter un appareil IP](#-ajouter-un-appareil-ip-à-partir-de-la-v34)
 - **Modules et paquets** : n'activer que ce qui sert, et un catalogue signé à installer depuis **Système** → **Modules** (Météo, EcoWatt, Qualité de l'air, Intensité carbone, Prévision solaire, Zendure) → [Modules et paquets](#-installer-un-module-ou-un-paquet-à-partir-de-la-v34)
@@ -400,6 +411,8 @@ La box étant déjà sur le réseau, l'appairage se fait par IP : le Bluetooth d
 
 #### Plusieurs contrôleurs
 Une box déjà appairée peut être ajoutée à un deuxième contrôleur : sur la page Matter, cliquez **Ouvrir la fenêtre d'appairage (15 min)** puis saisissez le même code, ou partagez l'appareil depuis le premier contrôleur.
+
+À partir de la v3.5, la page Matter liste les contrôleurs associés (Apple Maison, Google Home, Home Assistant…, avec le nom qu'ils ont donné à la box) et permet d'en retirer un seul sans réinitialiser Matter. Une jauge indique s'il reste de la place pour un contrôleur de plus ; sans place, la fenêtre d'appairage ne s'ouvre pas.
 
 ### Appareils publiés
 Tous les appareils sont publiés par défaut, dans la limite de **32**. Dans **Passerelle → Matter → Appareils pontés**, décochez **Dans Matter** pour retirer un appareil (il disparaît du contrôleur) ; recochez-le pour le remettre, il revient sur le même numéro.
@@ -837,7 +850,7 @@ Le module **Appareils IP** relève et commande des appareils Wi-Fi ou Ethernet d
 2. **Appareils** → **IP** → **Ajouter** → **Rechercher** : la box parcourt le réseau local et liste les appareils qu'elle reconnaît
 3. Choisissez l'appareil : la box détecte son modèle, il ne reste qu'à cliquer **Ajouter**
 
-**Modèles livrés** : Shelly Pro 3EM (triphasé), prise Tasmota (avec facteur de puissance), borne go-e Charger, volets Shelly Plus / Pro 2PM, 2PM Gen3 et 2.5 en mode volet. Pour un autre appareil, **Créer un modèle** explore son API et prépare les mesures et les actions.
+**Modèles livrés** : Shelly Pro 3EM (triphasé), prise Tasmota (avec facteur de puissance), borne go-e Charger, volets Shelly Plus / Pro 2PM, 2PM Gen3 et 2.5 en mode volet ; à partir de la v3.5, ampoules WiZ (Philips) et batteries Marstek Venus (API locale en UDP, bêta). Pour un autre appareil, **Créer un modèle** explore son API et prépare les mesures et les actions.
 
 **Freebox** : débits, WiFi, redémarrage et présence des téléphones (**Appareils** → **IP** → **Config**).
 
