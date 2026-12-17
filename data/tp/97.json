@@ -1030,7 +1030,7 @@
           "name": "Puissance active",
           "cluster": "0B04",
           "attribut": 1291,
-          "mqtt_device_class": "apparent_power",
+          "mqtt_device_class": "power",
           "mqtt_icon": "lightning-bolt",
           "mqtt_state_class": "measurement",
           "type": "numeric",
@@ -1064,7 +1064,7 @@
         {
           "cluster": "0006",
           "attribut": 0,
-          "type": 37,
+          "type": 16,
           "min": 10,
           "max": 60,
           "timeout": 0,
@@ -1073,7 +1073,7 @@
         {
           "cluster": "0B04",
           "attribut": 1291,
-          "type": 37,
+          "type": 41,
           "min": 60,
           "max": 300,
           "timeout": 0,
@@ -1082,7 +1082,7 @@
         {
           "cluster": "0B04",
           "attribut": 1288,
-          "type": 37,
+          "type": 33,
           "min": 60,
           "max": 300,
           "timeout": 0,
