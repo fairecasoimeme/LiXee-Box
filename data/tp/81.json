@@ -1244,9 +1244,10 @@
           "mqtt_device_class": "current",
           "mqtt_icon": "lightning-bolt",
           "mqtt_state_class": "measurement",
-          "type": "numeric",
+          "type": "float",
+          "coefficient": 0.01,
           "visible": 1,
-          "unit": "mA"
+          "unit": "A"
         },
         {
           "name": "Consumption",
