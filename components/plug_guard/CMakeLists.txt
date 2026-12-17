@@ -14,4 +14,5 @@ idf_component_register(
         device_data
         notifications
         ip_devices
+        delestage
 )

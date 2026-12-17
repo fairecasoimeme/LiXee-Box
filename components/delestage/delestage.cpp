@@ -592,6 +592,18 @@ static bool restore_all_locked(bool manual)
     return true;
 }
 
+bool delestage_holds_plug(uint64_t ieee)
+{
+    if (!s_mx || !ieee) return false;
+    bool held = false;
+    lock();
+    for (int i = 0; i < s_applied && !held; i++) {
+        held = s_tier[i].type == TT_PLUG && ieee_of(s_tier[i].ref) == ieee;
+    }
+    unlock();
+    return held;
+}
+
 /** Prises deja delestees rallumees a la main : recoupees au plus une fois par minute. */
 static void recut_locked(void)
 {
@@ -1184,6 +1196,6 @@ esp_err_t delestage_consumer_off(const char *kind, const char *id, char *msg, si
         return ESP_ERR_NOT_FOUND;
     }
     send_onoff(ie, false);
-    snprintf(msg, len, "Extinction demand\xC3\xA9e");
+    snprintf(msg, len, "Extinction demand\xC3\xA9" "e");
     return ESP_OK;
 }

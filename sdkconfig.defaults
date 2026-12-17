@@ -95,7 +95,9 @@ CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
 
 CONFIG_ESP_MATTER_ENABLE_DATA_MODEL=y
 CONFIG_ENABLE_CHIP_SHELL=n
-CONFIG_CHIP_TASK_STACK_SIZE=8192
+# 12 Ko : GetTariffComponent (CommodityTariff, cadre SDK de 3,1 Ko) amenait la
+# tache CHIP a 140 octets de la fin sur 8 Ko, debordement mesure a 93 s (17/12).
+CONFIG_CHIP_TASK_STACK_SIZE=12288
 
 # Sans cette option, chip::System::Clock::GetClock_RealTime() renvoie toujours
 # une erreur (CHIP_ERROR_UNSUPPORTED_CHIP_FEATURE), meme si l'horloge systeme

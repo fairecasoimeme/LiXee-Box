@@ -20,6 +20,7 @@
 #include "zigate_driver.h"
 #include "ip_devices.h"
 #include "notifications.h"
+#include "delestage.h"
 
 static const char *TAG = "PLUG_GUARD";
 
@@ -52,6 +53,7 @@ static pg_cfg_t s_cfg[PLUG_GUARD_MAX];
 static pg_rt_t  s_rt[PLUG_GUARD_MAX];
 static int      s_n;
 static SemaphoreHandle_t s_mx;
+static volatile bool s_trip_dirty;  // "tripped" a ecrire (plug_guard_flush)
 
 static void lock(void)   { if (s_mx) xSemaphoreTake(s_mx, portMAX_DELAY); }
 static void unlock(void) { if (s_mx) xSemaphoreGive(s_mx); }
@@ -135,8 +137,12 @@ static void save_locked(void)
         cJSON_AddNumberToObject(o, "maxW", c->max_w);
         cJSON_AddNumberToObject(o, "maxS", c->max_s);
         cJSON_AddBoolToObject(o, "notify", c->notify);
+        // Coupee par la protection : pas de rallumage automatique, meme apres
+        // un redemarrage de la box (etat d'execution garde dans le fichier)
+        if (s_rt[i].tripped) cJSON_AddBoolToObject(o, "tripped", true);
         cJSON_AddItemToArray(arr, o);
     }
+    s_trip_dirty = false;
     char *txt = cJSON_PrintUnformatted(arr);
     cJSON_Delete(arr);
     if (!txt) return;
@@ -201,6 +207,7 @@ static void load(void)
         c->ieee = ieee;
         cfg_from_json(c, o);
         rt_reset(&s_rt[s_n]);
+        s_rt[s_n].tripped = jbool(o, "tripped");
         s_n++;
     }
     cJSON_Delete(arr);
@@ -234,7 +241,10 @@ static void step(int i, int64_t now)
     if (st != r->state) {
         // Changement vu (ou premier releve) : comptes a rebours relances
         if (r->state >= 0 || r->since_us == 0) r->since_us = now;
-        if (st == 1) r->tripped = false;           // rallumee : la protection repart
+        if (st == 1 && r->tripped) {               // rallumee : la protection repart
+            r->tripped = false;
+            s_trip_dirty = true;
+        }
         r->above_us = 0;
         r->state = (int8_t)st;
     }
@@ -242,8 +252,15 @@ static void step(int i, int64_t now)
         if (r->cmd == st) {
             r->cmd = -1;                            // commande suivie d'effet
         } else if (now - r->cmd_us >= (int64_t)PG_RETRY_S * 1000000) {
-            if (r->tries < PG_RETRIES) command(i, r->cmd == 1, "renvoi");
-            else r->cmd = -1;                       // abandon : etat de la prise retenu
+            if (r->tries < PG_RETRIES) {
+                command(i, r->cmd == 1, "renvoi");
+            } else {
+                // Abandon (prise injoignable) : etat de la prise retenu et
+                // compte a rebours relance, sinon la commande repartait a la
+                // passe suivante, sans fin
+                r->cmd = -1;
+                r->since_us = now;
+            }
         }
         return;
     }
@@ -256,6 +273,7 @@ static void step(int i, int64_t now)
                 if (!r->above_us) r->above_us = now;
                 if (now - r->above_us >= (int64_t)c->max_s * 1000000) {
                     r->tripped = true;
+                    s_trip_dirty = true;
                     r->above_us = 0;
                     command(i, false, "protection de puissance");
                     if (c->notify) {
@@ -273,8 +291,11 @@ static void step(int i, int64_t now)
             }
         }
         if (c->off_on && held >= (int64_t)c->off_min * 60 * 1000000) command(i, false, "arr\xC3\xAAt automatique");
-    } else if (c->on_on && !r->tripped && held >= (int64_t)c->on_min * 60 * 1000000) {
-        command(i, true, "rallumage automatique");
+    } else if (c->on_on && !r->tripped) {
+        // Coupee par un palier de delestage : pas de rallumage, et le compte a
+        // rebours ne repart qu'une fois la prise rendue par le delestage
+        if (delestage_holds_plug(c->ieee)) r->since_us = now;
+        else if (held >= (int64_t)c->on_min * 60 * 1000000) command(i, true, "rallumage automatique");
     }
 }
 
@@ -421,6 +442,14 @@ esp_err_t plug_guard_save(uint64_t ieee, const cJSON *cfg, char *msg, size_t msg
              (unsigned long long)ieee, c.off_on ? "oui" : "non", c.off_min, c.on_on ? "oui" : "non", c.on_min,
              c.pwr_on ? "oui" : "non", c.max_w, c.max_s);
     return ESP_OK;
+}
+
+void plug_guard_flush(void)
+{
+    if (!s_trip_dirty || !s_mx) return;
+    lock();
+    save_locked();
+    unlock();
 }
 
 void plug_guard_forget(uint64_t ieee)

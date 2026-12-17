@@ -2075,6 +2075,7 @@ extern "C" void app_main(void)
             lora_save_state(true);
             zigate_devices_save_seen(true);
             variables_flush(true);
+            plug_guard_flush();
             esp_restart();
         }
 
@@ -2174,6 +2175,7 @@ extern "C" void app_main(void)
         // Config generale modifiee par une tache qui n'ecrit pas en flash (LoRa)
         cfg_save_general_if_requested();
         variables_flush(false);     // valeurs a garder (regles : pile PSRAM, pas de flash)
+        plug_guard_flush();         // prise coupee par la protection : gardee au redemarrage
 
         // ZiGate muette au demarrage (pas encore alimentee, absente) : la
         // demande de version est renvoyee toutes les 30 s ; la premiere

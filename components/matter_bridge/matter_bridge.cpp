@@ -282,13 +282,44 @@ static bool s_tariff_committed[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 // pas par MATTER_BRIDGE_MAX_ENDPOINTS (32) : il ne peut jamais y avoir plus de
 // 4 chauffe-eau virtuels, inutile de reserver 32 entrees en RAM interne pour
 // ces 4 tableaux (revue PR #57).
-#define MATTER_WH_DELEGATE_MAX 4
+// Delegates des chauffe-eau, par numero d'endpoint. esp_matter ne libere
+// jamais les objets WaterHeaterManagement / ModeBase (pas de rappel de
+// destruction) : pour un numero deja vu, le premier delegate reste celui de
+// l'objet enregistre dans le SDK et doit etre garde (le constructeur ModeBase
+// lie le delegate a sa nouvelle instance, d'ou un delegate neuf a chaque
+// creation). Une place dont l'endpoint n'existe plus est reprise.
+#define MATTER_WH_DELEGATE_MAX 16
 static WaterHeaterManagementDelegate *s_wh_mgmt_delegates[MATTER_WH_DELEGATE_MAX] = {};
 static int s_wh_mgmt_delegate_ep_ids[MATTER_WH_DELEGATE_MAX] = {};
 static int s_wh_mgmt_delegate_count = 0;
 static WaterHeaterModeDelegate *s_wh_mode_delegates[MATTER_WH_DELEGATE_MAX] = {};
 static int s_wh_mode_delegate_ep_ids[MATTER_WH_DELEGATE_MAX] = {};
 static int s_wh_mode_delegate_count = 0;
+
+static node_t *s_matter_node_fwd(void) { return s_matter_node; }
+
+/** Retient le delegate d'un endpoint chauffe-eau (voir MATTER_WH_DELEGATE_MAX). */
+template <typename T>
+static void wh_track(T **dels, int *ids, int &count, int ep_id, T *d)
+{
+    for (int i = 0; i < count; i++) {
+        if (ids[i] == ep_id) return;            // objet SDK deja enregistre : on garde le sien
+    }
+    int slot = -1;
+    if (count < MATTER_WH_DELEGATE_MAX) {
+        slot = count++;
+    } else {
+        for (int i = 0; i < count; i++) {
+            if (!endpoint::get(s_matter_node_fwd(), (uint16_t)ids[i])) { slot = i; break; }
+        }
+    }
+    if (slot < 0) {
+        ESP_LOGE(TAG, "Chauffe-eau : trop d'endpoints, ep %d sans etat Matter", ep_id);
+        return;
+    }
+    dels[slot] = d;
+    ids[slot] = ep_id;
+}
 
 // Energie cumulee : un acces partage pour tous les endpoints compteur, et
 // l'etat des index Zigbee par endpoint.
@@ -1046,16 +1077,10 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
             cluster::thermostat::attribute::create_thermostat_running_state(wh_th, 0);
         }
 
-        if (s_wh_mgmt_delegate_count < MATTER_WH_DELEGATE_MAX) {
-            s_wh_mgmt_delegates[s_wh_mgmt_delegate_count] = mgmt_delegate;
-            s_wh_mgmt_delegate_ep_ids[s_wh_mgmt_delegate_count] = endpoint::get_id(ep);
-            s_wh_mgmt_delegate_count++;
-        }
-        if (s_wh_mode_delegate_count < MATTER_WH_DELEGATE_MAX) {
-            s_wh_mode_delegates[s_wh_mode_delegate_count] = mode_delegate;
-            s_wh_mode_delegate_ep_ids[s_wh_mode_delegate_count] = endpoint::get_id(ep);
-            s_wh_mode_delegate_count++;
-        }
+        wh_track(s_wh_mgmt_delegates, s_wh_mgmt_delegate_ep_ids, s_wh_mgmt_delegate_count,
+                 endpoint::get_id(ep), mgmt_delegate);
+        wh_track(s_wh_mode_delegates, s_wh_mode_delegate_ep_ids, s_wh_mode_delegate_count,
+                 endpoint::get_id(ep), mode_delegate);
     }
     if (caps & MCAP_FAN) {
         endpoint::fan::config_t cfg;
@@ -1323,6 +1348,14 @@ static void tariff_endpoint_init(uint16_t ep_id)
         delete delegate;
         return;
     }
+    // Le SDK laisse mServerTariffAttrsCtx.mTariffProvider non initialise
+    // jusqu'au premier CommitUpdate(), et GetDayEntry / GetTariffComponent
+    // le dereferencent des qu'il n'est pas nul (memoire non mise a zero :
+    // plantage sur commande d'un controleur tant que le calendrier n'est pas
+    // publie, soit toujours hors HC/HP). Un CommitUpdate vide passe par
+    // DeinitCurrentAttrs() (pointeur a nullptr) puis s'arrete : calendrier
+    // absent. Verrou de la pile tenu (voir l'appelant).
+    delegate->CommitUpdate(nullptr, 0);
 
     if (s_tariff_count < MATTER_BRIDGE_MAX_ENDPOINTS) {
         s_tariff_delegates[s_tariff_count] = delegate;

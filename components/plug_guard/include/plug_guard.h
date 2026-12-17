@@ -55,6 +55,13 @@ esp_err_t plug_guard_save(uint64_t ieee, const cJSON *cfg, char *msg, size_t msg
 void plug_guard_forget(uint64_t ieee);
 
 /** StartUpOnOff (Zigbee) : demande de lecture ; ecriture (0, 1, 2 ou 255) puis relecture. */
+/**
+ * Ecrit plugguard.json si une prise a ete coupee par la protection (ou
+ * rallumee depuis) : etat garde au redemarrage. Tache principale (pile en RAM
+ * interne), la tache de la minuterie n'ecrit pas en flash.
+ */
+void plug_guard_flush(void);
+
 esp_err_t plug_guard_startup_read(uint64_t ieee);
 esp_err_t plug_guard_startup_write(uint64_t ieee, int value);
 

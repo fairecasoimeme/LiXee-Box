@@ -25,7 +25,10 @@ static const char *TAG = "VARIABLES";
 #define VARS_PATH       "/littlefs/config/variables.json"
 #define VARS_TMP        "/littlefs/config/variables.tmp"
 #define VARS_LISTENERS  4
-#define FLUSH_DELAY_US  (10LL * 1000000)
+// Ecriture groupee : une variable conservee qui change souvent (copie d'une
+// mesure par une regle) ne reecrit le fichier qu'une fois par 10 min ; un
+// redemarrage prevu force l'ecriture (main.cpp)
+#define FLUSH_DELAY_US  (10LL * 60 * 1000000)
 
 // Tableau statique : .bss en PSRAM (main/psram_bss.lf)
 static variable_t s_v[VARS_MAX];

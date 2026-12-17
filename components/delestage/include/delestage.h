@@ -66,6 +66,9 @@ char *delestage_json(void);
  */
 cJSON *delestage_overload_json(void);
 
+/** Prise coupee par un palier de delestage applique (pas de rallumage automatique par la minuterie). */
+bool delestage_holds_plug(uint64_t ieee);
+
 /** Eteint une prise (kind "plug", id IEEE) ou arrete la charge d'une borne (kind "evse", id OCPP). */
 esp_err_t delestage_consumer_off(const char *kind, const char *id, char *msg, size_t len);
 
