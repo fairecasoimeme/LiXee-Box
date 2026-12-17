@@ -82,6 +82,14 @@ int matter_bridge_add_endpoint(uint64_t zigbee_ieee, matter_device_type_t device
 bool matter_bridge_is_started(void);
 
 /**
+ * Relance les annonces DNS-SD de Matter (retrait puis publication, dans le
+ * mode d'appairage en cours), sur la tache de la pile. A appeler quand le
+ * mDNS de la box est pret ; les nouvelles adresses Ethernet la declenchent
+ * d'elles-memes. Sans effet si Matter n'est pas demarre.
+ */
+void matter_bridge_dnssd_refresh(void);
+
+/**
  * Codes d'appairage du pont (connus apres matter_bridge_start()).
  * @param qr_code      Recoit la charge utile du QR code ("MT:..."), "" si inconnue
  * @param manual_code  Recoit le code manuel (11 chiffres), "" si inconnu

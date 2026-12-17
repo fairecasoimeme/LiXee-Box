@@ -1951,6 +1951,9 @@ extern "C" void app_main(void)
 
             // Matter a initialise le mDNS : le pont y ajoute LIXEEBOX-XXYY.local
             wifi_mgr_start_mdns();
+            // Puis Matter republie ses annonces (_matter._tcp) : en Ethernet,
+            // celle du demarrage de la pile n'aboutissait pas
+            matter_bridge_dnssd_refresh();
 
             // Version materielle affichee par les controleurs : LiXeeBox_XXYY,
             // meme suffixe que le nom mDNS (au lieu de TEST_VERSION)

@@ -51,6 +51,9 @@
 #include <lib/support/TimeUtils.h>
 #include <app/reporting/reporting.h>
 #include <app/server/Server.h>
+#include <app/server/Dnssd.h>
+#include <esp_event.h>
+#include <esp_netif.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 #include <platform/DeviceInstanceInfoProvider.h>
 #include <platform/ConnectivityManager.h>
@@ -2484,6 +2487,8 @@ void matter_bridge_nvs_cleanup(void)
     purge_session_resumption();
 }
 
+static void dnssd_events_register(void);   // plus bas (annonces DNS-SD)
+
 esp_err_t matter_bridge_start(void)
 {
     ESP_LOGI(TAG, "Starting Matter stack...");
@@ -2498,6 +2503,7 @@ esp_err_t matter_bridge_start(void)
         ESP_LOGE(TAG, "esp_matter::start() failed: %s", esp_err_to_name(ret));
     } else {
         s_matter_started = true;
+        dnssd_events_register();
 
         // QR code et code d'appairage manuel : dans le journal, et gardes pour
         // la page web. Ils ne changent pas tant que le firmware et ses
@@ -2542,6 +2548,56 @@ esp_err_t matter_bridge_start(void)
 bool matter_bridge_is_started(void)
 {
     return s_matter_started;
+}
+
+// ----------------------------------------------------------------------------
+// Annonces DNS-SD (_matter._tcp, _matterc._udp)
+// ----------------------------------------------------------------------------
+// La pile est compilee sans le support Ethernet de CHIP
+// (CHIP_DEVICE_CONFIG_ENABLE_ETHERNET = 0) : elle ne relance ses annonces que
+// sur une adresse WiFi (esp_matter_core, kInterfaceIpAddressChanged). En
+// Ethernet, l'annonce faite au demarrage de la pile n'aboutissait pas et rien
+// ne la refaisait : apres un redemarrage, la box ne repondait plus aux
+// requetes _matter._tcp tant qu'une fenetre d'appairage n'etait pas ouverte
+// (mesure le 17/12 : plus de 6 min sans reponse, chip-tool ne la retrouvait
+// pas). StartServer() retire puis republie les annonces, dans le mode
+// d'appairage en cours.
+
+static void dnssd_restart_work(intptr_t)
+{
+    chip::app::DnssdServer::Instance().StartServer();
+}
+
+void matter_bridge_dnssd_refresh(void)
+{
+    if (!s_matter_started) return;
+    if (chip::DeviceLayer::PlatformMgr().ScheduleWork(dnssd_restart_work, 0) != CHIP_NO_ERROR) {
+        ESP_LOGW(TAG, "DNS-SD : relance des annonces impossible");
+    }
+}
+
+/** Nouvelle adresse Ethernet (IPv4, ou IPv6 d'une autre interface que le WiFi). */
+static void dnssd_ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base != IP_EVENT) return;
+    if (id == IP_EVENT_GOT_IP6) {
+        // Le WiFi est deja suivi par la pile elle-meme
+        const ip_event_got_ip6_t *e = (const ip_event_got_ip6_t *)data;
+        const char *key = (e && e->esp_netif) ? esp_netif_get_ifkey(e->esp_netif) : NULL;
+        if (key && strncmp(key, "WIFI_STA", 8) == 0) return;
+    } else if (id != IP_EVENT_ETH_GOT_IP) {
+        return;
+    }
+    matter_bridge_dnssd_refresh();
+}
+
+static void dnssd_events_register(void)
+{
+    static bool done;
+    if (done) return;
+    done = true;
+    esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &dnssd_ip_event, NULL);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, &dnssd_ip_event, NULL);
 }
 
 bool matter_bridge_get_onboarding_codes(const char **qr_code, const char **manual_code)
