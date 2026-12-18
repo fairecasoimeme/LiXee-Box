@@ -172,6 +172,8 @@ static esp_err_t modules_post(httpd_req_t *req)
         msg = on ? "Freebox active" : "Freebox inactive";
     } else if (!strcmp(mod, "mcp")) {
         e = web_mcp_set_enabled(on);
+        if (e == ESP_ERR_INVALID_STATE)
+            return error_reply(req, "409 Conflict", "Définir d'abord un mot de passe (Système › Sécurité)");
         msg = on ? "Assistants IA actifs" : "Assistants IA arrêtés";
     } else if (!strcmp(mod, "mqtt")) {
         s->enable_mqtt = on;

@@ -43,6 +43,7 @@
 #include "web_server.h"
 #include "web_tunnel.h"
 #include "tunnel.h"
+#include "config_manager.h"
 
 #include "esp_log.h"
 #include "esp_random.h"
@@ -370,11 +371,13 @@ static void store_load(void)
 }
 
 static bool store_save(void);
+static bool mcp_password_set(void);
 
 bool web_mcp_enabled(void) { return s_enabled; }
 
 esp_err_t web_mcp_set_enabled(bool on)
 {
+    if (on && !s_enabled && !mcp_password_set()) return ESP_ERR_INVALID_STATE;   // mot de passe exige
     s_enabled = on;
     ESP_LOGI(TAG, "Serveur MCP %s", on ? "actif" : "desactive");
     return store_save() ? ESP_OK : ESP_FAIL;
@@ -758,13 +761,30 @@ bool mcp_issuer(httpd_req_t *req, char *out, size_t len)
 // serveurs avec des en-tetes qui ne sont pas ceux d'une page de la box.
 static bool mcp_gate(httpd_req_t *req) { return mcp_gate_check(req, !web_tunnel_req_is_tunnel(req)); }
 
-/** Controles communs : serveur actif, tunnel, origine. false : reponse envoyee. */
+/**
+ * Mot de passe HTTP de la box defini et actif. Exige pour le serveur MCP,
+ * en local comme via le tunnel : sans lui, /oauth/authorize donnerait un
+ * acces sans identifiant, et une page piegee (rebinding DNS) l'obtiendrait.
+ */
+static bool mcp_password_set(void)
+{
+    const cfg_general_t *g = cfg_get_general();
+    return cfg_get_settings()->enable_secure_http && g->user_http[0] && g->pass_http[0];
+}
+
+/** Controles communs : serveur actif, mot de passe, tunnel, origine. false : reponse envoyee. */
 bool mcp_gate_check(httpd_req_t *req, bool check_origin)
 {
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     if (!s_enabled) {
         mcp_journal_detail("serveur MCP désactivé");
         send_json_str(req, "404 Not Found", "{\"error\":\"MCP désactivé\"}");
+        return false;
+    }
+    if (!mcp_password_set()) {
+        // Active avant la v3.6, ou mot de passe retire depuis : refuse
+        mcp_journal_detail("box sans mot de passe HTTP");
+        send_json_str(req, "403 Forbidden", "{\"error\":\"MCP : définir un mot de passe HTTP sur la box\"}");
         return false;
     }
     if (web_tunnel_req_is_tunnel(req) && (!s_tunnel || !tunnel_security_ok())) {
@@ -902,6 +922,7 @@ static esp_err_t api_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(r, "enabled", s_enabled);
     cJSON_AddBoolToObject(r, "tunnel", s_tunnel);
     cJSON_AddBoolToObject(r, "tunnelReady", tunnel_security_ok());
+    cJSON_AddBoolToObject(r, "passwordSet", mcp_password_set());
     char host[96];
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) == ESP_OK && !web_tunnel_req_is_tunnel(req)) {
         char url[128];
@@ -965,6 +986,11 @@ static esp_err_t api_post_handler(httpd_req_t *req)
     esp_err_t ret;
     if (oplen == 6 && !strncmp(op, "config", 6)) {
         const cJSON *e = cJSON_GetObjectItem(in, "enabled"), *t = cJSON_GetObjectItem(in, "tunnel");
+        if (cJSON_IsTrue(e) && !s_enabled && !mcp_password_set()) {
+            cJSON_Delete(in);
+            return api_error(req, "409 Conflict",
+                             "Définissez d'abord un mot de passe (Système › Sécurité) : le serveur MCP l'exige");
+        }
         if (cJSON_IsBool(e)) s_enabled = cJSON_IsTrue(e);
         if (cJSON_IsBool(t)) s_tunnel = cJSON_IsTrue(t);
         ESP_LOGI(TAG, "Serveur MCP %s, via le tunnel %s", s_enabled ? "actif" : "desactive",

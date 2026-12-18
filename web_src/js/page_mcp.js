@@ -102,6 +102,9 @@
             '<input class="form-check-input" type="checkbox" id="mcp-enable" disabled>' +
             '<label class="form-check-label" for="mcp-enable">Activer le serveur MCP</label>' +
           '</div>' +
+          '<div id="mcp-pass-warning" class="alert alert-warning py-2 small" style="display:none;">' +
+            'Le serveur MCP demande un mot de passe sur la box, en local comme via le tunnel. ' +
+            '<a href="#configHTTP" class="alert-link">D&eacute;finir le mot de passe (Syst&egrave;me &rsaquo; S&eacute;curit&eacute;)</a></div>' +
           '<div class="form-check form-switch">' +
             '<input class="form-check-input" type="checkbox" id="mcp-tunnel" disabled>' +
             '<label class="form-check-label" for="mcp-tunnel">Autoriser via le tunnel</label>' +
@@ -224,9 +227,14 @@
 
   function render(d) {
     last = d;
-    $('#mcp-badge').attr('class', 'badge ms-1 ' + (d.enabled ? 'bg-success' : 'bg-secondary'))
-      .text(d.enabled ? 'Actif' : 'Désactivé');
-    $('#mcp-enable').prop('checked', !!d.enabled).prop('disabled', false);
+    // Sans mot de passe sur la box, le serveur refuse tout appel (v3.6) :
+    // l'interrupteur ne sert plus qu'a le desactiver
+    var noPass = d.passwordSet === false;
+    var live = d.enabled && !noPass;
+    $('#mcp-badge').attr('class', 'badge ms-1 ' + (live ? 'bg-success' : (d.enabled ? 'bg-warning text-dark' : 'bg-secondary')))
+      .text(live ? 'Actif' : (d.enabled ? 'Bloqué' : 'Désactivé'));
+    $('#mcp-enable').prop('checked', !!d.enabled).prop('disabled', noPass && !d.enabled);
+    $('#mcp-pass-warning').toggle(noPass);
     $('#mcp-tunnel').prop('checked', !!d.tunnel).prop('disabled', false);
     $('#mcp-tunnel-warning').toggle(!!d.tunnel && !d.tunnelReady);
 

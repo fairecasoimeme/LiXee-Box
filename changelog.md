@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.6
+
+### Sécurité
+- **Assistants IA (MCP) : mot de passe obligatoire** : le serveur MCP ne s'active plus sur une box sans mot de passe HTTP, en local comme via le tunnel (page Assistants IA et Config › Modules). Sans mot de passe, la page d'autorisation OAuth donnait un accès sans identifiant, qu'une page web piégée pouvait obtenir par rebinding DNS. Un serveur activé avant la v3.6 sur une box sans mot de passe refuse les appels (badge « Bloqué ») jusqu'à ce qu'un mot de passe soit défini
+
 ## v3.5
 
 ### Sécurité
