@@ -194,7 +194,7 @@
   function page() {
     data = null; editing = {}; dragging = false;
     A.setContent(
-      '<div class="container py-3" id="oc-root">' +
+      '<div class="container py-4" id="oc-root">' +
         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3"><h4 class="mb-0">Bornes de recharge (OCPP)</h4>' +
           '<span class="badge bg-info text-dark">Bêta</span></div>' +
         '<div class="alert alert-warning small" id="oc-off" style="display:none">Le module est arrêté : activez « Bornes OCPP » dans ' +

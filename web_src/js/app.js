@@ -609,7 +609,7 @@
               // Meteo de l'electricite (/api/energy/advice?part=weather), ZLinky principal
               '<div id="tariff-weather" style="display:none;">' +
                 '<div class="d-flex flex-wrap align-items-center gap-2 mt-2 pt-2" style="border-top:1px solid rgba(255,255,255,0.3);">' +
-                  '<span class="badge rounded-pill bg-white" id="tariff-weather-level"></span>' +
+                  '<span class="badge rounded-pill" style="background:#fff;" id="tariff-weather-level"></span>' +
                   '<span class="flex-grow-1" style="font-size:0.9rem;" id="tariff-weather-text"></span>' +
                   '<span style="opacity:0.85;font-size:0.85rem;" id="tariff-weather-cost"></span>' +
                   '<a href="#savings" class="text-white text-nowrap" style="font-size:0.85rem;">&Eacute;conomies &rsaquo;</a>' +
@@ -801,8 +801,8 @@
       vd.textContent = value + ' kWh/m\u00b2.an';
       bar.style.transform = 'translateY(-12px) scale(1.05)';
       bar.style.zIndex = '10';
-      bar.style.boxShadow = '0 15px 30px rgba(100,100,100,0.4), 0 0 0 2px #ffffff, 0 0 0 4px white';
-      bar.style.border = '2px solid #ffffff';
+      bar.style.boxShadow = '0 15px 30px rgba(100,100,100,0.4), 0 0 0 2px var(--bs-body-bg), 0 0 0 4px var(--bs-body-bg)';
+      bar.style.border = '2px solid var(--bs-body-bg)';
       bar.style.borderRadius = '4px';
     }
   }
@@ -1327,14 +1327,14 @@
   }
   function costDetailHtml(c) {
     c = c || {};
-    return '<div style="font-size:10px;color:#888;">&Eacute;nergie ' + fmtNum(c.energy, 2) + ' | Taxes ' +
+    return '<div style="font-size:10px;color:var(--bs-secondary-color);">&Eacute;nergie ' + fmtNum(c.energy, 2) + ' | Taxes ' +
            fmtNum(c.taxes, 2) + ' | Abo. ' + fmtNum(c.abo, 2) + ' &euro;</div>';
   }
   function avgPriceHtml(totalEur, wh, nbDays) {
     if (!(num(wh) > 0)) return '';
     var txt = fmtNum(num(totalEur) / (num(wh) / 1000), 3) + ' &euro;/kWh';
     if (nbDays > 1) txt += ' | ' + fmtNum(num(totalEur) / nbDays, 2) + ' &euro;/j';
-    return '<div style="font-size:10px;color:#888;">' + txt + '</div>';
+    return '<div style="font-size:10px;color:var(--bs-secondary-color);">' + txt + '</div>';
   }
   // Projection fin de mois : projectionEur du serveur si fourni
   function projectionHtml(wh, totalEur, nbDays, projEur) {
@@ -1367,7 +1367,7 @@
     var html = '';
     var now = new Date();
     if (s.lastUpdate) {
-      html += '<div style="text-align:right;font-size:10px;color:#999;margin-bottom:4px;">Maj : ' + escHtml(s.lastUpdate) + '</div>';
+      html += '<div style="text-align:right;font-size:10px;color:var(--bs-secondary-color);margin-bottom:4px;">Maj : ' + escHtml(s.lastUpdate) + '</div>';
     }
     var budgetM = (s.budget && num(s.budget.monthEur) > 0) ? num(s.budget.monthEur) : 0;
 
@@ -1384,12 +1384,12 @@
           var c = r.cost || {};
           var days = (i === 1) ? now.getDate() : (i === 2 ? now.getMonth() * 30 + now.getDate() : 0);
           var budget = (i === 0) ? budgetM / 30 : (i === 1 ? budgetM : 0);
-          html += '<tr style="border-bottom:1px solid #f5f5f5;">' +
+          html += '<tr style="border-bottom:1px solid var(--bs-border-color);">' +
                     '<td style="padding:3px 0;">' + escHtml(r.label || '') + '</td>' +
                     '<td style="padding:3px 4px;">' + fmtKwh(r.wh) + '</td>' +
                     '<td style="padding:3px 4px;">' + fmtNum(c.total, 2) + '</td>' +
                   '</tr>' +
-                  '<tr><td colspan="3" style="padding:0;"><details name="td" style="font-size:10px;color:#888;">' +
+                  '<tr><td colspan="3" style="padding:0;"><details name="td" style="font-size:10px;color:var(--bs-secondary-color);">' +
                     '<summary style="cursor:pointer;">D&eacute;tail</summary>' +
                     costDetailHtml(c) +
                     avgPriceHtml(c.total, r.wh, days) +
@@ -1417,14 +1417,14 @@
         var pct = Number(s.variationPct);
         html += ' <span style="font-size:12px;color:' + color + ';">(' + (pct >= 0 ? '+' : '') + fmtNum(pct, 1) + ' %)</span>';
       }
-      html += '<br><span style="font-size:12px;color:#888;">Min : ' + fmtWh(s.minWh) + ' | Max : ' + fmtWh(s.maxWh) + '</span>' +
+      html += '<br><span style="font-size:12px;color:var(--bs-secondary-color);">Min : ' + fmtWh(s.minWh) + ' | Max : ' + fmtWh(s.maxWh) + '</span>' +
               '</div></div>';
       html += '<div style="font-size:12px;margin-top:4px;">' + escHtml(names[0]) + ' : ' + fmtWh(curWh) + '</div>' +
-              '<div style="font-size:12px;color:#888;">' + escHtml(names[1]) + ' : ' + fmtWh(prevWh) + ' (' + fmtNum(pc.total, 2) + ' &euro;)</div>';
+              '<div style="font-size:12px;color:var(--bs-secondary-color);">' + escHtml(names[1]) + ' : ' + fmtWh(prevWh) + ' (' + fmtNum(pc.total, 2) + ' &euro;)</div>';
 
       // Cout principal + detail repliable
       html += '<div style="font-size:20px;font-weight:bold;margin:4px 0;">' + fmtNum(cc.total, 2) + ' &euro;</div>';
-      html += '<details name="td" style="font-size:10px;color:#888;margin-bottom:4px;">' +
+      html += '<details name="td" style="font-size:10px;color:var(--bs-secondary-color);margin-bottom:4px;">' +
                 '<summary style="cursor:pointer;font-size:11px;">D&eacute;tail co&ucirc;t</summary>' +
                 costDetailHtml(cc) +
                 avgPriceHtml(cc.total, curWh, nbDays) +
@@ -1447,7 +1447,7 @@
     var color = tr > 0 ? 'orange' : (tr < 0 ? 'green' : 'grey');
     var html = '<div class="d-flex align-items-center gap-2 mb-1">' + trendIcon(color) + '<div>' +
                  '<span style="font-size:20px;font-weight:bold;">' + (tr > 0 ? '+' : '') + fmtNum(tr, 0) + ' VA</span>' +
-                 '<br><span style="font-size:12px;color:#888;">Min : ' + fmtNum(st.min, 0) + ' | Max : ' + fmtNum(st.max, 0) + ' VA</span>';
+                 '<br><span style="font-size:12px;color:var(--bs-secondary-color);">Min : ' + fmtNum(st.min, 0) + ' | Max : ' + fmtNum(st.max, 0) + ' VA</span>';
     // Equivalent journalier de la derniere puissance mesuree
     if (num(st.last) > 0) {
       var kwhDay = num(st.last) * 24 / 1000;
@@ -3480,7 +3480,7 @@
   function pageMatter() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Passerelle Matter</h4>' +
+        uiHeader('Matter') +
 
         // Activation Matter
         '<div class="card p-4 mb-4">' +
@@ -3526,11 +3526,9 @@
           '</div>' +
           '<div class="row g-4 mt-2">' +
             '<div class="col-12">' +
-              '<div class="card p-4">' +
-                '<h5>Actions</h5>' +
-                '<button class="btn btn-danger" id="btn-matter-reset">R&eacute;initialiser Matter</button>' +
-                '<small class="text-muted ms-3">Supprime tous les appairages Matter et relance l&rsquo;appairage.</small>' +
-              '</div>' +
+              uiDangerZone(
+                '<button class="btn btn-outline-danger" id="btn-matter-reset">R&eacute;initialiser Matter</button>' +
+                '<small class="text-muted ms-3">Supprime tous les appairages Matter et relance l&rsquo;appairage.</small>') +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -3801,14 +3799,14 @@
           '</div>', 'cfg-contract') +
         saveBar('Voir aussi : <a href="#configDelestage">D&eacute;lestage</a> &middot; <a href="#savings">&Eacute;conomies</a>') +
       '</form>' +
-      '<div class="border border-danger-subtle rounded-3 px-3 py-2 mt-4">' +
+      '<div class="mt-4">' + uiDangerZone(
         '<button class="btn btn-link btn-sm text-danger px-0" type="button" data-bs-toggle="collapse" data-bs-target="#histBox">Effacer l\'historique de consommation&hellip;</button>' +
         '<div class="collapse" id="histBox">' +
           '<p class="small text-muted">Efface l\'historique de consommation (heures, jours, mois, ann&eacute;es) et la courbe de puissance de tous les compteurs, ' +
             'par exemple apr&egrave;s des mesures enregistr&eacute;es &agrave; une mauvaise date. La configuration est conserv&eacute;e. ' +
-            'Pensez &agrave; faire une sauvegarde avant (Maintenance).</p>' +
+            'Pensez &agrave; faire une sauvegarde avant (Syst&egrave;me &rsaquo; Sauvegarde).</p>' +
           '<button type="button" class="btn btn-outline-danger btn-sm mb-2" id="hist-clear">Effacer l\'historique</button>' +
-        '</div>' +
+        '</div>') +
       '</div>';
 
     var prod =
@@ -4622,7 +4620,7 @@
   var TOOLS_CSS =
     '<style>' +
     '.tools-section{margin-bottom:30px;}' +
-    '.tools-section-title{font-size:14px;font-weight:600;color:#6c757d;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:15px;padding-bottom:10px;border-bottom:1px solid var(--bs-border-color);}' +
+    '.tools-section-title{font-size:14px;font-weight:600;color:var(--bs-secondary-color);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:15px;padding-bottom:10px;border-bottom:1px solid var(--bs-border-color);}' +
     '.tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:15px;}' +
     '.tool-card{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 15px;background:var(--bs-body-bg);border-radius:12px;border:1px solid var(--bs-border-color);text-decoration:none;color:var(--bs-body-color);transition:all 0.2s ease;min-height:120px;}' +
     '.tool-card:hover{transform:translateY(-3px);box-shadow:0 8px 25px rgba(0,0,0,0.1);border-color:#0d6efd;text-decoration:none;color:var(--bs-body-color);}' +
@@ -4636,7 +4634,7 @@
     '.tool-card .icon.purple{background:#e2d9f3;color:#6f42c1;}' +
     '.tool-card .icon.cyan{background:#cff4fc;color:#0dcaf0;}' +
     '.tool-card .label{font-size:13px;font-weight:500;text-align:center;}' +
-    '.tool-card .desc{font-size:11px;color:#6c757d;text-align:center;margin-top:4px;}' +
+    '.tool-card .desc{font-size:11px;color:var(--bs-secondary-color);text-align:center;margin-top:4px;}' +
     '@media(max-width:576px){' +
     '.tools-grid{grid-template-columns:repeat(2,1fr);gap:10px;}' +
     '.tool-card{padding:15px 10px;min-height:100px;}' +
@@ -4754,7 +4752,7 @@
     '.fe .fe-item:hover{background:var(--bs-secondary-bg);transform:translateX(3px);}' +
     '.fe .fe-item.active{background:rgba(13,110,253,.15);border-color:#0d6efd;}' +
     '.fe .fe-item .name{font-weight:500;font-size:14px;flex:1;word-break:break-all;}' +
-    '.fe .fe-item .size{font-size:12px;color:#6c757d;margin-left:8px;white-space:nowrap;}' +
+    '.fe .fe-item .size{font-size:12px;color:var(--bs-secondary-color);margin-left:8px;white-space:nowrap;}' +
     '.fe .fe-main{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bs-body-bg);}' +
     '.fe .fe-toolbar{display:flex;align-items:center;gap:10px;padding:12px 15px;background:var(--bs-tertiary-bg);border-bottom:1px solid var(--bs-border-color);flex-wrap:wrap;}' +
     '.fe .fe-toolbar-title{font-weight:600;font-size:16px;margin-right:auto;}' +
@@ -4775,16 +4773,16 @@
     '.fe .section-title{font-weight:500;color:var(--bs-secondary-color);margin-bottom:8px;display:flex;align-items:center;gap:8px;}' +
     '.fe .section-title .badge{font-size:11px;}' +
     '.fe .item-card{background:var(--bs-tertiary-bg);border-radius:6px;padding:10px;margin-bottom:8px;font-size:12px;word-break:break-all;}' +
-    '.fe .item-card .label{color:#6c757d;font-size:11px;}' +
+    '.fe .item-card .label{color:var(--bs-secondary-color);font-size:11px;}' +
     '.fe .item-card .value{font-weight:500;}' +
     '.fe .rule-card{background:var(--bs-tertiary-bg);border-radius:6px;padding:10px;margin-bottom:8px;}' +
     '.fe .rule-name{font-weight:600;font-size:13px;}' +
-    '.fe .rule-detail{font-size:12px;color:#6c757d;}' +
+    '.fe .rule-detail{font-size:12px;color:var(--bs-secondary-color);}' +
     '.fe .fe-validation{padding:10px 15px;background:var(--bs-tertiary-bg);border-top:1px solid var(--bs-border-color);font-size:13px;}' +
     '.fe .validation-success{color:#198754;}' +
     '.fe .validation-error{color:#dc3545;}' +
     '.fe .fe-toggle-sidebar{display:none;position:fixed;bottom:20px;left:20px;z-index:1000;width:50px;height:50px;border-radius:50%;box-shadow:0 2px 10px rgba(0,0,0,0.2);}' +
-    '.fe .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#6c757d;gap:15px;}' +
+    '.fe .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--bs-secondary-color);gap:15px;}' +
     '.fe .empty-state svg{opacity:0.5;}' +
     // style.css impose svg{width:100%} : les icones gardent leur taille propre
     '.fe svg{width:auto;flex-shrink:0;}' +
@@ -4810,7 +4808,7 @@
     '</style>';
 
   var FE_ICONS = {
-    search: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#6c757d;" viewBox="0 0 16 16"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/></svg>',
+    search: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--bs-secondary-color);" viewBox="0 0 16 16"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/></svg>',
     upload: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="me-1" viewBox="0 0 16 16"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/></svg>',
     eye: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg>',
     code: '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M5.854 4.854a.5.5 0 1 0-.708-.708l-3.5 3.5a.5.5 0 0 0 0 .708l3.5 3.5a.5.5 0 0 0 .708-.708L2.707 8l3.147-3.146zm4.292 0a.5.5 0 0 1 .708-.708l3.5 3.5a.5.5 0 0 1 0 .708l-3.5 3.5a.5.5 0 0 1-.708-.708L13.293 8l-3.147-3.146z"/></svg>',
@@ -5346,7 +5344,7 @@
   function pageSystem() {
     setContent(
       '<div class="container py-4">' +
-        '<h4>Informations syst&egrave;me</h4>' +
+        uiHeader('&Eacute;tat du syst&egrave;me') +
         '<div class="card p-4 mb-4">' +
           '<div id="sys-info"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
         '</div>' +
@@ -5364,7 +5362,7 @@
         '</div>' +
         '<div class="card p-4">' +
           '<h5>Actions</h5>' +
-          '<button class="btn btn-warning" id="sys-reboot">Red&eacute;marrer</button>' +
+          '<button class="btn btn-outline-primary" id="sys-reboot">Red&eacute;marrer</button>' +
         '</div>' +
       '</div>'
     );

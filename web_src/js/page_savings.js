@@ -809,7 +809,7 @@
              ';vertical-align:2px;" title="Conseil à voir"></span></button></li>';
     }).join('');
     A.setContent(
-      '<div class="container py-3">' +
+      '<div class="container py-4">' +
         '<div class="d-flex align-items-center mb-3"><h4 class="mb-0">Économies</h4>' +
           '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +

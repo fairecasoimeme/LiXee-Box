@@ -353,8 +353,8 @@
           '<button type="button" class="btn btn-sm btn-outline-primary" data-add-act="elseActionsContainer">+ Action</button></div>' +
         '<div class="mb-4"><label class="form-label fw-bold">Résumé</label>' +
           '<div id="ruleSummary" class="card bg-light"><div class="card-body py-2" style="font-size:0.9em;"></div></div></div>' +
-        '<div class="d-flex justify-content-between mt-4">' +
-          '<a href="#configRules" class="btn btn-secondary btn-lg">Annuler</a>' +
+        '<div class="d-flex justify-content-end align-items-center gap-2 border-top pt-3 mt-4">' +
+          '<a href="#configRules" class="btn btn-outline-secondary">Annuler</a>' +
           '<button type="submit" class="btn btn-primary">' + (S.mode === 'edit' ? 'Enregistrer' : 'Créer') + '</button>' +
         '</div>' +
       '</form></div></div></div>';
@@ -406,7 +406,7 @@
     h += '<div class="card mb-2 condition-item" data-id="' + id + '"><div class="card-body"><div class="row g-2">' +
       col(3, lbl('Type') + selectHtml('cond-type', types, type)) +
       '<div class="col-md-8 cond-fields"></div>' +
-      '<div class="col-md-1 d-flex align-items-end"><button type="button" class="btn btn-sm btn-danger cond-remove" title="Retirer">×</button></div>' +
+      '<div class="col-md-1 d-flex align-items-end"><button type="button" class="btn btn-sm btn-outline-danger cond-remove" title="Retirer" aria-label="Retirer la condition">×</button></div>' +
       '</div></div></div>';
     box.append(h);
     renderCond(box.children('.condition-item[data-id="' + id + '"]'), type, data || {});
@@ -635,7 +635,7 @@
     list.append('<div class="card mb-2 action-item" data-id="' + id + '"><div class="card-body"><div class="row g-2">' +
       col(2, lbl('Type') + selectHtml('a-type', types, type)) +
       '<div class="col-md-9 a-fields"></div>' +
-      '<div class="col-md-1 d-flex align-items-end"><button type="button" class="btn btn-sm btn-danger a-remove" title="Retirer">×</button></div>' +
+      '<div class="col-md-1 d-flex align-items-end"><button type="button" class="btn btn-sm btn-outline-danger a-remove" title="Retirer" aria-label="Retirer l&rsquo;action">×</button></div>' +
       '</div></div></div>');
     renderAction(list.children('.action-item[data-id="' + id + '"]'), type, data || {});
   }

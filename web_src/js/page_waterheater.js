@@ -71,7 +71,7 @@
     if (t.boosting) {
       stat = "<span style='color:#8e44ad;'>Boost en cours (" + fmtRemaining(t.boostRemainingSec) + ' restantes)</span>';
     } else if (t.mode == MODE_OFF) {
-      stat = "<span style='color:#999;'>Arr&ecirc;t</span>";
+      stat = "<span style='color:var(--bs-secondary-color);'>Arr&ecirc;t</span>";
     } else if (t.hasSensor && !t.sensorValid) {
       var rs = ['', 'capteur introuvable', 'aucune temp&eacute;rature lue', 'aucune trame depuis ' + Math.round(t.sensorAge / 60) + ' min'][t.sensorReason] || '';
       stat = "<span style='color:#e74c3c;' title='" + rs + "'>Capteur HS" + (rs ? ' (' + rs + ')' : '') + '</span>';
@@ -224,17 +224,17 @@
            "' id='" + prefix + '_' + esc(d.ieee) + "'" + (on ? ' checked' : '') + '>' +
            "<label class='form-check-label' for='" + prefix + '_' + esc(d.ieee) + "'>" + esc(d.label) + ' (' + esc(d.ieee) + ')</label></div>';
     });
-    return h || "<p style='color:#888;font-size:12px;'>" + empty + '</p>';
+    return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>" + empty + '</p>';
   }
   function tariffChecks(opts, sel) {
-    if (!opts.hasZlinky) return "<p style='color:#888;font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Energie).</p>";
+    if (!opts.hasZlinky) return "<p style='color:var(--bs-secondary-color);font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Energie).</p>";
     var cur = ',' + (sel || '') + ',', h = '';
     (opts.tariffs || []).forEach(function(p) {
       h += "<div class='form-check'><input class='form-check-input wh-tp' type='checkbox' value='" + p.id + "' id='whtp" + p.id + "'" +
            (cur.indexOf(',' + p.id + ',') >= 0 ? ' checked' : '') + '>' +
            "<label class='form-check-label' for='whtp" + p.id + "'>" + esc(p.label) + '</label></div>';
     });
-    return h || "<p style='color:#888;font-size:12px;'>P&eacute;riodes tarifaires non encore d&eacute;tect&eacute;es.</p>";
+    return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>P&eacute;riodes tarifaires non encore d&eacute;tect&eacute;es.</p>";
   }
 
   // Plages "[jours/]HH:MM-HH:MM" (voir page_thermostat.js pour le detail du format)

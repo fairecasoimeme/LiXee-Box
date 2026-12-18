@@ -14,6 +14,8 @@
   var A = window.LixeeApp;
   if (!A) return;
   var esc = A.escHtml;
+  // Courbe de comparaison : couleur du texte du theme (#555 disparaissait en sombre)
+  function cmpColor() { return (A.themeColors ? A.themeColors().text : '#555'); }
 
   var GRANS = [
     { id: 'hour',  label: 'Heure' },
@@ -425,11 +427,11 @@
     var first = new Date(y, mo, 1, 12), last = new Date(y, mo + 1, 0, 12);
     var lead = (first.getDay() + 6) % 7, t = today(), sel = dateToYmd(S.anchor);
     var h = '<div class="d-flex align-items-center mb-1">' +
-              '<button type="button" class="btn btn-sm btn-light" data-cm="-12" title="Année précédente">&laquo;</button>' +
-              '<button type="button" class="btn btn-sm btn-light" data-cm="-1" title="Mois précédent">&lsaquo;</button>' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary" data-cm="-12" title="Année précédente">&laquo;</button>' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary" data-cm="-1" title="Mois précédent">&lsaquo;</button>' +
               '<div class="flex-fill text-center fw-bold small">' + MONTHS[mo] + ' ' + y + '</div>' +
-              '<button type="button" class="btn btn-sm btn-light" data-cm="1" title="Mois suivant">&rsaquo;</button>' +
-              '<button type="button" class="btn btn-sm btn-light" data-cm="12" title="Année suivante">&raquo;</button>' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary" data-cm="1" title="Mois suivant">&rsaquo;</button>' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary" data-cm="12" title="Année suivante">&raquo;</button>' +
             '</div><table class="table table-sm mb-1 text-center small" style="table-layout:fixed;"><thead><tr>' +
             ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(function(x) { return '<th class="p-1">' + x + '</th>'; }).join('') +
             '</tr></thead><tbody><tr>';
@@ -439,7 +441,7 @@
       var ok = dt <= t && isAvail(ymd);
       var st = ymd === sel ? 'background:#0d6efd;color:#fff;border-radius:4px;' : '';
       if (ok) h += '<td class="p-1" style="cursor:pointer;' + st + '" data-day="' + ymd + '">' + d + '</td>';
-      else h += '<td class="p-1" style="color:#c0c0c0;' + st + '" title="Pas de données">' + d + '</td>';
+      else h += '<td class="p-1" style="color:var(--bs-tertiary-color);' + st + '" title="Pas de données">' + d + '</td>';
       if ((lead + d) % 7 === 0 && d < last.getDate()) h += '</tr><tr>';
     }
     h += '</tr></tbody></table><div class="small text-muted px-1">Jours gris&eacute;s : pas de donn&eacute;es ' +
@@ -693,7 +695,7 @@
       var lbl = S.compare === 'year' ? 'Année précédente' : 'Période précédente';
       datasets.push({
         type: 'line', label: lbl + ' (total)', data: labels.map(function(_, i) { return i < cmpTotals.length ? cmpTotals[i] : null; }),
-        borderColor: '#555', backgroundColor: '#555', borderDash: [6, 4], borderWidth: 2, pointRadius: 0,
+        borderColor: cmpColor(), backgroundColor: cmpColor(), borderDash: [6, 4], borderWidth: 2, pointRadius: 0,
         pointHoverRadius: 3, fill: false, stack: 'cmp', yAxisID: 'y', order: -2,
         lixee: { kind: 'cmp', unit: unit, keys: ckeys }
       });
@@ -1107,7 +1109,7 @@
     if (o.cmp) {
       ds.push({ type: 'line', label: S.compare === 'year' ? 'Année précédente' : 'Période précédente',
                 data: labels.map(function(_, i) { return i < o.cmp.length ? conv(o.cmp[i]) : null; }),
-                borderColor: '#555', backgroundColor: '#555', borderDash: [6, 4], borderWidth: 2,
+                borderColor: cmpColor(), backgroundColor: cmpColor(), borderDash: [6, 4], borderWidth: 2,
                 pointRadius: 0, pointHoverRadius: 3, fill: false, order: -1 });
     }
     S[o.chart] = new Chart(document.getElementById(o.id).getContext('2d'), {

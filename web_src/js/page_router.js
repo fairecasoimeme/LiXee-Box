@@ -417,7 +417,7 @@
   function page() {
     data = null; cfg = null; open = {}; dirty = false;
     A.setContent(
-      '<div class="container py-3" id="rt-root">' +
+      '<div class="container py-4" id="rt-root">' +
         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">' +
           '<span class="text-warning">' + SUN + '</span><h4 class="mb-0">Routeur solaire</h4>' +
           '<span class="badge bg-info text-dark">Bêta</span>' +
@@ -437,10 +437,10 @@
           '<ul class="list-group list-group-flush" id="rt-loads"></ul>' +
         '</div></div>' +
         '<div class="card mb-3"><div class="card-body"><h6 class="mb-2">Réglages</h6><div id="rt-settings"></div></div></div>' +
-        '<div class="d-flex align-items-center gap-2">' +
+        '<div class="d-flex align-items-center gap-2 border-top pt-3">' +
           '<span class="small text-warning-emphasis" id="rt-dirty" style="display:none">Modifications non enregistrées</span>' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="rt-cancel">Annuler</button>' +
-          '<button type="button" class="btn btn-sm btn-outline-primary" id="rt-save">Enregistrer</button>' +
+          '<button type="button" class="btn btn-outline-secondary ms-auto" id="rt-cancel">Annuler</button>' +
+          '<button type="button" class="btn btn-primary" id="rt-save">Enregistrer</button>' +
         '</div>' +
       '</div>');
     bind();

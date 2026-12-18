@@ -213,8 +213,7 @@
   function page() {
     ++gen;
     st = null; hosts = null; devices = []; cards = {};
-    A.setContent('<div class="container py-3">' +
-      '<h4>Freebox</h4>' +
+    A.setContent('<div class="container py-4">' + A.uiHeader('Freebox') +
       '<p class="text-muted small">La box se connecte à l\'API locale de la Freebox (Freebox OS) : connexion Internet, WiFi, redémarrage, ' +
         'et présence des téléphones vue par la Freebox. Le Player (Pop, Delta) n\'est pas pilotable par cette API.</p>' +
       '<div id="fbx-msg" class="mb-2"></div>' +

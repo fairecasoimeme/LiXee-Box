@@ -185,8 +185,8 @@
   function row(label, value, style, id) {
     // Libelle coupe seulement entre deux mots ; valeur longue coupee ou il
     // faut (adresse, modele...) pour rester dans la fiche
-    return '<tr><td style="color:#6c757d;font-weight:500;overflow-wrap:normal;padding-right:6px;">' + label + '</td>' +
-      '<td' + (id ? ' id="' + id + '"' : '') + ' style="font-family:Courier New,monospace;text-align:right;overflow-wrap:anywhere;' + (style || '') + '">' + value + '</td></tr>';
+    return '<tr><td style="color:var(--bs-secondary-color);font-weight:500;overflow-wrap:normal;padding-right:6px;">' + label + '</td>' +
+      '<td' + (id ? ' id="' + id + '"' : '') + ' style="font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere;' + (style || '') + '">' + value + '</td></tr>';
   }
 
   function ageStyle(d) { return !d.online || d.age < 0 ? 'color:#c0392b;' : 'color:#27ae60;'; }
@@ -196,14 +196,14 @@
     if (!body.length) return;
     if (!st.enabled) {
       sig = '';
-      body.html('<div class="text-center p-4" style="font-size:20px;font-weight:bold;">Module Appareils IP inactif</div>' +
+      body.html('<p class="text-muted">Module Appareils IP inactif.</p>' +
         '<p class="text-center"><a href="#ipConfig">L\'activer dans Config</a></p>');
       return;
     }
     devices = st.devices || [];
     if (!devices.length) {
       sig = '';
-      body.html('<div class="text-center p-4" style="font-size:22px;font-weight:bold;">Aucun appareil IP</div>' +
+      body.html('<p class="text-muted">Aucun appareil IP pour l\'instant.</p>' +
         '<p class="text-center"><a href="#ipAdd">Ajouter un appareil</a></p>');
       return;
     }
@@ -218,7 +218,7 @@
       // Meme liste : etat et age seulement (les valeurs suivent loadValues)
       devices.forEach(function(d) {
         var id = String(d.id).toUpperCase();
-        $('#ipd-age-' + id).text(fmtAge(d.age)).attr('style', 'font-family:Courier New,monospace;text-align:right;' + ageStyle(d));
+        $('#ipd-age-' + id).text(fmtAge(d.age)).attr('style', 'font-variant-numeric:tabular-nums;text-align:right;' + ageStyle(d));
         $('#ipd-st-' + id).html(stateBadge(d));
         $('#ipd-err-' + id).text(d.lastError && !d.online ? d.lastError : '');
       });
@@ -251,10 +251,10 @@
       var c = byId[id], states = (c && c.states) || [];
       if (states.length) {
         html += '<details data-id="' + esc(d.id) + '"' + (openDetails[d.id] ? ' open' : '') + ' style="margin-top:10px;">' +
-          '<summary style="cursor:pointer;color:#0f70b7;font-weight:600;">Mesures (' + states.length + ')</summary>' +
+          '<summary style="cursor:pointer;color:var(--bs-link-color);font-weight:600;">Mesures (' + states.length + ')</summary>' +
           '<table class="table table-sm mb-0" style="font-size:12px;">';
         states.forEach(function(s) {
-          html += '<tr><td>' + esc(s.n) + '</td><td style="text-align:right;font-family:Courier New,monospace;">' +
+          html += '<tr><td>' + esc(s.n) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums;">' +
             '<span id="' + vid(id, s.k) + '">' + esc(s.v === '' ? '-' : s.v) + '</span>' + (s.u ? ' ' + esc(s.u) : '') + '</td></tr>';
         });
         html += '</table></details>';

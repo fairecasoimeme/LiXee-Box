@@ -34,7 +34,7 @@
       '.ag-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}' +
       '.ag-chip{color:#fff;padding:8px 14px;border-radius:8px;font-weight:600;display:inline-flex;align-items:center;gap:8px}' +
       '.ag-act{background:var(--bs-tertiary-bg);border:1px solid var(--bs-border-color);border-radius:8px;padding:10px;margin-bottom:8px}' +
-      '.ag-muted{color:#6c757d;font-size:13px}' +
+      '.ag-muted{color:var(--bs-secondary-color);font-size:13px}' +
       '.ag-badge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;background:var(--bs-body-bg);flex-shrink:0}' +
       '.ag-badge svg{width:18px;height:18px;fill:' + LIXEE_BLUE + '}' +
       '.ag-ico{font-size:16px;line-height:1}' +
@@ -50,7 +50,7 @@
       '.agm{background:var(--bs-body-bg);border-radius:12px;width:100%;max-width:560px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.25)}' +
       '.agm-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--bs-border-color);font-weight:600}' +
       '.agm-body{overflow:auto;padding:4px 18px 18px}' +
-      '.agm-cat{font-size:11px;color:#6c757d;text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}' +
+      '.agm-cat{font-size:11px;color:var(--bs-secondary-color);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px}' +
       '.agm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:8px}' +
       '.agm-ic{height:48px;border:1px solid var(--bs-border-color);background:var(--bs-body-bg);border-radius:10px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-size:20px;color:#adb5bd}' +
       '.agm-ic:hover{background:rgba(13,110,253,.08);border-color:' + LIXEE_BLUE + '}.agm-ic.sel{border:2px solid ' + LIXEE_BLUE + ';background:rgba(13,110,253,.15)}' +
@@ -118,8 +118,8 @@
         '<td class="rule-status">' + statusIcon(r.status) + '</td>' +
         '<td class="rule-date">' + esc(r.lastDate || '') + '</td>' +
         '<td class="small">' + triggerText(r) + '</td>' +
-        '<td><a class="btn btn-sm btn-warning me-1" title="Modifier" href="#editRule?name=' + encodeURIComponent(r.name) + '">' + ICON_EDIT + '</a>' +
-        '<button type="button" class="btn btn-sm btn-danger rule-delete" title="Supprimer">' + ICON_DEL + '</button></td></tr>';
+        '<td><a class="btn btn-sm btn-outline-warning me-1" title="Modifier" aria-label="Modifier" href="#editRule?name=' + encodeURIComponent(r.name) + '">' + ICON_EDIT + '</a>' +
+        '<button type="button" class="btn btn-sm btn-outline-danger rule-delete" title="Supprimer" aria-label="Supprimer">' + ICON_DEL + '</button></td></tr>';
     });
     $('#rules-list').html(h + '</tbody></table></div>');
   }
@@ -791,13 +791,13 @@
         ((G.led || isLed) ? '<option value="led"' + (isLed ? ' selected' : '') + '>LED de la box</option>' : '') + '</select>';
       if (isWh) {
         h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
-          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
+          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
           whFieldsHtml(a, true) + '</div>';
         return;
       }
       if (isVar) {
         h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
-          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
+          '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
           vActHtml(a) + '</div>';
         return;
       }
@@ -814,14 +814,14 @@
           }
           h += '<label class="ag-muted">Durée s</label><input type="number" class="form-control ag-led" data-j="' + j + '" data-k="duration" min="0" style="width:85px" title="0 : reste allumée" value="' + esc(a.duration || 0) + '">';
         }
-        h += '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
+        h += '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
           (G.led ? '' : '<div class="ag-muted small mt-1">LiXee-Box Pro uniquement : action ignorée sur cette box.</div>') + '</div>';
         return;
       }
       if (a.type && a.type !== 'device') {
         h += '<div class="ag-act"><div class="ag-row"><span class="ag-muted">Action de type ' + esc(a.type) +
           ' (conservée telle quelle)</span><span style="flex:1"></span>' +
-          '<button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
+          '<button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
         return;
       }
       h += '<div class="ag-act"><div class="ag-row">' + typeSel +
@@ -839,7 +839,7 @@
         h += '<option value="' + esc(x.n) + '"' + (x.n === a.actionName ? ' selected' : '') + '>' + esc(x.n) + '</option>';
       });
       if (a.actionName && !knownA) h += '<option value="' + esc(a.actionName) + '" selected>' + esc(a.actionName) + '</option>';
-      h += '</select><button type="button" class="btn btn-sm btn-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
+      h += '</select><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
     });
     if (!G.cur.actions.length) h = '<p class="ag-muted">Aucune action. Cliquez sur « Ajouter une action ».</p>';
     $('#ag-acts').html(h);

@@ -49,7 +49,7 @@
     '.zb-card{background:var(--bs-body-bg);border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);overflow:hidden}' +
     '.zb-head{padding:12px 16px;display:flex;align-items:center;gap:10px}' +
     '.zb-head a{color:var(--bs-body-color);text-decoration:none;font-weight:600;font-size:15px;display:flex;align-items:center;gap:10px;min-width:0;flex:1}' +
-    '.zb-head a:hover{color:#6c757d}' +
+    '.zb-head a:hover{color:var(--bs-secondary-color)}' +
     '.zb-head img{height:48px;width:48px;object-fit:contain;flex-shrink:0}' +
     '.zb-name{overflow:hidden;text-overflow:ellipsis}' +
     '.pg-pill{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;font-weight:500;padding:3px 9px;border-radius:6px;' +
@@ -63,12 +63,12 @@
     '.pg-ok{display:inline-flex;align-items:center;font-size:12px;font-weight:400;color:var(--bs-success-text-emphasis);' +
       'background:var(--bs-success-bg-subtle);border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}' +
     '.pg-bad{font-size:12px;color:var(--bs-danger-text-emphasis)}' +
-    '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:#6c757d;background:var(--bs-tertiary-bg);border-radius:10px;padding:3px 8px}' +
+    '.zb-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;font-weight:600;color:var(--bs-secondary-color);background:var(--bs-tertiary-bg);border-radius:10px;padding:3px 8px}' +
     '.zb-radio{display:inline-flex;cursor:help}.zb-radio svg{width:18px;height:18px;fill:#0F70B7}#zb-radio svg{width:20px;height:20px}.zb-radio:empty{display:none}' +
     '.zb-body{padding:8px 16px}' +
     '.zb-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--bs-border-color);gap:8px}' +
     '.zb-row:last-child{border-bottom:none}' +
-    '.zb-attr{color:#6c757d;font-size:13px;font-weight:500}' +
+    '.zb-attr{color:var(--bs-secondary-color);font-size:13px;font-weight:500}' +
     '.zb-val{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--bs-body-color);text-align:right;overflow-wrap:break-word}' +
     '.zb-unit{color:#adb5bd;font-size:12px;margin-left:4px}' +
     '.zb-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;background:var(--bs-tertiary-bg);border-top:1px solid var(--bs-border-color)}' +
@@ -95,11 +95,11 @@
     '.zbc-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,.12)}' +
     '.zbc-head{background:var(--bs-body-bg);padding:12px 16px;display:flex;align-items:center;gap:8px}' +
     '.zbc-head a{color:var(--bs-body-color);text-decoration:none;font-weight:600;font-size:14px;display:flex;align-items:center;flex:1;min-width:0}' +
-    '.zbc-head a:hover{color:#6c757d;opacity:.95}' +
+    '.zbc-head a:hover{color:var(--bs-secondary-color);opacity:.95}' +
     '.zbc-head img{height:64px;margin-right:8px;flex-shrink:0}' +
     '.zbc-body{padding:12px 16px;flex:1;display:flex;flex-direction:column}' +
     '.zbc-body table td{padding:6px 4px;border:none}' +
-    '.zbc-k{color:#6c757d;font-weight:500}' +
+    '.zbc-k{color:var(--bs-secondary-color);font-weight:500}' +
     '.zbc-v{font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}' +
     '.zbc-v a{cursor:pointer;color:inherit}' +
     '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid var(--bs-border-color)}' +
@@ -501,7 +501,7 @@
       since = r.now || 0;
       var devs = r.devices || [];
       if (!devs.length) {
-        $('#zb-grid').html('<div class="col-12 text-center" style="font-size:24px;font-weight:bold;">Aucun appareil pour l\'instant</div>' +
+        $('#zb-grid').html('<p class="col-12 text-muted">Aucun appareil pour l\'instant.</p>' +
           '<div class="col-12 text-center">' + addDeviceButtons() + '</div>');
         return;
       }
@@ -661,9 +661,9 @@
         list.forEach(function(s) {
           lh += '<tr' + (s.vis ? '' : ' class="text-muted" title="Non affich\u00e9 sur la page Synth\u00e8se"') + '>' +
             '<td>' + esc(s.n) + '</td>' +
-            '<td style="font-family:Courier New,monospace;"><span id="zb-s-' + s.i + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span></td>' +
+            '<td style="font-variant-numeric:tabular-nums;"><span id="zb-s-' + s.i + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span></td>' +
             '<td>' + esc(s.u) + '</td>' +
-            '<td><button class="btn btn-sm btn-info text-white zb-poll" data-i="' + s.i + '" title="Lire (POLL)">&#8635;</button></td></tr>';
+            '<td><button class="btn btn-sm btn-outline-info zb-poll" aria-label="Lire la valeur" data-i="' + s.i + '" title="Lire (POLL)">&#8635;</button></td></tr>';
         });
         return lh + '</tbody></table></div>';
       }
@@ -676,7 +676,7 @@
           '<td><span class="zb-badge" style="background:#0d6efd;">' + hex4(s.cl) + '</span></td>' +
           '<td><span class="zb-badge" style="background:#6c757d;">' + hex4(s.at) + '</span></td>' +
           '<td>' + (s.mfr ? '<span class="zb-badge" style="background:#dc3545;">' + hex4(s.mfr) + '</span>' : '-') + '</td>' +
-          '<td style="font-family:Courier New,monospace;">' +
+          '<td style="font-variant-numeric:tabular-nums;">' +
             (s.w && s.rmin != null
               // Curseur (modele : "jauge": "slider") : valeur envoyee au relachement
               ? '<div class="d-flex align-items-center gap-2"><input type="range" class="zb-slide" data-i="' + s.i + '" min="' + s.rmin + '" max="' + s.rmax +
@@ -684,8 +684,8 @@
               : s.w ? '<input type="text" class="form-control form-control-sm d-inline-block" style="width:110px;" id="' + id + '" value="' + esc(s.v) + '">'
                  : '<span id="' + id + '" title="Brut : ' + esc(s.raw) + '">' + esc(s.v === '' ? '-' : s.v) + '</span>') +
           '</td><td>' + esc(s.u) + '</td><td class="text-nowrap">' +
-            '<button class="btn btn-sm btn-info text-white zb-read" data-i="' + s.i + '">Lire</button>' +
-            (s.w && s.rmin == null ? ' <button class="btn btn-sm btn-success zb-write" data-i="' + s.i + '">\u00c9crire</button>' : '') +
+            '<button class="btn btn-sm btn-outline-info zb-read" data-i="' + s.i + '">Lire</button>' +
+            (s.w && s.rmin == null ? ' <button class="btn btn-sm btn-outline-success zb-write" data-i="' + s.i + '">\u00c9crire</button>' : '') +
           '</td></tr>';
       });
       return h + '</tbody></table></div>';
@@ -1016,7 +1016,7 @@
         });
         h += '</div>' + (acts.length ? '<div class="zb-actions mt-3 rounded">' + actionsHtml(d) + '</div>' : '') + '</div></div>';
       });
-      if (!h) h = '<div class="col-12 text-center" style="font-size:24px;font-weight:bold;">Aucune donn\u00e9e de tableau de bord pour l\'instant</div>';
+      if (!h) h = '<p class="col-12 text-muted">Aucune donn\u00e9e de tableau de bord pour l\'instant.</p>';
       $('#zb-dash').html(h);
       bindActions($('#page-content'));
 
@@ -1324,7 +1324,7 @@
     });
     svg += '</svg>' +
       '<div class="small text-muted">Pastille : <b style="color:#0d6efd">C</b> coordinateur, <b style="color:#198754">R</b> routeur, ' +
-      '<b style="color:#6c757d">T</b> terminal (end device). ' +
+      '<b style="color:var(--bs-secondary-color)">T</b> terminal (end device). ' +
       'Lien plein : rattachement de chaque appareil à son meilleur voisin plus proche du coordinateur ; pointillé : autre voisin. ' +
       'Couleur : <span style="color:#198754">LQI ≥ 150</span>, <span style="color:#fd7e14">80 à 149</span>, <span style="color:#dc3545">&lt; 80</span>. ' +
       'Contour rouge : routeur qui n\'a pas répondu. Cliquer sur un appareil affiche tous ses liens.' +
@@ -1425,7 +1425,7 @@
         var devs = a[0] || [];
         ha = !!(b[0] && b[0].ha);
         if (!devs.length) {
-          $('#zb-cfg-list').html('<div class="col-12" align="center" style="height:100px;font-size:28px;font-weight:bold;">Aucun appareil pour l\'instant</div>');
+          $('#zb-cfg-list').html('<p class="col-12 text-muted">Aucun appareil pour l\'instant.</p>');
           return;
         }
         var h = '';
@@ -1602,7 +1602,7 @@
     function render(d) {
       $('#zb-ota-page').html(
         '<h4>Mise &agrave; jour du firmware &mdash; ' + esc(devName(d)) + '</h4>' +
-        '<p style="color:#6c757d;font-family:Courier New,monospace;">' + esc(d.ieee) + ' &middot; ' + esc(d.model || '') + '</p>' +
+        '<p style="color:var(--bs-secondary-color);font-family:Courier New,monospace;">' + esc(d.ieee) + ' &middot; ' + esc(d.model || '') + '</p>' +
         '<div class="alert alert-info">Choisissez le fichier OTA Zigbee du fabricant (<b>.ota</b>, <b>.zigbee</b> ou <b>.bin</b> ' +
           'commen&ccedil;ant par l\'en-t&ecirc;te 0x0BEEF11E). Le pont l\'annonce &agrave; l\'appareil, qui le t&eacute;l&eacute;charge ' +
           'ensuite bloc par bloc : comptez de 10 minutes &agrave; plus d\'une heure. Un appareil sur pile doit &ecirc;tre r&eacute;veill&eacute;.</div>' +

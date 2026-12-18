@@ -43,7 +43,7 @@
 
 
   var SPINNER = '<div class="text-center p-3"><div class="spinner-border" role="status"></div></div>';
-  var NO_MODULE = '<div class="text-center p-4" style="font-size:20px;font-weight:bold;color:#c0392b;">Aucun module LoRa d&eacute;tect&eacute;</div>';
+  var NO_MODULE = '<p class="text-muted">Aucun module LoRa d&eacute;tect&eacute;.</p>';
 
   function errMsg(xhr, fallback) {
     return A.apiErrorMsg ? A.apiErrorMsg(xhr, fallback) : esc(fallback || 'Erreur');
@@ -142,14 +142,14 @@
     for (var k = 0; k < devs.length; k++) byIeee[devs[k].ieee] = devs[k];
     var em = st.emitters || [];
     if (!em.length) {
-      body.html('<div class="text-center p-4" style="font-size:22px;font-weight:bold;">Aucun appareil LoRa</div>' +
+      body.html('<p class="text-muted">Aucun appareil LoRa pour l\'instant.</p>' +
         '<p class="text-center"><a href="#assistLora">Appairer un appareil</a></p>');
       return;
     }
 
     var row = function(label, value, style) {
-      return '<tr><td style="color:#6c757d;font-weight:500;">' + label + '</td>' +
-        '<td style="font-family:Courier New,monospace;text-align:right;' + (style || '') + '">' + value + '</td></tr>';
+      return '<tr><td style="color:var(--bs-secondary-color);font-weight:500;">' + label + '</td>' +
+        '<td style="font-variant-numeric:tabular-nums;text-align:right;' + (style || '') + '">' + value + '</td></tr>';
     };
 
     var html = '<div class="row g-4" style="font-size:12px;">';
@@ -174,7 +174,7 @@
         row('Device Id', devHex) +
         row('MAC', esc(e.mac)) +
         row('Firmware', e.version ? esc(e.version) : '&hellip;') +
-        '<tr><td colspan="2" style="padding-top:10px;border-top:1px solid var(--bs-border-color);color:#0f70b7;font-weight:600;">Lien LoRa</td></tr>' +
+        '<tr><td colspan="2" style="padding-top:10px;border-top:1px solid var(--bs-border-color);color:var(--bs-link-color);font-weight:600;">Lien LoRa</td></tr>' +
         row('RSSI', e.rx ? esc(e.rssi) + ' dBm' : '&ndash;') +
         row('SNR', e.rx ? esc(e.snr) + ' dB' : '&ndash;') +
         row('PDR', esc(e.pdr) + ' %') +
@@ -189,10 +189,10 @@
       for (var s = 0; s < states.length; s++) if (states[s].visible) vis.push(states[s]);
       if (vis.length) {
         html += '<details data-slot="' + e.slot + '"' + (openDetails[e.slot] ? ' open' : '') + ' style="margin-top:10px;">' +
-          '<summary style="cursor:pointer;color:#0f70b7;font-weight:600;">Mesures (' + vis.length + ')</summary>' +
+          '<summary style="cursor:pointer;color:var(--bs-link-color);font-weight:600;">Mesures (' + vis.length + ')</summary>' +
           '<table class="table table-sm mb-0" style="font-size:12px;">';
         for (var v = 0; v < vis.length; v++) {
-          html += '<tr><td>' + esc(vis[v].name) + '</td><td style="text-align:right;font-family:Courier New,monospace;">' +
+          html += '<tr><td>' + esc(vis[v].name) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums;">' +
             fmtState(vis[v]) + '</td></tr>';
         }
         html += '</table></details>';
@@ -383,7 +383,7 @@
     var slot = e.slot, otaId = 'lora_' + e.mac, launchedAt = 0, uploading = false;
     $('#lora-ota-page').html(
       '<h4>Mise &agrave; jour du firmware &mdash; ' + esc(e.alias || e.model || e.mac) + '</h4>' +
-      '<p style="color:#6c757d;font-family:Courier New,monospace;">' + esc(e.mac) + '</p>' +
+      '<p style="color:var(--bs-secondary-color);font-family:Courier New,monospace;">' + esc(e.mac) + '</p>' +
       '<div class="alert alert-warning"><b>Avant de lancer</b>, mettez l\'appareil en mode mise &agrave; jour :' +
         '<ol style="margin-bottom:0;"><li>d&eacute;branchez-le du compteur ;</li><li>maintenez son bouton appuy&eacute; ;</li>' +
         '<li>rebranchez-le en gardant le bouton appuy&eacute; environ 3 secondes.</li></ol>' +
@@ -399,7 +399,7 @@
       '<a class="btn btn-link" href="#configLora">Retour</a>' +
       '<div style="margin-top:20px;"><div id="lora-ota-msg" style="font-weight:500;"></div>' +
         '<div class="progress mt-2" style="height:22px;"><div id="lora-ota-bar" class="progress-bar" style="width:0%;transition:width .4s;"></div></div>' +
-        '<div id="lora-ota-detail" style="color:#6c757d;font-size:13px;margin-top:6px;"></div></div>');
+        '<div id="lora-ota-detail" style="color:var(--bs-secondary-color);font-size:13px;margin-top:6px;"></div></div>');
 
     function setMsg(t, color) { $('#lora-ota-msg').html(t).css('color', color || ''); }
     function setBar(p, color) { $('#lora-ota-bar').css('width', p + '%').css('background-color', color || ''); }
@@ -515,7 +515,7 @@
   function pageAssistLora() {
     A.setContent(
       '<div class="container py-4" style="max-width:720px;">' +
-        '<h4><span style="color:#0f70b7;">' + loraIcon(16, 28) + '</span> Assistant d\'appairage LoRa</h4>' +
+        '<h4><span style="color:var(--bs-link-color);">' + loraIcon(16, 28) + '</span> Assistant d\'appairage LoRa</h4>' +
         '<div class="card p-4" id="lora-assist">' + SPINNER + '</div>' +
       '</div>');
 
@@ -616,7 +616,7 @@
 
     function step3(d) {
       $('#lora-assist').html(
-        '<div class="alert alert-success text-center"><span style="color:#0f70b7;">' + loraIcon(16, 28) + '</span><br>' +
+        '<div class="alert alert-success text-center"><span style="color:var(--bs-link-color);">' + loraIcon(16, 28) + '</span><br>' +
           'Appareil trouv&eacute; !<br><strong>' + esc(d.model) + '</strong><br>(<span>' + esc(d.ieee) + '</span>)</div>' +
         '<h5>&Eacute;tape 3 : Nommer l\'appareil</h5>' +
         '<div class="mb-3"><label class="form-label">Nom / Alias</label>' +

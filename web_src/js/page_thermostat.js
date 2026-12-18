@@ -71,7 +71,7 @@
     var hs = t.sensorValid ? '' : ' &middot; capteur HS';
     var stat;
     if (!t.enabled) {
-      stat = '<span style="color:#999;">Zone d&eacute;sactiv&eacute;e</span>';
+      stat = '<span style="color:var(--bs-secondary-color);">Zone d&eacute;sactiv&eacute;e</span>';
     } else if (t.forceMode == 1) {
       stat = '<span style="color:#8e44ad;">Marche forc&eacute;e' + hs + '</span>';
     } else if (t.forceMode == 2) {
@@ -82,7 +82,7 @@
     } else if (t.windowOpen) {
       stat = '<span style="color:#e67e22;">Fen&ecirc;tre ouverte</span>';
     } else if (t.hasPresence && !t.occupied) {
-      stat = '<span style="color:#999;">Absence</span>';
+      stat = '<span style="color:var(--bs-secondary-color);">Absence</span>';
     } else if (!t.schedActive) {
       stat = '<span style="color:#9b59b6;">' + (t.operMode == 2 ? ('Tarif ' + esc(t.tariffNow || '')) : 'Hors plage') + '</span>';
     } else if (t.output && !t.actualOn) {
@@ -135,7 +135,7 @@
     h += "<div style='margin-top:8px;line-height:0;'>" + icon + '</div>';
     h += "<div style='margin-top:4px;font-size:12px;color:var(--bs-secondary-color);'>" + stat + '</div>';
     h += '</div></div>';
-    h += "<div style='text-align:center;font-size:13px;color:#6c757d;margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
+    h += "<div style='text-align:center;font-size:13px;color:var(--bs-secondary-color);margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
     h += "<div style='display:flex;justify-content:center;align-items:center;gap:24px;margin-top:8px;'>";
     h += "<button class='btn btn-outline-secondary' aria-label='Baisser la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",-0.5)'>&minus;</button>";
     h += "<button class='btn btn-outline-secondary' aria-label='Monter la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",0.5)'>+</button></div>";
@@ -235,13 +235,13 @@
         h += '<tr><td style="color:var(--bs-secondary-color);">Capteur</td><td style="text-align:right;">' + lbl(t.sensorLabel, t.sensorIEEE) + '</td></tr>';
         var nx = (t.actuatorsExtra || []).length;
         h += '<tr><td style="color:var(--bs-secondary-color);">Prise</td><td style="text-align:right;">' + lbl(t.actuatorLabel, t.actuatorIEEE) +
-             (nx > 0 ? ' <span style="color:#888;">+' + nx + '</span>' : '') + '</td></tr>';
+             (nx > 0 ? ' <span style="color:var(--bs-secondary-color);">+' + nx + '</span>' : '') + '</td></tr>';
         h += '<tr><td style="color:var(--bs-secondary-color);">Pr&eacute;sence</td><td style="text-align:right;">' + (t.presenceIEEE ? lbl(t.presenceLabel, t.presenceIEEE) : '&mdash;') + '</td></tr>';
         h += '<tr><td style="color:var(--bs-secondary-color);">Ouvertures</td><td style="text-align:right;">' + (t.openSensors || []).length + '</td></tr>';
         h += '</table>';
         if ((t.customPresets || []).length) {
           h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--bs-border-color);font-size:12px;">';
-          h += '<div style="color:#6c757d;margin-bottom:4px;">Presets personnalis&eacute;s (Matter)</div>';
+          h += '<div style="color:var(--bs-secondary-color);margin-bottom:4px;">Presets personnalis&eacute;s (Matter)</div>';
           t.customPresets.forEach(function(p) {
             var on = (p.handle === t.activeCustomHandle);
             h += '<div style="display:flex;justify-content:space-between;' + (on ? 'font-weight:600;color:#5dade2;' : 'color:var(--bs-secondary-color);') + '">' +
@@ -311,17 +311,17 @@
            "' id='" + prefix + '_' + esc(d.ieee) + "'" + (on ? ' checked' : '') + '>' +
            "<label class='form-check-label' for='" + prefix + '_' + esc(d.ieee) + "'>" + esc(d.label) + ' (' + esc(d.ieee) + ')</label></div>';
     });
-    return h || "<p style='color:#888;font-size:12px;'>" + empty + '</p>';
+    return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>" + empty + '</p>';
   }
   function tariffChecks(opts, sel) {
-    if (!opts.hasZlinky) return "<p style='color:#888;font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Énergie).</p>";
+    if (!opts.hasZlinky) return "<p style='color:var(--bs-secondary-color);font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Énergie).</p>";
     var cur = ',' + (sel || '') + ',', h = '';
     (opts.tariffs || []).forEach(function(p) {
       h += "<div class='form-check'><input class='form-check-input th-tp' type='checkbox' value='" + p.id + "' id='tp" + p.id + "'" +
            (cur.indexOf(',' + p.id + ',') >= 0 ? ' checked' : '') + '>' +
            "<label class='form-check-label' for='tp" + p.id + "'>" + esc(p.label) + '</label></div>';
     });
-    return h || "<p style='color:#888;font-size:12px;'>P&eacute;riodes tarifaires non encore d&eacute;tect&eacute;es.</p>";
+    return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>P&eacute;riodes tarifaires non encore d&eacute;tect&eacute;es.</p>";
   }
   function actionOptions(names, cur) {
     var h = "<option value=''>Marche/Arr&ecirc;t simple (on/off)</option>";

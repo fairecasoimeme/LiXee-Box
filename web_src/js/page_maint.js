@@ -339,8 +339,8 @@
       (d.backups || []).forEach(function(f) {
         var url = '/api/maint/backup/download?name=' + encodeURIComponent(f.name);
         tars.append(fileItem(f, [
-          remote ? $('<button class="btn btn-sm btn-success" disabled>').attr('title', 'R\u00e9seau local seulement').text('Télécharger')
-                 : $('<a class="btn btn-sm btn-success" download>').attr('href', url).text('Télécharger'),
+          remote ? $('<button class="btn btn-sm btn-outline-success" disabled>').attr('title', 'R\u00e9seau local seulement').text('Télécharger')
+                 : $('<a class="btn btn-sm btn-outline-success" download>').attr('href', url).text('Télécharger'),
           $('<button class="btn btn-sm btn-outline-danger bk-del">').attr('data-name', f.name).text('Supprimer')
         ]));
       });
@@ -350,7 +350,7 @@
       (d.files || []).forEach(function(f) {
         js.append(fileItem(f, [
           $('<button class="btn btn-sm btn-outline-primary bk-view">').attr('data-name', f.name).text('Voir'),
-          $('<button class="btn btn-sm btn-success bk-restore">').attr('data-name', f.name).text('Restaurer')
+          $('<button class="btn btn-sm btn-outline-success bk-restore">').attr('data-name', f.name).text('Restaurer')
         ]));
       });
       if (!(d.files || []).length) js.append('<li class="list-group-item text-muted">Aucune sauvegarde individuelle</li>');

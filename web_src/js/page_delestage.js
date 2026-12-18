@@ -331,7 +331,7 @@
   function page() {
     data = null; cfg = null; dirty = false;
     A.setContent(
-      '<div class="container py-3" id="dl-root">' +
+      '<div class="container py-4" id="dl-root">' +
         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">' +
           '<h4 class="mb-0">Config Délestage</h4>' +
           '<span class="badge bg-info text-dark">Bêta</span>' +
@@ -346,10 +346,10 @@
           '<ul class="list-group list-group-flush" id="dl-tiers"></ul>' +
         '</div></div>' +
         '<div class="card mb-3"><div class="card-body"><h6 class="mb-2">Déclenchement et rallumage</h6><div id="dl-settings"></div></div></div>' +
-        '<div class="d-flex align-items-center gap-2 mb-3">' +
+        '<div class="d-flex align-items-center gap-2 border-top pt-3 mb-3">' +
           '<span class="small text-warning-emphasis" id="dl-dirty" style="display:none">Modifications non enregistrées</span>' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="dl-cancel">Annuler</button>' +
-          '<button type="button" class="btn btn-sm btn-primary" id="dl-save">Enregistrer</button>' +
+          '<button type="button" class="btn btn-outline-secondary ms-auto" id="dl-cancel">Annuler</button>' +
+          '<button type="button" class="btn btn-primary" id="dl-save">Enregistrer</button>' +
         '</div>' +
         '<div class="card mb-3"><div class="card-body"><h6 class="mb-2">Journal</h6><div id="dl-log"></div></div></div>' +
       '</div>');
