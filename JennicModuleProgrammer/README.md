@@ -14,7 +14,7 @@ Ce guide explique comment programmer le firmware d'une ZiGate (microcontroleur N
 
 ## Etape 1 : Configurer la connexion
 
-<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/doc/screenshots/update_flash.jpg" width="600">  
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/doc/screenshots/update_flash.jpg" width="600">  
 
 - Dévisser le boitier
 - Positionner le switch / sélecteur sur FTDI
@@ -33,7 +33,7 @@ Au lancement de l'application :
 
 ## Etape 2 : Verifier la detection du chip
 
-<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/Screenshots/flash_etape2.PNG" width="800">  
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Screenshots/flash_etape2.PNG" width="800">  
 
 Apres connexion, l'application détecte automatiquement le microcontroleur :
 
@@ -50,7 +50,7 @@ Le journal en bas de l'ecran confirme la connexion et le passage à la vitesse d
 
 ## Etape 3 : Charger le firmware
 
-<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/Screenshots/flash_etape3.PNG" width="800">  
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Screenshots/flash_etape3.PNG" width="800">  
 
 1. Cliquez sur **Browse...** ou glissez-déposez votre fichier firmware dans le champ prévu. Le chemin du fichier s'affiche (ex: `C:/nxp/DK6Programmer/ZiGatev2-324.bin`), ainsi que sa taille et son point d'entree.
 2. Cliquez sur **Program** pour lancer la programmation de la mémoire FLASH.
@@ -61,7 +61,7 @@ Le journal en bas de l'ecran confirme la connexion et le passage à la vitesse d
 
 ## Etape 4 : Confirmer l'effacement
 
-<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/Screenshots/flash_etape4.PNG" width="800">  
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Screenshots/flash_etape4.PNG" width="800">  
 
 Une boite de dialogue de confirmation apparait avant l'effacement de la mémoire FLASH. Elle indique la zone mémoire qui sera éffacée (ex: `0x00000000` à `0x00049600`).
 
@@ -73,7 +73,7 @@ Cliquez sur **Yes** pour confirmer et démarrer l'opération.
 
 ## Etape 5 : Programmation terminee
 
-<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/Screenshots/flash_etape5.PNG" width="800">  
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Screenshots/flash_etape5.PNG" width="800">  
 
 L'operation se deroule en trois phases : effacement, programmation, puis verification. La barre de progression atteint **100%** et le journal affiche **"Memory verified successfully"**.
 
