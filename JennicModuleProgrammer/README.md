@@ -5,8 +5,8 @@ Ce guide explique comment programmer le firmware d'une ZiGate (microcontroleur N
 ## Prerequis
 
 - Une **LiXee-Box** 
-- Le **fichier firmware** (.bin) à programmer :  [Firmware](https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/Firmware/ZiGatev2-324.bin)
-- L'application **JN518xProgrammerGUI.exe** à dézipper : [JN518xProgrammerGUI.zip](https://github.com/fairecasoimeme/LiXee-Box/blob/master/JennicModuleProgrammer/JN518xProgrammerGUI-Windows-x64.zip)
+- Le **fichier firmware** (.bin) à programmer :  [Firmware](https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Firmware/ZiGatev2-324.bin)
+- L'application **JN518xProgrammerGUI.exe** à dézipper : [JN518xProgrammerGUI.zip](https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/JN518xProgrammerGUI-Windows-x64.zip)
 - Le driver FTDI installe (Windows le detecte generalement automatiquement)
 
 
@@ -20,6 +20,8 @@ Ce guide explique comment programmer le firmware d'une ZiGate (microcontroleur N
 - Positionner le switch / sélecteur sur FTDI
 - Brancher la **LiXee-Box** sur le port USB de votre ordinateur sous Windows en maintenant le bouton flash puis relacher
 
+
+<img src="https://github.com/fairecasoimeme/LiXee-Box/blob/lixee-box_v2.27/JennicModuleProgrammer/Screenshots/flash_etape1.PNG" width="800">  
 
 Au lancement de l'application :
 
