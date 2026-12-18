@@ -158,12 +158,12 @@
           '<div class="d-flex flex-wrap gap-2">' +
             '<button class="btn btn-outline-secondary btn-sm" id="nt-test">Notification de test</button>' +
             '<button class="btn btn-primary btn-sm" id="nt-read-all">Tout vu</button>' +
-            '<button class="btn btn-danger btn-sm" id="nt-clear">RAZ</button>' +
+            '<button class="btn btn-danger btn-sm" id="nt-clear">Tout supprimer</button>' +
           '</div>' +
         '</div>' +
         '<div class="card shadow-sm"><div class="card-body">' +
           '<div class="btn-group btn-group-sm mb-3" role="group" aria-label="Notifications affich&eacute;es">' +
-            '<button type="button" class="btn nt-view" data-all="0">Non lues</button>' +
+            '<button type="button" class="btn nt-view" data-all="0">Non vues</button>' +
             '<button type="button" class="btn nt-view" data-all="1">Toutes</button>' +
           '</div>' +
           '<div id="nt-list"><div class="text-center p-3"><div class="spinner-border" role="status"></div></div></div>' +
@@ -180,7 +180,7 @@
     var root = $('#nt-root');
     root.on('click', '#nt-read-all', function() {
       App.postJSON('/api/notifications/read-all', {})
-        .then(function() { App.showAlert('Toutes les notifications sont marqu&eacute;es comme lues'); ntLoad(true); refreshUnread(); },
+        .then(function() { App.showAlert('Toutes les notifications sont marqu&eacute;es comme vues'); ntLoad(true); refreshUnread(); },
               function(xhr) { App.showAlert(errText(xhr), 'danger'); });
     });
     root.on('click', '#nt-clear', function() {
@@ -200,6 +200,7 @@
               function(xhr) { App.showAlert(errText(xhr), 'danger'); });
     });
     root.on('click', '.nt-del', function() {
+      if (!confirm('Supprimer cette notification ?')) return;
       App.postJSON('/api/notifications/delete', { id: $(this).data('id') })
         .then(function() { ntLoad(true); refreshUnread(); },
               function(xhr) { App.showAlert(errText(xhr), 'danger'); });
@@ -225,7 +226,7 @@
         (unread ? '<strong>' + esc(n.title) + '</strong>' : esc(n.title)) +
         '<div class="small" style="white-space:pre-line">' + esc(n.message) + '</div></td>' +
       '<td class="small text-nowrap">' + esc(n.timeStamp || '') + '</td>' +
-      '<td class="small text-nowrap">' + (unread ? '<span class="text-danger fw-bold">Non lu</span>' : '<span class="text-success">Lu</span>') + '</td>' +
+      '<td class="small text-nowrap">' + (unread ? '<span class="text-danger fw-bold">Non vue</span>' : '<span class="text-success">Vue</span>') + '</td>' +
       '<td class="text-nowrap">' +
         (unread ? '<button class="btn btn-sm btn-outline-primary nt-read me-1" data-id="' + n.id + '" title="Marquer comme lu">Vu</button>' : '') +
         '<button class="btn btn-sm btn-outline-danger nt-del" data-id="' + n.id + '" title="Supprimer">&times;</button>' +
@@ -252,7 +253,7 @@
     $('#nt-root .nt-view').each(function() {
       var isAll = toInt($(this).data('all'), 0) === 1, on = isAll === ntAll;
       $(this).toggleClass('btn-primary', on).toggleClass('btn-outline-primary', !on).attr('aria-pressed', on ? 'true' : 'false');
-      if (count !== undefined) $(this).text(isAll ? 'Toutes (' + count + ')' : 'Non lues (' + unread + ')');
+      if (count !== undefined) $(this).text(isAll ? 'Toutes (' + count + ')' : 'Non vues (' + unread + ')');
     });
   }
 

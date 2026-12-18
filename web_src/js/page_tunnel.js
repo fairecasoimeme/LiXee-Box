@@ -87,9 +87,9 @@
           '<details>' +
             '<summary class="fw-semibold mb-2" style="cursor:pointer">Connexion manuelle (avanc&eacute;)</summary>' +
             '<form id="tun-creds-form" class="mt-2" autocomplete="off">' +
-              '<div class="mb-3"><label class="form-label" for="tun-client-id">Client ID</label>' +
+              '<div class="mb-3"><label class="form-label" for="tun-client-id">Identifiant client</label>' +
                 '<input class="form-control" type="text" id="tun-client-id" maxlength="63"></div>' +
-              '<div class="mb-3"><label class="form-label" for="tun-token">Token</label>' +
+              '<div class="mb-3"><label class="form-label" for="tun-token">Jeton</label>' +
                 '<input class="form-control" type="password" id="tun-token" maxlength="127" autocomplete="new-password"></div>' +
               '<div class="form-text mb-3">Enregistre les identifiants sans changer l\'&eacute;tat du tunnel. ' +
                 'Utilisez l\'interrupteur <b>&Eacute;tat du tunnel</b> en haut de page pour l\'activer ou le ' +

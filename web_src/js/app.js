@@ -13,12 +13,9 @@
   // une fois la fonction portee, il suffit de retablir sa route.
   var routes = {
     'energy':        pageEnergy,
-    'dashboard':     pageDashboard,
     'wifi':          pageNetwork,   // ancienne page WiFi : section de la page LAN
     'network':       pageNetwork,
-    'zigbee':        pageZigbee,
     'mqtt':          pageMqtt,
-    'webpush':       pageWebpush,
     'matter':        pageMatter,
     'configGeneral': pageConfigGeneral,
     'configEnergy':  pageConfigEnergy,
@@ -287,6 +284,11 @@
     document.body.style.transform = '';
     el.classList.add('show');
     document.body.style.overflow = 'hidden';
+    // Fenetre d'aide annoncee comme boite de dialogue, focus sur Fermer
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    var cb = el.querySelector('.close-btn');
+    if (cb) { cb.setAttribute('aria-label', 'Fermer'); cb.focus(); }
   }
   window.showPopup = function(id) {
     var el = document.getElementById(id);
@@ -368,7 +370,7 @@
     setContent(
       '<div class="container py-5"><div class="card p-4 text-center">' +
         '<h5>Fonction non disponible</h5>' +
-        '<p class="text-muted mb-0">Cette fonction n\'est pas disponible dans cette version du firmware LiXee MatterBridge.</p>' +
+        '<p class="text-muted mb-0">Cette fonction n\'est pas disponible dans cette version du firmware de la LiXee-Box.</p>' +
       '</div></div>'
     );
   }
@@ -376,6 +378,28 @@
   // Message en bas a droite (v3.6) : visible meme apres Enregistrer en bas
   // d'une longue page, fermable, 5 s (10 s pour une erreur ou un avertissement).
   // msg est du HTML (les appelants echappent ce qui vient de l'exterieur).
+  // Accessibilite (v3.6) : un champ precede d'un <label> sans "for" recoit
+  // ce libelle (for si le champ a un id, sinon aria-label). Les pages
+  // construisent leurs formulaires en texte, souvent sans id ni for.
+  function a11yLabels(root) {
+    $(root).find('label:not([for])').each(function() {
+      var $l = $(this), $n = $l.next();
+      if (!$n.is('input,select,textarea')) $n = $n.is('.input-group') ? $n.find('input,select,textarea').first() : $();
+      if (!$n.length || $n.attr('aria-label') || $n.attr('aria-labelledby')) return;
+      var t = $l.text().replace(/\s+/g, ' ').trim();
+      if (!t) return;
+      if ($n.attr('id')) $l.attr('for', $n.attr('id')); else $n.attr('aria-label', t);
+    });
+  }
+  (function() {
+    var pc = document.getElementById('page-content'), tm;
+    if (!pc || !window.MutationObserver) return;
+    new MutationObserver(function() {
+      clearTimeout(tm);
+      tm = setTimeout(function() { a11yLabels(pc); }, 150);
+    }).observe(pc, { childList: true, subtree: true });
+  })();
+
   function showAlert(msg, type) {
     type = type || 'success';
     var box = document.getElementById('alert');
@@ -660,7 +684,7 @@
               '<div id="energyGauge" class="card p-4" style="height:100%;min-height:270px;">' +
                 '<h6 class="card-title text-uppercase text-muted small fw-semibold">' + (isHour ? 'Linky : Puissances' : 'Linky') + '</h6>' +
                 '<div class="card-body" style="margin-left:-30px;margin-right:-30px;">' +
-                  '<div class="row" id="energy-gauges"><div class="col-12 text-center text-muted">Chargement...</div></div>' +
+                  '<div class="row" id="energy-gauges"><div class="col-12 text-center text-muted">Chargement&hellip;</div></div>' +
                 '</div>' +
                 '<div class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" id="btn-linky-datas">Donn&eacute;es Linky</button></div>' +
                 helpLink(isHour ? 'popupHelpPowerJaugeHour' : 'popupHelpPowerJauge') +
@@ -697,7 +721,7 @@
               '<div class="card p-4" id="energyTrend" style="height:100%;">' +
                 '<h6 class="card-title text-uppercase text-muted small fw-semibold">Tendances</h6>' +
                 '<div class="card-body position-relative p-1" style="padding-bottom:36px !important;">' +
-                  '<div id="power_trend"><div id="power_trend_head"></div><div id="power_trend_body"><p class="text-muted">Chargement...</p></div></div>' +
+                  '<div id="power_trend"><div id="power_trend_head"></div><div id="power_trend_body"><p class="text-muted">Chargement&hellip;</p></div></div>' +
                 '</div>' +
                 helpLink(isHour ? 'popupHelpEnergyTrendHour' : 'popupHelpEnergyTrend') +
               '</div>' +
@@ -2287,7 +2311,7 @@
       if (!data.some(function(v) { return v; })) return;       // serie vide : omise
       var name = String(s.name || s.key || ('Série ' + (i + 1)));
       var ds = {
-        label: isProd ? name + ' (Prod)' : name,
+        label: isProd ? name + ' (production)' : name,
         data: data,
         backgroundColor: isProd ? safeColor(s.color, '#27ae60') : safeColor(s.color, info.palette[i % info.palette.length]),
         stack: 'Stack0',
@@ -2419,7 +2443,7 @@
         $('#energy-chart-title').html('Usage d\'&eacute;lectricit&eacute; et de gaz');
         loadMainEnergyChart(time, gen);
       } else if (cfg.Gaz) {
-        meters.push({ key: 'gaz', ieee: String(cfg.Gaz), title: 'Consommation de Gaz', palette: ['#e67e22'] });
+        meters.push({ key: 'gaz', ieee: String(cfg.Gaz), title: 'Consommation de gaz', palette: ['#e67e22'] });
       }
       if (cfg.Water) meters.push({ key: 'water', ieee: String(cfg.Water), title: 'Consommation d\'eau', palette: ['#2e86c1'] });
       if (!meters.length) return;
@@ -2593,7 +2617,7 @@
 
           // BLE Provisioning info
           '<div id="wifi-ble-card" style="display:none;">' +
-            uiSection('Provisioning Bluetooth', '<div id="wifi-ble-info"></div>') +
+            uiSection('Configuration par Bluetooth', '<div id="wifi-ble-info"></div>') +
           '</div>' +
 
           // Formulaire
@@ -2604,7 +2628,7 @@
               '<label class="form-label">SSID</label>' +
               '<div class="input-group">' +
                 '<input type="text" class="form-control" id="wifi-ssid" maxlength="32" required>' +
-                '<button class="btn btn-outline-secondary" type="button" id="wifi-scan-btn">Scan</button>' +
+                '<button class="btn btn-outline-secondary" type="button" id="wifi-scan-btn">Rechercher</button>' +
               '</div>' +
               '<div id="wifi-networks" class="mt-2" style="display:none;"></div>' +
             '</div>' +
@@ -2669,9 +2693,9 @@
       if (data.bleDeviceName) {
         var bleHtml = '<p><strong>Nom BLE:</strong> ' + data.bleDeviceName + '</p>';
         if (data.bleActive) {
-          bleHtml += '<p><span class="badge bg-info">BLE actif</span> — Ouvrez LiXee-Assist et envoyez vos identifiants WiFi.</p>';
+          bleHtml += '<p><span class="badge text-bg-info">BLE actif</span> — Ouvrez LiXee-Assist et envoyez vos identifiants WiFi.</p>';
         } else {
-          bleHtml += '<p class="text-muted">Le BLE provisioning se lance automatiquement si le WiFi n\'est pas configur&eacute; ou si la connexion &eacute;choue.</p>';
+          bleHtml += '<p class="text-muted">La configuration par Bluetooth se lance automatiquement si le WiFi n\'est pas configur&eacute; ou si la connexion &eacute;choue.</p>';
         }
         $('#wifi-ble-info').html(bleHtml);
         $('#wifi-ble-card').show();
@@ -2689,7 +2713,7 @@
     // WiFi Scan
     $(document).off('click', '#wifi-scan-btn').on('click', '#wifi-scan-btn', function() {
       var $btn = $(this);
-      $btn.prop('disabled', true).text('Scan...');
+      $btn.prop('disabled', true).text('Recherche\u2026');
       $('#wifi-networks').show().html('<div class="spinner-border spinner-border-sm"></div> Recherche des r\u00e9seaux...');
       $.getJSON('/scanNetwork', function(networks) {
         if (!networks || networks.length === 0) {
@@ -2701,7 +2725,7 @@
             var rssiCls = n.rssi > -60 ? 'success' : (n.rssi > -75 ? 'warning' : 'danger');
             html += '<a href="#" class="list-group-item list-group-item-action wifi-pick" data-ssid="' + escHtml(n.ssid) + '">' +
               '<div class="d-flex justify-content-between">' +
-                '<span>' + (n.ssid ? escHtml(n.ssid) : '(Hidden)') + '</span>' +
+                '<span>' + (n.ssid ? escHtml(n.ssid) : '(r\u00e9seau masqu\u00e9)') + '</span>' +
                 '<span class="badge bg-' + rssiCls + '">' + n.rssi + ' dBm</span>' +
               '</div></a>';
           }
@@ -2714,10 +2738,10 @@
             $('#wifi-networks').hide();
           });
         }
-        $btn.prop('disabled', false).text('Scan');
+        $btn.prop('disabled', false).text('Rechercher');
       }).fail(function() {
         $('#wifi-networks').html('<p class="text-danger">Erreur de scan.</p>');
-        $btn.prop('disabled', false).text('Scan');
+        $btn.prop('disabled', false).text('Rechercher');
       });
     });
 
@@ -2767,103 +2791,6 @@
     });
   }
 
-  // ============================================================================
-  // PAGE: Zigbee
-  // ============================================================================
-  function pageZigbee() {
-    setContent(
-      '<div class="container py-4">' +
-        '<h4>Config Zigbee</h4>' +
-
-        // Commandes coordinateur
-        '<div class="d-flex flex-wrap gap-2 justify-content-end mb-3">' +
-          '<button class="btn btn-primary btn-sm" id="zbtn-network"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-bootstrap-reboot" viewBox="0 0 16 16"><path d="M1.161 8a6.84 6.84 0 1 0 6.842-6.84.58.58 0 1 1 0-1.16 8 8 0 1 1-6.556 3.412l-.663-.577a.58.58 0 0 1 .227-.997l2.52-.69a.58.58 0 0 1 .728.633l-.332 2.592a.58.58 0 0 1-.956.364l-.643-.56A6.8 6.8 0 0 0 1.16 8z"/><path d="M6.641 11.671V8.843h1.57l1.498 2.828h1.314L9.377 8.665c.897-.3 1.427-1.106 1.427-2.1 0-1.37-.943-2.246-2.456-2.246H5.5v7.352zm0-3.75V5.277h1.57c.881 0 1.416.499 1.416 1.32 0 .84-.504 1.324-1.386 1.324z"/></svg> R&eacute;seau</button>' +
-          '<button class="btn btn-primary btn-sm" id="zbtn-reset">Red&eacute;marrer</button>' +
-          '<button class="btn btn-danger btn-sm" id="zbtn-erase">RAZ</button>' +
-        '</div>' +
-
-        // Infos coordinateur, LED et masque de canaux retires : le pilote
-        // ne fournit ni ces informations ni ces commandes.
-
-        // Devices
-        '<div class="card p-4">' +
-          '<div class="d-flex justify-content-between align-items-center mb-3">' +
-            '<h5 class="mb-0">Appareils Zigbee</h5>' +
-            '<button class="btn btn-success" id="btn-permit-join">Autoriser l\'appairage (60s)</button>' +
-          '</div>' +
-          '<div id="zigbee-devices"><div class="text-center"><div class="spinner-border" role="status"></div></div></div>' +
-        '</div>' +
-      '</div>'
-    );
-
-    // Zigbee command helper
-    function zCmd(cmd, val) {
-      var data = { cmd: cmd };
-      if (val !== undefined) data.value = val;
-      $.ajax({ url: '/cmd', method: 'POST', contentType: 'application/json', data: JSON.stringify(data),
-        success: function() { showAlert('Commande ' + cmd + ' envoy\u00e9e'); },
-        error: function(xhr) { showAlert(apiErrorMsg(xhr), 'danger'); }
-      });
-    }
-
-    // Commands
-    $('#zbtn-network').on('click', function() { zCmd('Network'); });
-    $('#zbtn-reset').on('click', function() { zCmd('Reset'); });
-    $('#zbtn-erase').on('click', function() {
-      if (!confirm('\u00cates-vous s\u00fbr ? Cela effacera toute la config Zigbee !')) return;
-      zCmd('ErasePDM');
-    });
-
-    // Permit join
-    $('#btn-permit-join').on('click', function() {
-      $.ajax({
-        url: '/api/zigbee/permit_join',
-        method: 'POST',
-        contentType: 'application/json',
-        data: JSON.stringify({duration: 60}),
-        success: function() { showAlert('Appairage ouvert pendant 60 secondes'); },
-        error: function() { showAlert('Erreur', 'danger'); }
-      });
-    });
-
-
-    // Load devices
-    $.getJSON('/api/zigbee/devices', function(devices) {
-      if (!devices || devices.length === 0) {
-        $('#zigbee-devices').html('<p class="text-muted">Aucun appareil.</p>');
-        return;
-      }
-      var html = '<div class="table-responsive"><table class="table table-sm table-hover"><thead><tr><th>Mod&egrave;le</th><th>IEEE</th><th>Addr</th><th>DeviceId</th><th>LQI</th><th>Matter</th><th></th></tr></thead><tbody>';
-      for (var i = 0; i < devices.length; i++) {
-        var d = devices[i];
-        html += '<tr>' +
-          '<td>' + (d.model || d.alias || '--') + '</td>' +
-          '<td><small class="text-muted">' + d.ieee + '</small></td>' +
-          '<td>0x' + (d.shortAddr || 0).toString(16).toUpperCase() + '</td>' +
-          '<td>0x' + (d.deviceId || 0).toString(16).toUpperCase() + '</td>' +
-          '<td>' + (d.lqi != null ? d.lqi : '--') + '</td>' +
-          '<td>' + (d.matterEndpoint > 0 ? 'EP ' + d.matterEndpoint : '-') + '</td>' +
-          '<td><button class="btn btn-sm btn-outline-danger" data-ieee="' + d.ieee + '" title="Supprimer"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg></button></td>' +
-          '</tr>';
-      }
-      html += '</tbody></table></div>';
-      $('#zigbee-devices').html(html);
-
-      // Delete device handler
-      $('#zigbee-devices').on('click', '[data-ieee]', function() {
-        var ieee = $(this).data('ieee');
-        if (!confirm('Supprimer l\'appareil ' + ieee + ' ?')) return;
-        $.ajax({
-          url: '/api/zigbee/remove',
-          method: 'POST',
-          contentType: 'application/json',
-          data: JSON.stringify({ieee: ieee}),
-          success: function() { showAlert('Appareil supprim\u00e9'); pageZigbee(); },
-          error: function() { showAlert('Erreur', 'danger'); }
-        });
-      });
-    });
-  }
 
   // ============================================================================
   // PAGE: MQTT
@@ -2927,7 +2854,7 @@
             '</div>' +
 
             // Client ID
-            '<div class="mb-2"><label class="form-label">Client ID</label><input type="text" class="form-control" id="mqtt-clientid" style="max-width:24rem;"></div>') +
+            '<div class="mb-2"><label class="form-label">Identifiant client</label><input type="text" class="form-control" id="mqtt-clientid" style="max-width:24rem;"></div>') +
 
           uiSection('Int&eacute;gration',
             // Mode HA / ThingsBoard / Custom
@@ -2939,7 +2866,7 @@
             '</div>' +
 
             // Header MQTT
-            '<div class="mb-3"><label class="form-label" for="mqtt-header">Topic header MQTT</label><input type="text" class="form-control" id="mqtt-header"></div>' +
+            '<div class="mb-3"><label class="form-label" for="mqtt-header">Pr\u00e9fixe des topics MQTT</label><input type="text" class="form-control" id="mqtt-header"></div>' +
 
             // Custom JSON (visible only in custom mode)
             '<div class="mb-3" id="mqtt-custom-block" style="display:none;">' +
@@ -2978,7 +2905,7 @@
     function showMqttCa(ca) {
       $('#mqtt-ca-info').html(ca
         ? 'Certificat enregistr&eacute; : <code>' + escHtml(ca.subject) + '</code>, valide jusqu\'au ' + escHtml(ca.notAfter)
-        : '<span class="text-warning">Aucun certificat enregistr&eacute;.</span>');
+        : '<span class="text-warning-emphasis">Aucun certificat enregistr&eacute;.</span>');
     }
 
     $('#mqtt-cert').on('change', function() {
@@ -2987,12 +2914,12 @@
 
     function showMqttClient(c) {
       var html;
-      if (!c) html = '<span class="text-warning">Aucun certificat client enregistr&eacute;.</span>';
+      if (!c) html = '<span class="text-warning-emphasis">Aucun certificat client enregistr&eacute;.</span>';
       else {
         html = c.hasCert
           ? 'Certificat : <code>' + escHtml(c.subject) + '</code>, valide jusqu\'au ' + escHtml(c.notAfter)
-          : '<span class="text-warning">Certificat manquant.</span>';
-        html += '<br>' + (!c.hasKey ? '<span class="text-warning">Cl&eacute; priv&eacute;e manquante.</span>'
+          : '<span class="text-warning-emphasis">Certificat manquant.</span>';
+        html += '<br>' + (!c.hasKey ? '<span class="text-warning-emphasis">Cl&eacute; priv&eacute;e manquante.</span>'
           : c.hasCert && !c.keyMatches ? '<span class="text-danger">La cl&eacute; priv&eacute;e ne correspond pas au certificat.</span>'
           : 'Cl&eacute; priv&eacute;e enregistr&eacute;e.');
       }
@@ -3137,76 +3064,6 @@
     });
   }
 
-  // ============================================================================
-  // PAGE: WebPush
-  // ============================================================================
-  function pageWebpush() {
-    setContent(
-      '<div class="container py-4">' +
-        '<h4>Configuration WebPush</h4>' +
-        '<div class="card p-4">' +
-          '<form id="webpush-form">' +
-            // Enable
-            '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="webpush-enabled"><label class="form-check-label" for="webpush-enabled">Activer les notifications WebPush</label></div></div>' +
-
-            // Server URL
-            '<div class="mb-3"><label class="form-label">Serveur HTTP</label><input type="text" class="form-control" id="webpush-server" placeholder="http://serveur:port/api"></div>' +
-
-            // Auth toggle
-            '<div class="mb-3"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="webpush-auth"><label class="form-check-label" for="webpush-auth">Authentification</label></div></div>' +
-
-            // User + Pass (hidden by default)
-            '<div id="webpush-auth-block" style="display:none;">' +
-              '<div class="row">' +
-                '<div class="col-md-6 mb-3"><label class="form-label">Utilisateur</label><input type="text" class="form-control" id="webpush-user"></div>' +
-                '<div class="col-md-6 mb-3"><label class="form-label">Mot de passe</label><input type="password" class="form-control" id="webpush-pass"></div>' +
-              '</div>' +
-            '</div>' +
-
-            '<button type="submit" class="btn btn-primary">Enregistrer</button>' +
-          '</form>' +
-        '</div>' +
-      '</div>'
-    );
-
-    // Toggle auth fields
-    $(document).off('change', '#webpush-auth').on('change', '#webpush-auth', function() {
-      $('#webpush-auth-block').toggle(this.checked);
-    });
-
-    // Load config
-    $.getJSON('/api/config/webpush', function(cfg) {
-      $('#webpush-enabled').prop('checked', !!cfg.enableWebPush);
-      $('#webpush-server').val(cfg.servWebPush || '');
-      $('#webpush-auth').prop('checked', !!cfg.webPushAuth);
-      if (cfg.webPushAuth) { $('#webpush-auth-block').show(); }
-      $('#webpush-user').val(cfg.userWebPush || '');
-      if (cfg.hasPassWebPush) { $('#webpush-pass').attr('placeholder', '******** (inchang\u00e9 si vide)'); }
-    });
-
-    // Save
-    $('#webpush-form').on('submit', function(e) {
-      e.preventDefault();
-      var payload = {
-        enableWebPush: $('#webpush-enabled').is(':checked'),
-        servWebPush: $('#webpush-server').val().trim(),
-        webPushAuth: $('#webpush-auth').is(':checked'),
-        userWebPush: $('#webpush-user').val(),
-        passWebPush: $('#webpush-pass').val()   // vide = conserver l'actuel
-      };
-      $.ajax({
-        url: '/api/config/webpush',
-        method: 'POST',
-        contentType: 'application/json',
-        data: JSON.stringify(payload),
-        success: function() {
-          $('#webpush-pass').val('');
-          showAlert('WebPush enregistr&eacute;');
-        },
-        error: function(xhr) { showAlert(apiErrorMsg(xhr), 'danger'); }
-      });
-    });
-  }
 
   // ============================================================================
   // PAGE: Matter (NOUVEAU)
@@ -3505,7 +3362,7 @@
               '<div class="card p-4 h-100">' +
                 '<h5>Appairage Matter</h5>' +
                 '<div id="matter-qrcode" class="text-center p-3">' +
-                  '<p class="text-muted">Chargement...</p>' +
+                  '<p class="text-muted">Chargement&hellip;</p>' +
                 '</div>' +
               '</div>' +
             '</div>' +
@@ -3567,7 +3424,7 @@
         $('#matter-disabled').hide();
 
         var html = '<table class="table table-sm mb-0">' +
-          '<tr><td><strong>Commissionn&eacute;</strong></td><td>' + (data.commissioned ? '<span class="badge bg-success">Oui</span>' : '<span class="badge bg-warning">Non</span>') + '</td></tr>' +
+          '<tr><td><strong>Commissionn&eacute;</strong></td><td>' + (data.commissioned ? '<span class="badge bg-success">Oui</span>' : '<span class="badge text-bg-warning">Non</span>') + '</td></tr>' +
           '<tr><td><strong>Appareils pont&eacute;s</strong></td><td>' +
             (data.bridgedDevices != null ? data.bridgedDevices + ' / ' + data.maxDevices + ' maximum' : '--') + '</td></tr>' +
           (data.nvsTotal ? '<tr><td><strong>M&eacute;moire NVS</strong></td><td>' +
@@ -3870,7 +3727,7 @@
     var subm =
       '<p class="small text-muted">Appareils qui mesurent l\'&eacute;nergie : leur consommation est d&eacute;duite des index du Linky et affich&eacute;e &agrave; part dans le tableau de bord. ' +
         'Chaque changement est enregistr&eacute; tout de suite.</p>' +
-      '<div id="sm-list" class="mb-3"><div class="text-muted py-2">Chargement...</div></div>' +
+      '<div id="sm-list" class="mb-3"><div class="text-muted py-2">Chargement&hellip;</div></div>' +
       section('Ajouter',
         '<form id="form-submeter" class="row g-2 align-items-end mb-2">' +
           '<div class="col-md-4"><label class="form-label small mb-1" for="sm-ieee">Appareil</label><select class="form-select" id="sm-ieee"></select></div>' +
@@ -4455,11 +4312,11 @@
       }
       var src = cfg.source, h;
       if (src === 'ntp') h = '<span class="text-success">Synchronis&eacute;e par NTP</span>' + (cfg.lastSync ? ' (derni&egrave;re synchronisation : ' + fmtEpoch(cfg.lastSync) + ')' : '');
-      else if (src === 'manual') h = '<span class="text-warning">R&eacute;gl&eacute;e &agrave; la main</span> : le serveur NTP n\'a pas encore r&eacute;pondu.';
+      else if (src === 'manual') h = '<span class="text-warning-emphasis">R&eacute;gl&eacute;e &agrave; la main</span> : le serveur NTP n\'a pas encore r&eacute;pondu.';
       else if (src === 'saved') h = '<span class="text-danger">Heure approximative</span> (reprise au d&eacute;marrage) : le serveur NTP ne r&eacute;pond pas. ' +
         'L\'historique d\'&eacute;nergie est en pause jusqu\'&agrave; une synchronisation ou un r&eacute;glage manuel.';
       else h = '<span class="text-danger">Heure inconnue</span> : le serveur NTP ne r&eacute;pond pas.';
-      if (cfg.rejected) h += '<br><span class="text-warning">Heure refus&eacute;e du serveur NTP : ' + fmtEpoch(cfg.rejected) +
+      if (cfg.rejected) h += '<br><span class="text-warning-emphasis">Heure refus&eacute;e du serveur NTP : ' + fmtEpoch(cfg.rejected) +
         ', ant&eacute;rieure au firmware (serveur pas encore &agrave; l\'heure ?).</span>';
       $('#clock-source').html(h);
     }).fail(function() {
@@ -4529,7 +4386,7 @@
   function pageConfigHTTP() {
     setContent(
       '<div class="container py-4">' +
-        '<h4 class="mb-3">S&eacute;curit&eacute; HTTP</h4>' +
+        uiHeader('S&eacute;curit&eacute;') +
         '<div class="card shadow-sm"><div class="card-body">' +
           '<form id="http-form">' +
           uiSection('Authentification',
@@ -4558,7 +4415,7 @@
       if (cfg.lockedByTunnel) {
         $('#cfg-auth').prop('checked', true).prop('disabled', true);
         $('#cfg-auth').closest('.form-check, .form-switch, div').first().after(
-          $('<div class="form-text text-warning">').append(
+          $('<div class="form-text text-warning-emphasis">').append(
             document.createTextNode('Imposée par le tunnel distant actif ('),
             $('<a href="#configTunnel">').text('désactiver le tunnel'),
             document.createTextNode(' pour la retirer).')));
@@ -4576,7 +4433,7 @@
         var errors = [];
         if (!user) errors.push('Identifiant requis');
         if (!pass && !hasPassword) errors.push('Mot de passe requis');
-        if (pass && pass.length < 4) errors.push('Mot de passe >= 4 caract\u00e8res');
+        if (pass && pass.length < 4) errors.push('Mot de passe : 4 caract\u00e8res au moins');
         if (user.length > 49 || pass.length > 49) errors.push('49 caract\u00e8res au plus');
         if (errors.length) {
           $('#http-error').html(errors.join('<br>')).show();
@@ -4694,8 +4551,10 @@
     });
     $('#tool-ghosts').on('click', function(e) {
       e.preventDefault();
+      if (!confirm('Nettoyer la table de la ZiGate ?\nLes appareils fant\u00f4mes (partis sans pr\u00e9venir) en sont retir\u00e9s ; ' +
+                   'le r\u00e9seau Zigbee red\u00e9marre.')) return;
       postJSON('/api/zigbee/cmd', { cmd: 'CleanGhosts' })
-        .done(function() { alert('Nettoyage lancé'); })
+        .done(function() { showAlert('Nettoyage de la table de la ZiGate lanc\u00e9'); })
         .fail(function(xhr) { showAlert(apiErrorMsg(xhr), 'danger'); });
     });
   }
@@ -4712,7 +4571,7 @@
     { dir: 'config', label: 'Configuration' },
     { dir: 'db',     label: 'Base des appareils' },
     { dir: 'hst',    label: 'Historiques' },
-    { dir: 'tp',     label: 'Templates' },
+    { dir: 'tp',     label: 'Mod\u00e8les d\u2019appareils' },
     { dir: 'tpu',    label: 'Templates personnels' },
     { dir: 'debug',  label: 'Debug' },
     { dir: 'bk',     label: 'Sauvegardes' },
@@ -4729,14 +4588,14 @@
     // Un modele se modifie apres copie dans tpu/ (bouton Personnaliser), qui
     // l'emporte modele par modele (issue #84). L'API /api/files/write accepte
     // toujours tp/ (essais de templates).
-    tp:     { title: 'Templates', item: 'template', search: true, exportFile: true,
+    tp:     { title: 'Mod\u00e8les d\u2019appareils', item: 'template', search: true, exportFile: true,
               preview: 'template', locked: true, customize: true, stock: true },
     tpu:    { title: 'Templates personnels', item: 'template', search: true, create: true, importFile: true, exportFile: true,
               preview: 'template', format: true, save: true, del: true },
     db:     { title: 'Appareils', search: true, importFile: true, exportFile: true, preview: 'device', format: true, save: true, del: true },
     hst:    { title: 'Historique', search: true, importFile: true, exportFile: true, preview: 'history', format: true, save: true, del: true },
     config: { title: 'Configuration', preview: 'rules', format: true, save: true, masked: true },
-    debug:  { title: 'Debug Files', search: true, readonly: true, del: true, delAll: true }
+    debug:  { title: 'Journaux de d\u00e9bogage', search: true, readonly: true, del: true, delAll: true }
   };
 
   var FE_CSS =
@@ -5026,11 +4885,11 @@
           var c = rule.conditions ? rule.conditions.length : 0, a = rule.actions ? rule.actions.length : 0;
           h += '<div class="rule-card"><div class="rule-name">' + escHtml(rule.name || ('Règle ' + (i + 1))) + '</div>' +
             '<div class="rule-detail">' + c + ' condition(s), ' + a + ' action(s)</div>' +
-            (rule.enabled === false ? '<div class="rule-detail text-warning">Désactivée</div>' : '') + '</div>';
+            (rule.enabled === false ? '<div class="rule-detail text-warning-emphasis">Désactivée</div>' : '') + '</div>';
         });
       } else {
         // Appareils / historique / autres : arbre a deux niveaux
-        h += '<div class="model-section"><div class="model-header">' + (cfg.preview === 'history' ? 'History Data' : 'Device Info') + '</div><div class="model-body">';
+        h += '<div class="model-section"><div class="model-header">' + (cfg.preview === 'history' ? 'Historique' : 'Informations de l\u2019appareil') + '</div><div class="model-body">';
         if (Array.isArray(json)) {
           json.forEach(function(item, i) { h += card('#' + (i + 1), JSON.stringify(item)); });
         } else {
@@ -5180,53 +5039,12 @@
            (xhr && xhr.responseText && xhr.responseText.length < 160 ? xhr.responseText : 'Erreur');
   }
 
-  function _toolCard(label, icon, onclick) {
-    return '<div class="col-md-4"><div class="card p-3 text-center" style="cursor:pointer;" onclick="' + onclick + '"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi ' + icon + ' mb-2" viewBox="0 0 16 16"></svg><strong>' + label + '</strong></div></div>';
-  }
 
   // ============================================================================
   // PAGE: Notifications (with pagination, mark read, delete, clear)
   // ============================================================================
   var _notifPage = 1, _notifPerPage = 10;
 
-  function _loadNotifications() {
-    $.getJSON('/api/notifications?page=' + _notifPage + '&limit=' + _notifPerPage, function(data) {
-      var notifs = data.notifications || data || [];
-      var total = data.total || notifs.length;
-      if (!notifs.length) {
-        $('#notif-list').html('<div class="alert alert-info">Aucune notification.</div>');
-        $('#notif-pagination').html('');
-        return;
-      }
-      var html = '';
-      for (var i = 0; i < notifs.length; i++) {
-        var n = notifs[i];
-        var bgClass = n.read ? '' : 'border-start border-primary border-4';
-        var typeIcon = n.type === 'warning' ? '<span class="badge bg-warning text-dark">Alerte</span>' :
-                       n.type === 'update' ? '<span class="badge bg-info">MAJ</span>' :
-                       '<span class="badge bg-secondary">Info</span>';
-        html += '<div class="card mb-2 ' + bgClass + '"><div class="card-body d-flex justify-content-between align-items-start">' +
-          '<div>' + typeIcon + ' <strong>' + _escHtml(n.title || '') + '</strong><br>' +
-          '<span>' + _escHtml(n.message || '') + '</span><br>' +
-          '<small class="text-muted">' + (n.timestamp || '') + '</small></div>' +
-          '<div class="d-flex gap-1">' +
-          (!n.read ? '<button class="btn btn-sm btn-outline-primary btn-notif-read" data-id="' + n.id + '" title="Marquer comme lu">Lu</button>' : '') +
-          '<button class="btn btn-sm btn-outline-danger btn-notif-del" data-id="' + n.id + '">X</button>' +
-          '</div></div></div>';
-      }
-      $('#notif-list').html(html);
-
-      // Pagination
-      var pages = Math.ceil(total / _notifPerPage);
-      var phtml = '';
-      for (var p = 1; p <= pages; p++) {
-        phtml += '<li class="page-item' + (p === _notifPage ? ' active' : '') + '"><a class="page-link notif-page-link" href="#" data-page="' + p + '">' + p + '</a></li>';
-      }
-      $('#notif-pagination').html(phtml);
-    }).fail(function() {
-      $('#notif-list').html('<div class="alert alert-info">Aucune notification.</div>');
-    });
-  }
 
   function _escHtml(s) {
     var d = document.createElement('div');
@@ -5249,7 +5067,7 @@
             '<h5>Boutique</h5>' +
             '<p>Visitez la boutique LiXee :<br>' +
             '<a href="https://lixee.fr/" target="_blank" class="btn btn-sm btn-outline-primary mt-1">Boutique LiXee</a></p>' +
-            '<h5>Sources Firmware</h5>' +
+            '<h5>Sources du firmware</h5>' +
             '<p>Code source sur GitHub :<br>' +
             '<a href="https://github.com/fairecasoimeme/LiXee-Box" target="_blank" class="btn btn-sm btn-outline-dark mt-1">Sources GitHub</a></p>' +
           '</div>' +
@@ -5370,23 +5188,23 @@
     $.getJSON('/api/system/info', function(data) {
       var html = '<table class="table table-sm">';
       html += '<tr><td><strong>Version</strong></td><td>' + (data.version || '--') + '</td></tr>';
-      if (data.chip) html += '<tr><td><strong>Chip</strong></td><td>' + data.chip + '</td></tr>';
+      if (data.chip) html += '<tr><td><strong>Puce</strong></td><td>' + data.chip + '</td></tr>';
       if (data.sdkVersion) html += '<tr><td><strong>SDK</strong></td><td>' + data.sdkVersion + '</td></tr>';
-      html += '<tr><td><strong>Heap libre</strong></td><td>' + (data.freeHeap ? Math.round(data.freeHeap / 1024) + ' KB' : '--') + '</td></tr>';
-      html += '<tr><td><strong>Heap min</strong></td><td>' + (data.minFreeHeap ? Math.round(data.minFreeHeap / 1024) + ' KB' : '--') + '</td></tr>';
-      if (data.psramSize) html += '<tr><td><strong>PSRAM total</strong></td><td>' + Math.round(data.psramSize / 1024) + ' KB</td></tr>';
-      if (data.psramFree) html += '<tr><td><strong>PSRAM libre</strong></td><td>' + Math.round(data.psramFree / 1024) + ' KB</td></tr>';
+      html += '<tr><td><strong>M\u00e9moire libre</strong></td><td>' + (data.freeHeap ? Math.round(data.freeHeap / 1024) + ' Ko' : '--') + '</td></tr>';
+      html += '<tr><td><strong>M\u00e9moire libre minimale</strong></td><td>' + (data.minFreeHeap ? Math.round(data.minFreeHeap / 1024) + ' Ko' : '--') + '</td></tr>';
+      if (data.psramSize) html += '<tr><td><strong>PSRAM total</strong></td><td>' + Math.round(data.psramSize / 1024) + ' Ko</td></tr>';
+      if (data.psramFree) html += '<tr><td><strong>PSRAM libre</strong></td><td>' + Math.round(data.psramFree / 1024) + ' Ko</td></tr>';
       if (data.flashSize) html += '<tr><td><strong>Flash</strong></td><td>' + Math.round(data.flashSize / (1024 * 1024)) + ' MB</td></tr>';
       if (data.uptime) {
         var s = data.uptime;
         var d = Math.floor(s / 86400); s %= 86400;
         var h = Math.floor(s / 3600); s %= 3600;
         var m = Math.floor(s / 60);
-        html += '<tr><td><strong>Uptime</strong></td><td>' + (d > 0 ? d + 'j ' : '') + h + 'h ' + m + 'min</td></tr>';
+        html += '<tr><td><strong>Dur\u00e9e de fonctionnement</strong></td><td>' + (d > 0 ? d + 'j ' : '') + h + 'h ' + m + 'min</td></tr>';
       }
       if (data.internalFree !== undefined) {
         html += '<tr><td><strong>RAM interne libre</strong></td><td>' + Math.round(data.internalFree / 1024) +
-                ' KB (min ' + Math.round(data.internalMinFree / 1024) + ' KB)</td></tr>';
+                ' KB (min ' + Math.round(data.internalMinFree / 1024) + ' Ko)</td></tr>';
       }
       if (data.resetReason) html += '<tr><td><strong>Dernier red&eacute;marrage</strong></td><td>' + escHtml(data.resetReason) + '</td></tr>';
       if (data.temperature !== undefined) html += '<tr><td><strong>Temp&eacute;rature puce</strong></td><td>' + data.temperature + ' &deg;C</td></tr>';
@@ -5456,38 +5274,6 @@
   }
 
 
-  // ============================================================================
-  // PAGE: Dashboard (devices with gauges/labels/actions via templates)
-  // ============================================================================
-  function pageDashboard() {
-    setContent(
-      '<div class="container py-4">' +
-        '<h4>Dashboard</h4>' +
-        '<div class="row g-3" id="masonry-grid"><div class="text-center p-3 col-12"><div class="spinner-border"></div></div></div>' +
-      '</div>'
-    );
-    $.getJSON('/api/zigbee/devices', function(devs) {
-      if (!devs || !devs.length) { $('#masonry-grid').html('<div class="col-12 text-center"><h5>No dashboard datas yet</h5></div>'); return; }
-      var html = '';
-      for (var i = 0; i < devs.length; i++) {
-        var d = devs[i];
-        html += '<div class="col-12 col-md-6 col-lg-4 d-flex"><div class="card p-4 flex-fill" style="min-width:380px;">' +
-          '<h5 class="card-title">' + (d.alias || '@Mac : ' + d.ieee) + '</h5>' +
-          '<div class="card-body"><div id="status_' + d.shortAddr + '">';
-        // Status will be loaded dynamically via polling
-        html += '<p class="text-muted">Chargement...</p>';
-        html += '</div>';
-        html += '<div id="action_' + d.shortAddr + '"></div>';
-        html += '</div></div></div>';
-      }
-      $('#masonry-grid').html(html);
-      // Init masonry
-      if (typeof Masonry !== 'undefined') {
-        var grid = document.querySelector('#masonry-grid');
-        new Masonry(grid, { itemSelector: '.col-12', percentPosition: true });
-      }
-    });
-  }
 
   // ============================================================================
   // PAGE: Network status
@@ -5522,7 +5308,7 @@
       }
       $t.append($('<tr>').append($('<td>').text('Câble branché'), $('<td>').html(e.linkUp ? ok : nok)));
       $t.append($('<tr>').append($('<td>').text('Adresse IP obtenue'), $('<td>').html(e.hasIp ? ok : nok)));
-      if (e.linkUp) row('Lien', e.speed + ' Mbit/s ' + (e.fullDuplex ? 'full duplex' : 'half duplex'));
+      if (e.linkUp) row('Lien', e.speed + ' Mbit/s ' + (e.fullDuplex ? 'duplex int\u00e9gral' : 'semi-duplex'));
       row('IP', e.ip); row('Masque', e.mask); row('Passerelle', e.gw); row('DNS', e.dns);
       row('MAC', e.mac);
       row('Interface utilisée', e['interface'] === 'ethernet' ? 'Ethernet' : (e['interface'] === 'wifi' ? 'WiFi' : 'aucune'));

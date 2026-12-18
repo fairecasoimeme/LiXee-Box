@@ -131,11 +131,11 @@
     h += "<text x='" + hi[0].toFixed(0) + "' y='" + (hi[1] + 4).toFixed(0) + "' text-anchor='middle' font-size='13' style='fill:var(--bs-secondary-color)'>" + mx + '&#176;</text></svg>';
     h += "<div style='position:absolute;top:50%;left:0;right:0;transform:translateY(-50%);text-align:center;'>";
     h += "<div style='font-size:11px;color:var(--bs-secondary-color);text-transform:uppercase;letter-spacing:.5px;'>Consigne</div>";
-    h += "<div style='font-size:40px;font-weight:700;line-height:1.05;'>" + Number(t.setpoint).toFixed(1) + "<span style='font-size:18px;font-weight:400;'>&deg;C</span></div>";
+    h += "<div style='font-size:40px;font-weight:700;line-height:1.05;'>" + Number(t.setpoint).toFixed(1).replace('.', ',') + "<span style='font-size:18px;font-weight:400;'>&deg;C</span></div>";
     h += "<div style='margin-top:8px;line-height:0;'>" + icon + '</div>';
     h += "<div style='margin-top:4px;font-size:12px;color:var(--bs-secondary-color);'>" + stat + '</div>';
     h += '</div></div>';
-    h += "<div style='text-align:center;font-size:13px;color:var(--bs-secondary-color);margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
+    h += "<div style='text-align:center;font-size:13px;color:var(--bs-secondary-color);margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1).replace('.', ',') + ' &deg;C')) + '</b></div>';
     h += "<div style='display:flex;justify-content:center;align-items:center;gap:24px;margin-top:8px;'>";
     h += "<button class='btn btn-outline-secondary' aria-label='Baisser la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",-0.5)'>&minus;</button>";
     h += "<button class='btn btn-outline-secondary' aria-label='Monter la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",0.5)'>+</button></div>";
@@ -241,7 +241,7 @@
         h += '</table>';
         if ((t.customPresets || []).length) {
           h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--bs-border-color);font-size:12px;">';
-          h += '<div style="color:var(--bs-secondary-color);margin-bottom:4px;">Presets personnalis&eacute;s (Matter)</div>';
+          h += '<div style="color:var(--bs-secondary-color);margin-bottom:4px;">Pr&eacute;r&eacute;glages personnalis&eacute;s (Matter)</div>';
           t.customPresets.forEach(function(p) {
             var on = (p.handle === t.activeCustomHandle);
             h += '<div style="display:flex;justify-content:space-between;' + (on ? 'font-weight:600;color:#5dade2;' : 'color:var(--bs-secondary-color);') + '">' +

@@ -96,7 +96,7 @@
   }
 
   function triggerText(r) {
-    return r.trigger && r.trigger.mode === 'event' ? 'Événement' : 'Timer 60 s';
+    return r.trigger && r.trigger.mode === 'event' ? 'Événement' : 'Minuterie 60 s';
   }
 
   function renderRules(d) {

@@ -717,11 +717,11 @@
             '<div class="d-flex flex-wrap gap-2">' +
               // Appareil IP ou LoRa : ni lecture Basic, ni bind/reporting, ni
               // redecouverte Zigbee (boutons sans effet sur eux)
-              (d.lora ? '' : d.ip ? (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '') :
+              (d.lora ? '' : d.ip ? (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">D\u00e9couverte MQTT</button>' : '') :
                 '<button class="btn btn-outline-warning btn-sm" id="zb-refresh" title="Relire fabricant, mod\u00e8le et version">Rafra\u00eechir</button>' +
                 '<button class="btn btn-outline-secondary btn-sm" id="zb-config" title="Renvoyer bind et reporting du template">Reconfigurer</button>' +
                 '<button class="btn btn-outline-secondary btn-sm" id="zb-rediscover" title="Relire endpoints, Device ID, profil et clusters">Redécouvrir</button>' +
-                (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">MQTT Discover</button>' : '')) +
+                (d.ha ? '<button class="btn btn-outline-warning btn-sm" id="zb-discover">D\u00e9couverte MQTT</button>' : '')) +
               '<button class="btn btn-outline-danger btn-sm" id="zb-delete">Supprimer</button>' +
             '</div>' +
           '</div>' +
@@ -1448,7 +1448,7 @@
             '<div style="flex:1 0 1rem"></div><div class="zbc-btns">' +
               '<a href="' + fiche + '" class="btn btn-outline-info" title="Fiche appareil">' + ICO.card + '</a>' +
               '<a href="#zigbeeOta?ieee=' + esc(d.ieee) + '" class="btn btn-outline-warning" title="Mise &agrave; jour du firmware (OTA)">' + ICO.ota + '</a>' +
-              (ha ? '<button class="btn btn-outline-warning zb-c" data-op="discover" data-ieee="' + esc(d.ieee) + '" title="MQTT Discover">' + ICO.mqtt + '</button>' : '') +
+              (ha ? '<button class="btn btn-outline-warning zb-c" data-op="discover" data-ieee="' + esc(d.ieee) + '" title="D\u00e9couverte MQTT">' + ICO.mqtt + '</button>' : '') +
               '<button class="btn btn-outline-warning zb-c" data-op="refresh" data-ieee="' + esc(d.ieee) + '" title="Actualiser">' + ICO.refresh + '</button>' +
               '<button class="btn btn-outline-danger zb-c" data-op="delete" data-ieee="' + esc(d.ieee) + '" title="Supprimer">' + ICO.trash + '</button>' +
             '</div></div></div></div>';

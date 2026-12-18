@@ -198,7 +198,7 @@
         '<div class="d-flex flex-wrap align-items-center gap-2 mb-3"><h4 class="mb-0">Bornes de recharge (OCPP)</h4>' +
           '<span class="badge bg-info text-dark">Bêta</span></div>' +
         '<div class="alert alert-warning small" id="oc-off" style="display:none">Le module est arrêté : activez « Bornes OCPP » dans ' +
-          '<a href="#configModules">Système &gt; Modules</a> (le module Appareils IP doit être actif).</div>' +
+          '<a href="#configModules">Syst&egrave;me &rsaquo; Modules</a> (le module Appareils IP doit être actif).</div>' +
         '<div class="card mb-3"><div class="card-body">' +
           '<h6 class="mb-1">Brancher une borne</h6>' +
           '<div class="small text-muted mb-2">Dans le réglage OCPP de la borne (OCPP 1.6J), saisissez cette adresse en remplaçant « ID » par un nom de votre choix (lettres, chiffres, - _ .) :</div>' +

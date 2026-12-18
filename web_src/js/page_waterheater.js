@@ -227,7 +227,7 @@
     return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>" + empty + '</p>';
   }
   function tariffChecks(opts, sel) {
-    if (!opts.hasZlinky) return "<p style='color:var(--bs-secondary-color);font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; Energie).</p>";
+    if (!opts.hasZlinky) return "<p style='color:var(--bs-secondary-color);font-size:12px;'>Configurez d'abord un compteur ZLinky (Config &rarr; &Eacute;nergie).</p>";
     var cur = ',' + (sel || '') + ',', h = '';
     (opts.tariffs || []).forEach(function(p) {
       h += "<div class='form-check'><input class='form-check-input wh-tp' type='checkbox' value='" + p.id + "' id='whtp" + p.id + "'" +

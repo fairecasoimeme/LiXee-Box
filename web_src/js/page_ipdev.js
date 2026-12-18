@@ -269,7 +269,7 @@
       html += '<div style="flex:1 0 1rem"></div><div class="d-flex flex-wrap gap-1 pt-3" style="border-top:1px solid var(--bs-border-color);">' +
           '<a href="' + fiche + '" class="btn btn-outline-info btn-sm" title="Fiche appareil">' + zi('card') + '</a>' +
           '<button class="btn btn-outline-warning btn-sm ipd-poll" data-id="' + esc(d.id) + '" title="Relever maintenant">' + zi('refresh') + '</button>' +
-          (haOn ? '<button class="btn btn-outline-warning btn-sm ipd-disc" data-id="' + esc(d.id) + '" title="MQTT Discover (Home Assistant)">' + zi('mqtt') + '</button>' : '') +
+          (haOn ? '<button class="btn btn-outline-warning btn-sm ipd-disc" data-id="' + esc(d.id) + '" title="D\u00e9couverte MQTT (Home Assistant)">' + zi('mqtt') + '</button>' : '') +
           (svc ? '' : '<a href="#ipEdit?id=' + encodeURIComponent(d.id) + '" class="btn btn-outline-secondary btn-sm" title="Modifier (adresse, identifiants, relevé)">' + zi('config') + '</a>') +
           '<button class="btn btn-outline-danger btn-sm ipd-del" data-id="' + esc(d.id) + '" title="Supprimer">' + zi('trash') + '</button>' +
         '</div></div>' +

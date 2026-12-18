@@ -814,7 +814,7 @@
           '<a class="btn btn-sm btn-outline-dark ms-auto" href="#energy">Tableau de bord</a></div>' +
         '<p class="text-muted small">Conseils calculés par la box à partir de ce qu\'elle mesure : les mêmes que dans LiXee-Assist.</p>' +
         '<ul class="nav nav-tabs mt-2 mb-3">' + tabs + '</ul>' +
-        '<div id="sv-pane-now"><div class="row g-3" id="sv-now"><div class="col-12 text-muted">Chargement...</div></div></div>' +
+        '<div id="sv-pane-now"><div class="row g-3" id="sv-now"><div class="col-12 text-muted">Chargement&hellip;</div></div></div>' +
         '<div id="sv-pane-conso" style="display:none;"><div class="row g-3" id="sv-conso"></div></div>' +
         '<div id="sv-pane-contract" style="display:none;"><div class="row g-3" id="sv-contract"></div>' +
           '<div class="row g-3 mt-1" id="bill-box">' + billCard() + '</div></div>' +

@@ -280,7 +280,7 @@
     $('#bk-jsons').on('click', '.bk-view', function() {
       var name = $(this).data('name');
       $('#bk-modal-title').text(name);
-      $('#bk-modal-body').text('Chargement...');
+      $('#bk-modal-body').text('Chargement&hellip;');
       if (window.bootstrap) bootstrap.Modal.getOrCreateInstance(document.getElementById('bk-modal')).show();
       $.ajax({ url: '/api/maint/backup/download?inline=1&name=' + encodeURIComponent(name), dataType: 'text' })
         .done(function(t) {
@@ -389,7 +389,7 @@
       '<div class="container py-4">' +
         '<h4 class="mb-3">Mise &agrave; jour du firmware</h4>' +
         '<div class="card p-3 mb-4"><table class="table table-sm mb-0" id="up-info"><tbody>' +
-          '<tr><td colspan="2" class="text-muted">Chargement...</td></tr></tbody></table></div>' +
+          '<tr><td colspan="2" class="text-muted">Chargement&hellip;</td></tr></tbody></table></div>' +
         '<ul class="nav nav-tabs" role="tablist" id="up-tabs">' +
           '<li class="nav-item" role="presentation" id="up-tab-auto-li" style="display:none">' +
             '<button class="nav-link" data-bs-toggle="tab" data-bs-target="#up-auto" type="button" role="tab">Automatique</button></li>' +

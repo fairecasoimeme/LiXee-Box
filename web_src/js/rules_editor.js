@@ -312,7 +312,7 @@
   // --------------------------------------------------------------------------
 
   function formHtml() {
-    var title = S.mode === 'edit' ? 'Éditer une règle' : 'Ajouter une règle';
+    var title = S.mode === 'edit' ? 'Modifier la règle' : 'Ajouter une règle';
     return '<div class="container p-4" id="rule-editor">' +
       '<h4 class="card-title mb-4">' + title + '</h4>' +
       '<div class="card mx-auto shadow-sm"><div class="card-body"><form id="ruleForm" novalidate>' +
@@ -324,7 +324,7 @@
           '<label class="form-check-label fw-bold" for="ruleEnabled">Règle activée</label></div></div>' +
         '<div class="mb-4"><label class="form-label fw-bold">Déclenchement</label>' +
           '<div class="card"><div class="card-body"><div class="row g-2">' +
-            col(2, lbl('Mode') + selectHtml('t-mode', [['timer', 'Timer (60 s)'], ['event', 'Événement'], ['var', 'Variable']], 'timer')) +
+            col(2, lbl('Mode') + selectHtml('t-mode', [['timer', 'Minuterie (60 s)'], ['event', 'Événement'], ['var', 'Variable']], 'timer')) +
             col(4, lbl('Variable') + '<select class="form-select form-select-sm t-var"></select>', 't-varcol') +
             col(3, lbl('Appareil') + '<select class="form-select form-select-sm t-dev"></select>', 't-event') +
             col(3, lbl('Cluster') + '<select class="form-select form-select-sm t-cl"></select>', 't-event') +
