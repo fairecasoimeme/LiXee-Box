@@ -755,6 +755,19 @@ static esp_err_t api_matter_fabric_remove_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Num\u00e9ro de contr\u00f4leur invalide\"}");
     }
     esp_err_t e = matter_bridge_remove_fabric((uint8_t)index);
+    if (e == ESP_ERR_INVALID_STATE) {
+        // Matter arrete (NVS pleine : la pile ne demarre plus) : retrait
+        // direct dans la NVS, effectif au prochain demarrage
+        int erased = 0;
+        e = matter_bridge_remove_fabric_offline((uint8_t)index, &erased);
+        if (e == ESP_OK) {
+            char msg[200];
+            snprintf(msg, sizeof(msg),
+                     "{\"status\":\"ok\",\"offline\":true,\"erased\":%d,\"message\":\"Contr\u00f4leur retir\u00e9 de la m\u00e9moire"
+                     " (%d cl\u00e9s). Red\u00e9marrez la box pour relancer Matter.\"}", erased, erased);
+            return httpd_resp_sendstr(req, msg);
+        }
+    }
     if (e == ESP_ERR_NOT_FOUND) {
         httpd_resp_set_status(req, "404 Not Found");
         return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Ce contr\u00f4leur n'est plus associ\u00e9\"}");
