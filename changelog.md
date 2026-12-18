@@ -12,6 +12,17 @@
 - **Journal des assistants IA** : un en-tête Authorization refusé n'y laisse plus que son type (Bearer, Basic), plus le début de sa valeur
 - **Webhooks** : la valeur d'une variable {var:} ne peut plus passer d'un envoi à un autre lancé en même temps (bouton Tester et groupe d'actions)
 
+### Interface
+- **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
+- **Configuration illisible** : si la lecture d'une configuration échoue (Config Énergie, générale, MQTT, Sécurité), Enregistrer reste désactivé et une alerte propose « Réessayer ». Avant, le formulaire restait vide et Enregistrer écrasait la vraie configuration par les valeurs par défaut
+- **Redémarrer** (Système, Outils, réinitialisation Matter) : la page attend la box et se recharge d'elle-même dès qu'elle répond
+- **Fiches appareils** (Synthèse, Zigbee, LoRa, IP) : valeurs dans la police de l'interface, Marche / Arrêt au lieu de 01 / 00, virgule décimale, mots plus coupés en deux ; « Tension de la batterie » distinguée de « Batterie »
+- **Chauffe-eau** : pages alignées sur celles du thermostat (titres, boutons, barre d'enregistrement)
+- **Mode sombre** : chauffe-eau, thermostat (jauge, boutons), couleur « HP Blanc » Tempo (noire, invisible), badges, pastille météo, historique (calendrier, courbe de comparaison), tuiles Outils et textes gris suivent le thème
+- **Harmonisation** : boutons de ligne en contour, barres Enregistrer de taille normale (routeur, délestage, éditeur de règle), zones sensibles encadrées (réinitialisation Matter, effacement de l'historique), listes vides en phrase grise
+- **Accessibilité** : chaque champ est relié à son libellé (lecteurs d'écran, clic sur le libellé), contrastes des badges jaunes et cyan, boutons icône nommés, fenêtres d'aide annoncées comme boîtes de dialogue
+- **Textes** : termes anglais traduits (Rechercher, Puce, Mémoire libre, Ko, Jeton, Minuterie, Découverte MQTT…), « Vu » partout dans les notifications, chemins de menu exacts, aide Énergie conforme à l'écran (budget en violet, projection en vue Mois) ; confirmation avant de nettoyer la table de la ZiGate et de supprimer une notification
+
 ## v3.5
 
 ### Sécurité
