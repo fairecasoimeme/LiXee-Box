@@ -1219,7 +1219,7 @@ La **LiXee-Box** est compatible avec un large éventail d'appareils Zigbee grâc
 | **Aqara** | lumi.plug.maeu01 | ❌ | On/Off simple, prise EU | 📋 | ✅ |
 | **Aqara** | SP-EUC01, ZNCZ12LM | ✅ | 10A max, capteur température intégré | | ✅ |
 | **Xiaomi** | lumi.plug | ❌ | On/Off simple | 📋 | ✅ |
-| **Sonoff** | S60ZBTPF | ✅ | Puissance, tension, courant, consommation | 📋 | ✅ |
+| **Sonoff** | S60ZBTPF | ✅ | Puissance, tension, courant ; index de consommation toujours à 0 (la prise ne compte pas l'énergie, firmware 2.1.3) | 📋 | ✅ |
 | **Innr** | SP 120, SP 220, SP 222 | ✅ | Compatible Hue | | |
 | **Third Reality** | 3RSPE01044BZ | ✅ | Puissance, tension, courant, consommation | 📋 | ✅ |
 | **Sonoff** | S31 Lite ZB, S40 Lite | ✅ | 15-16A, bon rapport qualité/prix | | |
