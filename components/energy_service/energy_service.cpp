@@ -493,7 +493,7 @@ static const uint16_t INDEX_ATTRS[10] = { 256, 258, 260, 262, 264, 266, 268, 270
 
 static const char *index_color(uint16_t attr)
 {
-    static const char *const C[10] = { "#2980b9", "#154360", "#7f8c8d", "#000000", "#e74c3c",
+    static const char *const C[10] = { "#2980b9", "#154360", "#7f8c8d", "#495057", "#e74c3c",
                                        "#c0392b", "#f5b041", "#d35400", "#8e44ad", "#6c3483" };
     if (attr >= 256 && attr <= 274) return C[(attr - 256) / 2];
     return "#2980b9";
@@ -2768,7 +2768,7 @@ static void tariff_info(uint64_t zl, int mode, tariff_info_t *ti)
         ti->source = "ptec";
         static const struct { const char *p; const char *name; const char *bg; int tempo; } T[] = {
             { "HCJB", "HC Bleu", "#2980b9", 1 },  { "HPJB", "HP Bleu", "#154360", 1 },
-            { "HCJW", "HC Blanc", "#7f8c8d", 2 }, { "HPJW", "HP Blanc", "#000000", 2 },
+            { "HCJW", "HC Blanc", "#7f8c8d", 2 }, { "HPJW", "HP Blanc", "#495057", 2 },
             { "HCJR", "HC Rouge", "#e74c3c", 3 }, { "HPJR", "HP Rouge", "#c0392b", 3 },
             { "TH", "Base", "#2980b9", 0 },       { "HC", "Heures Creuses", "#2980b9", 0 },
             { "HP", "Heures Pleines", "#154360", 0 }, { "HN", "Heures Normales", "#2980b9", 0 },
@@ -2842,7 +2842,7 @@ static void tariff_info(uint64_t zl, int mode, tariff_info_t *ti)
         ti->today = (int)((stge >> 24) & 3);
         ti->tomorrow = (int)((stge >> 26) & 3);
     }
-    static const char *const HP_BG[4] = { "#154360", "#154360", "#000000", "#c0392b" };
+    static const char *const HP_BG[4] = { "#154360", "#154360", "#495057", "#c0392b" };
     static const char *const HC_BG[4] = { "#2980b9", "#2980b9", "#7f8c8d", "#e74c3c" };
     ti->bg = is_hp ? HP_BG[ti->today] : HC_BG[ti->today];
 }

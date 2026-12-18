@@ -21,6 +21,25 @@
   if (!A) return;
   var esc = A.escHtml;
 
+  // Fiches de la Synthese (v3.6) : valeurs lisibles plutot que brutes
+  // (Marche / Arret au lieu de 01 / 00, virgule decimale) et quelques
+  // libelles de modeles sans accent ou ambigus.
+  var ST_LABELS = { 'On/Off': 'Marche / arr\u00eat', 'Etat': '\u00c9tat', 'Temperature': 'Temp\u00e9rature',
+                    'Energie': '\u00c9nergie', 'Humidite': 'Humidit\u00e9' };
+  function stLabel(s) {
+    if (s.k === '0001_32') return 'Tension de la batterie';
+    return ST_LABELS[s.n] || s.n;
+  }
+  function stVal(k, v) {
+    if (v === '' || v == null) return '-';
+    v = String(v);
+    if (k === '0006_0') {
+      if (/^0*1$/.test(v)) return 'Marche';
+      if (/^0+$/.test(v)) return 'Arr\u00eat';
+    }
+    return v.replace(/^(-?\d+)\.(\d+)$/, '$1,$2');
+  }
+
   // --------------------------------------------------------------------------
   // Outils communs
   // --------------------------------------------------------------------------
@@ -50,7 +69,7 @@
     '.zb-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--bs-border-color);gap:8px}' +
     '.zb-row:last-child{border-bottom:none}' +
     '.zb-attr{color:#6c757d;font-size:13px;font-weight:500}' +
-    '.zb-val{font-family:"Courier New",monospace;font-size:14px;font-weight:600;color:var(--bs-body-color);text-align:right;word-break:break-all}' +
+    '.zb-val{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--bs-body-color);text-align:right;overflow-wrap:break-word}' +
     '.zb-unit{color:#adb5bd;font-size:12px;margin-left:4px}' +
     '.zb-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;background:var(--bs-tertiary-bg);border-top:1px solid var(--bs-border-color)}' +
     '.zb-actions:empty{display:none}' +
@@ -68,7 +87,7 @@
     '@keyframes zbFlash{0%{background-color:rgba(255,193,7,.3)}100%{background-color:transparent}}' +
     '.zb-badge{color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-family:monospace}' +
     '.zb-info td:first-child{font-weight:600;color:var(--bs-secondary-color);width:40%}' +
-    '.zb-info td:last-child{font-family:"Courier New",monospace;text-align:right;word-break:break-all}' +
+    '.zb-info td:last-child{font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}' +
     '.zb-gauge{height:150px}' +
     // Page Zigbee (configDevices / configZigbee de la LiXee-Box)
     '.zbc-cont{padding:8px}' +
@@ -81,7 +100,7 @@
     '.zbc-body{padding:12px 16px;flex:1;display:flex;flex-direction:column}' +
     '.zbc-body table td{padding:6px 4px;border:none}' +
     '.zbc-k{color:#6c757d;font-weight:500}' +
-    '.zbc-v{font-family:"Courier New",monospace;text-align:right}' +
+    '.zbc-v{font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}' +
     '.zbc-v a{cursor:pointer;color:inherit}' +
     '.zbc-btns{display:flex;flex-wrap:wrap;gap:6px;padding-top:12px;border-top:1px solid var(--bs-border-color)}' +
     '.zbc-btns .btn{padding:6px 10px;display:inline-flex;align-items:center;justify-content:center}' +
@@ -499,8 +518,8 @@
           h += '<div class="text-muted small py-2">Pas de template pour ce mod\u00e8le (' + esc(d.model || '?') + ')</div>';
         }
         (d.states || []).forEach(function(s) {
-          h += '<div class="zb-row"><span class="zb-attr">' + esc(s.n) + '</span><span>' +
-            '<span class="zb-val" id="zb-v-' + esc(d.ieee) + '-' + esc(s.k) + '">' + esc(s.v === '' ? '-' : s.v) + '</span>' +
+          h += '<div class="zb-row"><span class="zb-attr">' + esc(stLabel(s)) + '</span><span>' +
+            '<span class="zb-val" id="zb-v-' + esc(d.ieee) + '-' + esc(s.k) + '">' + esc(stVal(s.k, s.v)) + '</span>' +
             '<span class="zb-unit">' + esc(s.u) + '</span></span></div>';
         });
         h += '</div><div class="zb-actions">' + actionsHtml(d) + '</div></div></div>';
@@ -535,7 +554,7 @@
         $.each(r.devices || {}, function(ieee, d) {
           $('#zb-radio-' + ieee).html(radioIcon(d.radio, d));
           $.each(d.v || {}, function(k, v) {
-            setText(document.getElementById('zb-v-' + ieee + '-' + k), v === '' ? '-' : v);
+            setText(document.getElementById('zb-v-' + ieee + '-' + k), stVal(k, v));
           });
           syncCovers(ieee, d.cover, d.level);
         });

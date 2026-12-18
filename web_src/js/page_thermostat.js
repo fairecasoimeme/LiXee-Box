@@ -123,39 +123,39 @@
 
     var h = "<div class='col-lg-4 col-md-6 col-12'><div class='card' style='padding:18px;margin-bottom:1rem;position:relative;'>";
     h += "<div style='display:flex;align-items:center;justify-content:space-between;'><h5 style='margin:0;font-size:17px;'>" + esc(t.name) + '</h5>';
-    h += "<a href='#editThermostat?id=" + t.id + "' title='Configurer' style='line-height:0;color:#9aa0a6;'><svg width='18' height='18' viewBox='0 0 16 16' fill='currentColor'>" + ICON_GEAR + '</svg></a></div>';
+    h += "<a href='#editThermostat?id=" + t.id + "' title='Configurer' aria-label='Configurer' style='line-height:0;color:var(--bs-secondary-color);'><svg width='18' height='18' viewBox='0 0 16 16' fill='currentColor'>" + ICON_GEAR + '</svg></a></div>';
     h += "<div style='position:relative;text-align:center;'><svg viewBox='0 0 210 210' style='width:100%;max-width:240px;'>";
-    h += "<path d='" + arc(105, 105, 86, 225, 495) + "' fill='none' stroke='#e9ecef' stroke-width='14' stroke-linecap='round'/>" + prog + dz;
+    h += "<path d='" + arc(105, 105, 86, 225, 495) + "' fill='none' style='stroke:var(--bs-secondary-bg)' stroke-width='14' stroke-linecap='round'/>" + prog + dz;
     h += dot;
-    h += "<text x='" + lo[0].toFixed(0) + "' y='" + (lo[1] + 4).toFixed(0) + "' text-anchor='middle' font-size='13' fill='#adb5bd'>" + mn + '&#176;</text>';
-    h += "<text x='" + hi[0].toFixed(0) + "' y='" + (hi[1] + 4).toFixed(0) + "' text-anchor='middle' font-size='13' fill='#adb5bd'>" + mx + '&#176;</text></svg>';
+    h += "<text x='" + lo[0].toFixed(0) + "' y='" + (lo[1] + 4).toFixed(0) + "' text-anchor='middle' font-size='13' style='fill:var(--bs-secondary-color)'>" + mn + '&#176;</text>';
+    h += "<text x='" + hi[0].toFixed(0) + "' y='" + (hi[1] + 4).toFixed(0) + "' text-anchor='middle' font-size='13' style='fill:var(--bs-secondary-color)'>" + mx + '&#176;</text></svg>';
     h += "<div style='position:absolute;top:50%;left:0;right:0;transform:translateY(-50%);text-align:center;'>";
-    h += "<div style='font-size:11px;color:#999;text-transform:uppercase;letter-spacing:.5px;'>Consigne</div>";
+    h += "<div style='font-size:11px;color:var(--bs-secondary-color);text-transform:uppercase;letter-spacing:.5px;'>Consigne</div>";
     h += "<div style='font-size:40px;font-weight:700;line-height:1.05;'>" + Number(t.setpoint).toFixed(1) + "<span style='font-size:18px;font-weight:400;'>&deg;C</span></div>";
     h += "<div style='margin-top:8px;line-height:0;'>" + icon + '</div>';
-    h += "<div style='margin-top:4px;font-size:12px;color:#888;'>" + stat + '</div>';
+    h += "<div style='margin-top:4px;font-size:12px;color:var(--bs-secondary-color);'>" + stat + '</div>';
     h += '</div></div>';
     h += "<div style='text-align:center;font-size:13px;color:#6c757d;margin-top:2px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
     h += "<div style='display:flex;justify-content:center;align-items:center;gap:24px;margin-top:8px;'>";
-    h += "<button class='btn btn-outline-secondary' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",-0.5)'>&minus;</button>";
-    h += "<button class='btn btn-outline-secondary' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",0.5)'>+</button></div>";
+    h += "<button class='btn btn-outline-secondary' aria-label='Baisser la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",-0.5)'>&minus;</button>";
+    h += "<button class='btn btn-outline-secondary' aria-label='Monter la consigne' style='font-size:24px;width:48px;height:48px;line-height:1;padding:0;border-radius:50%;' onclick='tSet(" + t.id + ",0.5)'>+</button></div>";
     if (t.reversible) {
       var hm = t.heating ? 1 : 0;
       var mb = function(x, l) {
         var on = (hm == x);
-        return "<button onclick='tMode(" + t.id + ',' + x + ")' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? (x ? '#e67e22' : '#2980b9') : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
+        return "<button onclick='tMode(" + t.id + ',' + x + ")' aria-pressed='" + on + "' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? (x ? '#e67e22' : '#2980b9') : 'var(--bs-body-bg)') + ';color:' + (on ? '#fff' : 'var(--bs-secondary-color)') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
       };
       h += "<div style='display:flex;border-radius:8px;overflow:hidden;margin-top:12px;'>" + mb(1, 'Chaud') + mb(0, 'Froid') + '</div>';
     }
     var fm = t.forceMode || 0;
     var fb = function(m, l) {
       var on = (fm == m);
-      return "<button onclick='tForce(" + t.id + ',' + m + ")' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? '#6c757d' : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
+      return "<button onclick='tForce(" + t.id + ',' + m + ")' aria-pressed='" + on + "' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? 'var(--bs-primary)' : 'var(--bs-body-bg)') + ';color:' + (on ? '#fff' : 'var(--bs-secondary-color)') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + l + '</button>';
     };
     var fr = fb(0, 'Auto') + fb(1, 'Marche') + fb(2, 'Arr&ecirc;t');
     if (t.heating) {
       var gon = (t.frostMode == 1);
-      fr += "<button onclick='tFrost(" + t.id + ',' + (gon ? 0 : 1) + ")' title='Bascule la consigne sur le hors-gel' style='flex:1;border:1px solid var(--bs-border-color);background:" + (gon ? '#5dade2' : '#fff') + ';color:' + (gon ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>Hors-gel</button>";
+      fr += "<button onclick='tFrost(" + t.id + ',' + (gon ? 0 : 1) + ")' title='Bascule la consigne sur le hors-gel' aria-pressed='" + gon + "' style='flex:1;border:1px solid var(--bs-border-color);background:" + (gon ? '#5dade2' : 'var(--bs-body-bg)') + ';color:' + (gon ? '#fff' : 'var(--bs-secondary-color)') + ";font-size:12px;padding:5px 0;cursor:pointer;'>Hors-gel</button>";
     }
     h += "<div style='display:flex;border-radius:8px;overflow:hidden;margin-top:8px;'>" + fr + '</div>';
     h += "<div style='display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:6px;margin-top:10px;overflow-x:auto;'>" + b + '</div>';
@@ -229,15 +229,15 @@
              'style="width:2.5em;height:1.3em;cursor:pointer;" data-id="' + i + '"' + (t.enabled ? ' checked' : '') + '></div>';
         h += '</div>';
         h += '<table style="width:100%;font-size:13px;">';
-        h += '<tr><td style="color:#6c757d;">Mode</td><td style="text-align:right;">' + (t.heating ? 'Chauffage' : 'Rafra&icirc;chissement') + '</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Consigne</td><td style="text-align:right;">' + Number(t.setpoint).toFixed(1) + ' &deg;C</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Hors-gel</td><td style="text-align:right;">' + Number(t.frostTemp).toFixed(1) + ' &deg;C</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Capteur</td><td style="text-align:right;">' + lbl(t.sensorLabel, t.sensorIEEE) + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Mode</td><td style="text-align:right;">' + (t.heating ? 'Chauffage' : 'Rafra&icirc;chissement') + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Consigne</td><td style="text-align:right;">' + Number(t.setpoint).toFixed(1) + ' &deg;C</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Hors-gel</td><td style="text-align:right;">' + Number(t.frostTemp).toFixed(1) + ' &deg;C</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Capteur</td><td style="text-align:right;">' + lbl(t.sensorLabel, t.sensorIEEE) + '</td></tr>';
         var nx = (t.actuatorsExtra || []).length;
-        h += '<tr><td style="color:#6c757d;">Prise</td><td style="text-align:right;">' + lbl(t.actuatorLabel, t.actuatorIEEE) +
+        h += '<tr><td style="color:var(--bs-secondary-color);">Prise</td><td style="text-align:right;">' + lbl(t.actuatorLabel, t.actuatorIEEE) +
              (nx > 0 ? ' <span style="color:#888;">+' + nx + '</span>' : '') + '</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Pr&eacute;sence</td><td style="text-align:right;">' + (t.presenceIEEE ? lbl(t.presenceLabel, t.presenceIEEE) : '&mdash;') + '</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Ouvertures</td><td style="text-align:right;">' + (t.openSensors || []).length + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Pr&eacute;sence</td><td style="text-align:right;">' + (t.presenceIEEE ? lbl(t.presenceLabel, t.presenceIEEE) : '&mdash;') + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Ouvertures</td><td style="text-align:right;">' + (t.openSensors || []).length + '</td></tr>';
         h += '</table>';
         if ((t.customPresets || []).length) {
           h += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--bs-border-color);font-size:12px;">';
@@ -506,10 +506,7 @@
          '</details>';
 
     // Boutons
-    h += "<div style='display:flex;gap:8px;'>" +
-         "<button type='submit' class='btn btn-primary' style='flex:1;'>Enregistrer</button>" +
-         "<a class='btn btn-secondary' style='flex:1;' href='#configThermostats'>Annuler</a>" +
-         '</div></form></div>';
+    h += A.uiSaveBar("<a href='#configThermostats'>Annuler</a>") + '</form></div>';
     A.setContent(h);
 
     // Hors-gel : mode chauffage seulement. Consigne d'absence : les deux modes

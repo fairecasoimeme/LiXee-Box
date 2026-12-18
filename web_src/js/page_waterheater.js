@@ -31,16 +31,20 @@
 
   function pageWaterHeaters() {
     A.setContent(
-      '<div class="container">' +
-        '<div style="margin:1rem 0;"><h3>Chauffe-eau</h3></div>' +
+      '<div class="container py-4">' + A.uiHeader('Chauffe-eau', '<a class="btn btn-outline-secondary" href="#configWaterHeaters">R\u00e9gler les chauffe-eau</a>') +
         '<div class="row" id="whCards"></div>' +
-        '<div id="whEmpty" style="display:none;color:#888;">Aucun chauffe-eau configur&eacute;. Rendez-vous dans <b>Config &rarr; Chauffe-eau</b> pour en cr&eacute;er un.</div>' +
+        '<p id="whEmpty" class="text-muted" style="display:none;">Aucun chauffe-eau configur&eacute;. <a href="#configWaterHeaters">R&eacute;gler les chauffe-eau</a> pour en cr&eacute;er un.</p>' +
       '</div>');
     whLoad();
     A.pageInterval(whLoad, 5000);
   }
 
-  function whLoad() { $.getJSON('/api/waterheaters').done(whRender); }
+  function whLoad() {
+    $.getJSON('/api/waterheaters').done(whRender).fail(function(xhr) {
+      var e = document.getElementById('whEmpty');
+      if (e && !whZones.length) { e.style.display = 'block'; e.textContent = 'Chauffe-eau non lus (' + A.apiErrorText(xhr) + ').'; }
+    });
+  }
 
   function whRender(z) {
     var c = document.getElementById('whCards');
@@ -85,20 +89,20 @@
 
     var h = "<div class='col-lg-4 col-md-6 col-12'><div class='card' style='padding:18px;margin-bottom:1rem;'>";
     h += "<div style='display:flex;align-items:center;justify-content:space-between;'><h5 style='margin:0;font-size:17px;'>" + esc(t.name) + '</h5>';
-    h += "<a href='#editWaterHeater?id=" + t.id + "' title='Configurer' style='line-height:0;color:#9aa0a6;'><svg width='18' height='18' viewBox='0 0 16 16' fill='currentColor'>" + ICON_GEAR + '</svg></a></div>';
+    h += "<a href='#editWaterHeater?id=" + t.id + "' title='Configurer' aria-label='Configurer' style='line-height:0;color:var(--bs-secondary-color);'><svg width='18' height='18' viewBox='0 0 16 16' fill='currentColor'>" + ICON_GEAR + '</svg></a></div>';
     h += "<div style='text-align:center;margin-top:10px;'>";
-    h += "<div style='font-size:11px;color:#999;text-transform:uppercase;letter-spacing:.5px;'>Consigne</div>";
-    h += "<div style='font-size:36px;font-weight:700;line-height:1.1;'>" + Number(t.setpoint).toFixed(1) + "<span style='font-size:16px;font-weight:400;'>&deg;C</span></div>";
+    h += "<div style='font-size:11px;color:var(--bs-secondary-color);text-transform:uppercase;letter-spacing:.5px;'>Consigne</div>";
+    h += "<div style='font-size:36px;font-weight:700;line-height:1.1;'>" + Number(t.setpoint).toFixed(1).replace('.', ',') + "<span style='font-size:16px;font-weight:400;'>&deg;C</span></div>";
     h += "<div style='margin-top:4px;line-height:0;'>" + icon + '</div>';
-    h += "<div style='margin-top:4px;font-size:12px;color:#888;'>" + stat + '</div>';
-    h += "<div style='font-size:13px;color:#6c757d;margin-top:6px;'>Actuelle : <b style='color:#343a40;'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1) + ' &deg;C')) + '</b></div>';
+    h += "<div style='margin-top:4px;font-size:12px;color:var(--bs-secondary-color);'>" + stat + '</div>';
+    h += "<div style='font-size:13px;color:var(--bs-secondary-color);margin-top:6px;'>Actuelle : <b style='color:var(--bs-body-color);'>" + (tv === null ? '&mdash;' : (Number(tv).toFixed(1).replace('.', ',') + ' &deg;C')) + '</b></div>';
     h += '</div>';
     h += "<div style='display:flex;justify-content:center;align-items:center;gap:24px;margin-top:10px;'>";
-    h += "<button class='btn btn-outline-secondary' style='font-size:22px;width:44px;height:44px;line-height:1;padding:0;border-radius:50%;' onclick='whSet(" + t.id + ",-1)'>&minus;</button>";
-    h += "<button class='btn btn-outline-secondary' style='font-size:22px;width:44px;height:44px;line-height:1;padding:0;border-radius:50%;' onclick='whSet(" + t.id + ",1)'>+</button></div>";
+    h += "<button class='btn btn-outline-secondary' aria-label='Baisser la consigne' style='font-size:22px;width:44px;height:44px;line-height:1;padding:0;border-radius:50%;' onclick='whSet(" + t.id + ",-1)'>&minus;</button>";
+    h += "<button class='btn btn-outline-secondary' aria-label='Monter la consigne' style='font-size:22px;width:44px;height:44px;line-height:1;padding:0;border-radius:50%;' onclick='whSet(" + t.id + ",1)'>+</button></div>";
     var mb = function(m) {
       var on = (t.mode == m);
-      return "<button onclick='whMode(" + t.id + ',' + m + ")' style='flex:1;border:1px solid #dee2e6;background:" + (on ? '#6c757d' : '#fff') + ';color:' + (on ? '#fff' : '#6c757d') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + MODE_LABELS[m] + '</button>';
+      return "<button onclick='whMode(" + t.id + ',' + m + ")' aria-pressed='" + on + "' style='flex:1;border:1px solid var(--bs-border-color);background:" + (on ? 'var(--bs-primary)' : 'var(--bs-body-bg)') + ';color:' + (on ? '#fff' : 'var(--bs-secondary-color)') + ";font-size:12px;padding:5px 0;cursor:pointer;'>" + MODE_LABELS[m] + '</button>';
     };
     h += "<div style='display:flex;border-radius:8px;overflow:hidden;margin-top:12px;'>" + mb(0) + mb(1) + mb(2) + '</div>';
     h += "<div style='display:flex;gap:8px;margin-top:8px;'>";
@@ -106,7 +110,7 @@
       h += "<button class='btn btn-outline-danger btn-sm' style='flex:1;' onclick='whCancelBoost(" + t.id + ")'>Annuler le boost</button>";
     } else {
       h += "<button class='btn btn-outline-warning btn-sm' style='flex:1;' onclick='whBoost(" + t.id + ",1800)'><svg width='12' height='12' viewBox='0 0 16 16' fill='currentColor' style='vertical-align:-1px;margin-right:3px;'><path d='" + ICON_BOOST + "'/></svg>Boost 30 min</button>";
-      h += "<button class='btn btn-outline-warning btn-sm' style='flex:1;' onclick='whBoost(" + t.id + ",7200)'>Boost 2h</button>";
+      h += "<button class='btn btn-outline-warning btn-sm' style='flex:1;' onclick='whBoost(" + t.id + ",7200)'>Boost 2 h</button>";
     }
     h += '</div>';
     h += '</div></div>';
@@ -133,9 +137,9 @@
   // Config -> Chauffe-eau
   // ==========================================================================
   var CFG_CSS = '<style>' +
-    '.wh-card{background:#fff;border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08)}' +
+    '.wh-card{background:var(--bs-body-bg);border:none;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08);height:100%}' +
     '.wh-card table td{padding:6px 4px;border:none}' +
-    '.wh-card .btn-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid #e9ecef}' +
+    '.wh-card .btn-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--bs-border-color)}' +
     '.wh-card .btn{padding:6px 10px;display:inline-flex;align-items:center;justify-content:center}' +
     '.wh-card .btn svg{width:16px;height:16px;flex-shrink:0}' +
     '</style>';
@@ -148,33 +152,33 @@
   function pageConfigWaterHeaters() {
     $.getJSON('/api/waterheaters/config').done(function(cfg) {
       var zones = (cfg && cfg.zones) || [];
-      var h = CFG_CSS + '<div class="container">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin:1rem 0;">' +
-        '<h3>Configuration des chauffe-eau</h3>';
+      var acts = '<div class="d-flex flex-wrap align-items-center gap-2">' +
+        '<a class="btn btn-outline-dark" href="#waterheaters">Voir les chauffe-eau</a>';
       if (zones.length < (cfg.max || 4)) {
-        h += '<a class="btn btn-primary" href="#editWaterHeater?id=new">' + SVG_PLUS + ' Ajouter un chauffe-eau</a>';
+        acts += '<a class="btn btn-primary d-inline-flex align-items-center gap-1 ui-btn-ico" href="#editWaterHeater?id=new">' + SVG_PLUS + 'Ajouter un chauffe-eau</a>';
       }
-      h += '</div><div class="row g-4">';
+      var h = CFG_CSS + '<div class="container py-4">' + A.uiHeader('Config Chauffe-eau', acts + '</div>') +
+        '<div class="row g-4">';
       zones.forEach(function(t) {
         var i = t.id;
         h += '<div class="col-12 col-sm-6 col-md-4"><div class="wh-card p-3">';
         h += '<h5 style="margin:0 0 8px;">' + esc(t.name) + '</h5>';
         h += '<table style="width:100%;font-size:13px;">';
-        h += '<tr><td style="color:#6c757d;">Mode</td><td style="text-align:right;">' + MODE_LABELS[t.mode] + '</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Consigne</td><td style="text-align:right;">' + Number(t.setpoint).toFixed(1) + ' &deg;C</td></tr>';
-        h += '<tr><td style="color:#6c757d;">Capteur</td><td style="text-align:right;">' + lbl(t.sensorLabel, t.sensorIEEE) + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Mode</td><td style="text-align:right;">' + MODE_LABELS[t.mode] + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Consigne</td><td style="text-align:right;">' + Number(t.setpoint).toFixed(1).replace('.', ',') + ' &deg;C</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Capteur</td><td style="text-align:right;">' + lbl(t.sensorLabel, t.sensorIEEE) + '</td></tr>';
         var nx = (t.actuatorsExtra || []).length;
-        h += '<tr><td style="color:#6c757d;">Contacteur</td><td style="text-align:right;">' + lbl(t.actuatorLabel, t.actuatorIEEE) +
-             (nx > 0 ? ' <span style="color:#888;">+' + nx + '</span>' : '') + '</td></tr>';
+        h += '<tr><td style="color:var(--bs-secondary-color);">Contacteur</td><td style="text-align:right;">' + lbl(t.actuatorLabel, t.actuatorIEEE) +
+             (nx > 0 ? ' <span style="color:var(--bs-secondary-color);">+' + nx + '</span>' : '') + '</td></tr>';
         h += '</table>';
         h += '<div class="btn-actions">';
-        h += '<a class="btn btn-info" href="#editWaterHeater?id=' + i + '" title="Modifier">' + SVG_PEN + '</a>';
-        h += '<button class="btn btn-danger wh-del" data-id="' + i + '" data-name="' + esc(t.name) + '" title="Supprimer">' + SVG_TRASH + '</button>';
+        h += '<a class="btn btn-outline-info" href="#editWaterHeater?id=' + i + '" title="Modifier" aria-label="Modifier">' + SVG_PEN + '</a>';
+        h += '<button class="btn btn-outline-danger wh-del" data-id="' + i + '" data-name="' + esc(t.name) + '" title="Supprimer" aria-label="Supprimer">' + SVG_TRASH + '</button>';
         h += '</div></div></div>';
       });
       h += '</div>';
       if (!zones.length) {
-        h += '<div align="center" style="color:#888;margin-top:2rem;">Aucun chauffe-eau configur&eacute;. Cliquez sur &laquo; Ajouter un chauffe-eau &raquo;.</div>';
+        h += '<p class="text-muted mt-3 mb-0">Aucun chauffe-eau configur&eacute;. Cliquez sur &laquo; Ajouter un chauffe-eau &raquo;.</p>';
       }
       h += '</div>';
       A.setContent(h);
@@ -182,7 +186,7 @@
       $c.off('.whcfg');
       $c.on('click.whcfg', '.wh-del', function() {
         var id = Number($(this).data('id')), name = $(this).attr('data-name');
-        if (!confirm('Supprimer le chauffe-eau "' + name + '" ?')) return;
+        if (!confirm('Supprimer le chauffe-eau \u00ab ' + name + ' \u00bb ?')) return;
         post('/api/waterheaters/delete', { id: id })
           .always(pageConfigWaterHeaters)
           .fail(function(xhr) { A.showAlert(errMsg(xhr), 'danger'); });
@@ -298,8 +302,8 @@
   }
 
   function renderEditForm(id, existing, t, opts) {
-    var h = "<div class='container' style='max-width:680px;margin-bottom:2rem;'>";
-    h += existing ? "<h3 class='mt-3'>Modifier : " + esc(t.name) + '</h3>' : "<h3 class='mt-3'>Nouveau chauffe-eau</h3>";
+    var h = "<div class='container py-4' style='max-width:680px;'>";
+    h += A.uiHeader(existing ? 'Modifier : ' + esc(t.name) : 'Nouveau chauffe-eau');
     h += "<form id='whForm' autocomplete='off'>";
 
     // Bloc 1 : identite
@@ -368,10 +372,7 @@
     h += "<div class='form-text'>D&eacute;faut : <b>180 min</b>.</div></details>";
 
     // Boutons
-    h += "<div style='display:flex;gap:8px;'>" +
-         "<button type='submit' class='btn btn-primary' style='flex:1;'>Enregistrer</button>" +
-         "<a class='btn btn-secondary' style='flex:1;' href='#configWaterHeaters'>Annuler</a>" +
-         '</div></form></div>';
+    h += A.uiSaveBar("<a href='#configWaterHeaters'>Annuler</a>") + '</form></div>';
     A.setContent(h);
 
     function upContinuousWarn() {

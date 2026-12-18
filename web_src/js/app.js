@@ -167,6 +167,8 @@
     registerPage: function(name, fn) { routes[name] = fn; },
     setContent: setContent,
     showAlert: showAlert,
+    uiGuardLoad: uiGuardLoad,
+    uiRebootWait: uiRebootWait,
     escHtml: escHtml,
     uiHeader: uiHeader,
     uiSection: uiSection,
@@ -371,12 +373,70 @@
     );
   }
 
+  // Message en bas a droite (v3.6) : visible meme apres Enregistrer en bas
+  // d'une longue page, fermable, 5 s (10 s pour une erreur ou un avertissement).
+  // msg est du HTML (les appelants echappent ce qui vient de l'exterieur).
   function showAlert(msg, type) {
-    var el = document.getElementById('alert');
-    el.className = 'alert alert-' + (type||'success');
-    el.innerHTML = msg;
-    el.style.display = 'block';
-    setTimeout(function(){ el.style.display='none'; }, 4000);
+    type = type || 'success';
+    var box = document.getElementById('alert');
+    if (!box) return;
+    var err = type === 'danger' || type === 'warning';
+    var t = document.createElement('div');
+    t.className = 'lx-toast lx-toast-' + type;
+    t.setAttribute('role', err ? 'alert' : 'status');
+    t.innerHTML = '<div class="lx-toast-msg"></div><button type="button" class="btn-close" aria-label="Fermer"></button>';
+    t.firstChild.innerHTML = msg;
+    var close = function() { if (t.parentNode) t.parentNode.removeChild(t); };
+    t.lastChild.onclick = close;
+    box.appendChild(t);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(close, err ? 10000 : 5000);
+  }
+
+  // Lecture d'une configuration (v3.6) : tant qu'elle n'a pas reussi, les
+  // boutons Enregistrer des formulaires sont desactives ; en echec, une
+  // alerte propose de recharger. Avant, le formulaire restait vide et
+  // Enregistrer ecrasait la vraie configuration par ses valeurs par defaut.
+  // A appeler juste avant la requete (url exacte du $.getJSON).
+  function uiGuardLoad(url, forms) {
+    var $b = $(forms).find('button[type="submit"]').prop('disabled', true);
+    var h = function(ev, xhr, settings) {
+      if (settings.url !== url) return;
+      $(document).off('ajaxComplete', h);
+      if (xhr.status >= 200 && xhr.status < 300) { $b.prop('disabled', false); return; }
+      var $a = $('<div class="alert alert-danger d-flex justify-content-between align-items-center flex-wrap gap-2" role="alert">')
+        .append($('<span>').text('Configuration non lue (' + apiErrorText(xhr) + '). Rien n\u2019a \u00e9t\u00e9 modifi\u00e9.'))
+        .append($('<button type="button" class="btn btn-sm btn-outline-danger">R\u00e9essayer</button>')
+          .on('click', function() { location.reload(); }));
+      $(forms).first().before($a);
+    };
+    $(document).on('ajaxComplete', h);
+  }
+
+  // Redemarrage de la box (v3.6) : ecran d'attente qui interroge la box et
+  // recharge la page des qu'elle a redemarre (uptime plus petit que l'attente).
+  function uiRebootWait(title) {
+    var t0 = Date.now(), late = false;
+    setContent('<div class="container py-4 text-center"><h4>' + (title || 'Red\u00e9marrage de la box\u2026') +
+               ' <span id="rb-s" class="text-muted">0 s</span></h4>' +
+               '<div class="spinner-border mt-3" role="status"><span class="visually-hidden">Red\u00e9marrage\u2026</span></div>' +
+               '<p class="text-muted small mt-3" id="rb-note">La page se recharge d\u00e8s que la box r\u00e9pond.</p></div>');
+    pageInterval(function() {
+      var s = Math.round((Date.now() - t0) / 1000);
+      $('#rb-s').text(s + ' s');
+      if (s < 8) return;                     // le temps qu'elle s'arrete
+      // Box redemarree (uptime plus petit que l'attente), puis page d'accueil
+      // servie : l'API repond quelques secondes avant les fichiers statiques
+      // (un rechargement trop tot affichait une erreur 405).
+      $.ajax({ url: '/api/system/info', dataType: 'json', timeout: 2500, cache: false }).done(function(d) {
+        if (!d || typeof d.uptime !== 'number' || d.uptime >= s + 5) return;
+        $.ajax({ url: '/', dataType: 'text', timeout: 2500, cache: false }).done(function() { location.reload(); });
+      });
+      if (s >= 120 && !late) {
+        late = true;
+        $('#rb-note').html('La box ne r\u00e9pond pas encore. <a href="#" onclick="location.reload();return false;">R\u00e9essayer</a>');
+      }
+    }, 2000);
   }
 
   // Echappe une valeur avant insertion dans du HTML. Indispensable pour tout
@@ -748,8 +808,8 @@
   }
 
   // --- Mise en forme ---
-  var ENERGY_COLORS = ['#d35400','#27ae60','#2980b9','#154360','#7f8c8d','#000000','#e74c3c','#c0392b','#f5b041','#145a32'];
-  var DONUT_COLORS  = ['#2980b9','#154360','#7f8c8d','#000000','#e74c3c','#c0392b','#f5b041','#145a32'];
+  var ENERGY_COLORS = ['#d35400','#27ae60','#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#c0392b','#f5b041','#145a32'];
+  var DONUT_COLORS  = ['#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#c0392b','#f5b041','#145a32'];
   // Part de l'abonnement mensuel imputee a un creneau (repli si costs.periodFactor absent)
   var PERIOD_FACTORS = { hour: 1 / 720, day: 1 / 30, month: 1, year: 12 };
   var TREND_NAMES = {
@@ -2996,6 +3056,7 @@
     // Load config
     // Noms de cles = ceux du serveur et de la configuration persistee.
     // Le mot de passe n'est jamais renvoye : seul hasPassMQTT l'est.
+    uiGuardLoad('/api/config/mqtt', '#mqtt-form');
     $.getJSON('/api/config/mqtt', function(cfg) {
       $('#mqtt-tls').val(String(cfg.tlsMQTT || 0));
       $('#mqtt-ca-block').toggle(cfg.tlsMQTT === 2);
@@ -3555,8 +3616,8 @@
       $.ajax({
         url: '/api/matter/factory_reset',
         method: 'POST',
-        success: function() { showAlert('Factory reset effectu&eacute;. Red&eacute;marrage...'); },
-        error: function() { showAlert('Erreur', 'danger'); }
+        success: function() { uiRebootWait('Matter r\u00e9initialis\u00e9 : red\u00e9marrage de la box\u2026'); },
+        error: function(xhr) { showAlert(apiErrorMsg(xhr, 'R\u00e9initialisation impossible'), 'danger'); }
       });
     });
   }
@@ -3602,6 +3663,7 @@
     // Theme : enregistre dans ce navigateur, applique sans le bouton Enregistrer
     $('#cfg-theme-' + themePref()).prop('checked', true);
     $('input[name="cfg-theme"]').on('change', function() { setThemePref(this.value); });
+    uiGuardLoad('/api/config/general', '#general-form, #debug-form');
     $.getJSON('/api/config/general', function(cfg) {
       $('#cfg-devmode').prop('checked', !!cfg.developerMode);
       $('#cfg-debug-serial').prop('checked', !!cfg.enableDebug);
@@ -3992,6 +4054,7 @@
       });
     }).always(function() {
       // /getConfig n'existe pas : tout vient de /api/config/general
+      uiGuardLoad('/api/config/general', '#form-linky, #form-production, #form-gaz, #form-water, #form-graphs');
       $.getJSON('/api/config/general', function(cfg) {
         $('#cfg-zlinky').val(cfg.ZLinky || '');
         $('#cfg-shon').val(cfg.shon || '');
@@ -4486,6 +4549,7 @@
 
     // Load config (le mot de passe n'est jamais renvoye, seulement hasPassword)
     var hasPassword = false;
+    uiGuardLoad('/api/config/http', '#http-form');
     $.getJSON('/api/config/http', function(cfg) {
       $('#cfg-auth').prop('checked', !!cfg.enabled);
       $('#cfg-http-user').val(cfg.user || '');
@@ -4627,7 +4691,8 @@
     $('#tool-reboot').on('click', function(e) {
       e.preventDefault();
       if (!confirm('Redémarrer l\'appareil ?')) return;
-      $.post('/api/system/reboot', function() { showAlert('Redémarrage en cours...'); });
+      $.post('/api/system/reboot').done(function() { uiRebootWait(); })
+        .fail(function(xhr) { showAlert(apiErrorMsg(xhr, 'Red\u00e9marrage refus\u00e9'), 'danger'); });
     });
     $('#tool-ghosts').on('click', function(e) {
       e.preventDefault();
@@ -5387,10 +5452,8 @@
 
     $('#sys-reboot').on('click', function() {
       if (!confirm('Red\u00e9marrer l\'appareil ?')) return;
-      $.post('/api/system/reboot', function() {
-        showAlert('Red\u00e9marrage en cours...');
-        setContent('<div class="container py-4 text-center"><h4>Red\u00e9marrage en cours...</h4><div class="spinner-border mt-3"></div></div>');
-      });
+      $.post('/api/system/reboot').done(function() { uiRebootWait(); })
+        .fail(function(xhr) { showAlert(apiErrorMsg(xhr, 'Red\u00e9marrage refus\u00e9'), 'danger'); });
     });
   }
 
