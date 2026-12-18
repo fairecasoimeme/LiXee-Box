@@ -19,6 +19,7 @@
 
 #include "web_maint.h"
 #include "web_server.h"
+#include "web_tunnel.h"
 #include "maintenance.h"
 #include "config_manager.h"
 #include "esp_log.h"
@@ -218,12 +219,31 @@ static esp_err_t backup_create_handler(httpd_req_t *req)
     return send_result(req, "200 OK", MAINT_BACKUP_NAME, "size", (double)size);
 }
 
+/**
+ * Archive de sauvegarde (.tar) : elle contient les mots de passe (HTTP,
+ * MQTT, SMTP), la cle WiFi, le jeton du tunnel et les secrets des paquets.
+ * Jamais par le tunnel : une session volee y donnait tout, dont le jeton
+ * qui permet de se faire passer pour la box aupres du relais.
+ */
+static bool tar_refused_via_tunnel(httpd_req_t *req)
+{
+    if (!web_tunnel_req_is_tunnel(req)) return false;
+    send_result(req, "403 Forbidden",
+                "Sauvegarde complète téléchargeable seulement depuis le réseau local "
+                "(elle contient les mots de passe et la clé WiFi)");
+    return true;
+}
+
 static esp_err_t backup_download_handler(httpd_req_t *req)
 {
     char name[72], path[128], inl[4];
     query_param(req, "name", name, sizeof(name));
     query_param(req, "inline", inl, sizeof(inl));
     if (!maint_backup_path(name, path, sizeof(path))) return send_result(req, "400 Bad Request", "Nom de fichier invalide");
+    {
+        size_t l = strlen(name);
+        if (l >= 4 && !strcasecmp(name + l - 4, ".tar") && tar_refused_via_tunnel(req)) return ESP_OK;
+    }
     FILE *f = fopen(path, "r");
     if (!f) return send_result(req, "404 Not Found", "Fichier introuvable");
     uint8_t *buf = (uint8_t *)buf_alloc(IO_BUF);
@@ -251,6 +271,7 @@ static esp_err_t backup_download_handler(httpd_req_t *req)
 
 static esp_err_t backup_export_handler(httpd_req_t *req)
 {
+    if (tar_refused_via_tunnel(req)) return ESP_OK;
     http_sink_t s = {};
     s.req = req;
     s.buf = (uint8_t *)buf_alloc(IO_BUF);

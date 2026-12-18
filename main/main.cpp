@@ -1258,6 +1258,14 @@ static void boot_counter_clear(void *arg)
 /** A appeler une fois la configuration chargee : RAZ si 3 demarrages rapides. */
 static void boot_reset_check(void)
 {
+    // Seules les coupures d'alimentation comptent (geste volontaire). Une
+    // boucle de plantage ou de redemarrages logiciels ne doit pas retirer
+    // la securite HTTP ni la config reseau.
+    esp_reset_reason_t rr = esp_reset_reason();
+    if (rr != ESP_RST_POWERON && rr != ESP_RST_EXT) {
+        boot_counter_clear(NULL);
+        return;
+    }
     nvs_handle_t h;
     if (nvs_open(BOOT_RESET_NS, NVS_READWRITE, &h) != ESP_OK) return;
     uint8_t count = 0;

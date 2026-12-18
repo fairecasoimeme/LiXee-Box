@@ -113,8 +113,10 @@ static int         s_fail_count;
 static int64_t     s_ctl_start_us;
 static int         s_ctl_count;
 static const char *s_caller = "";            // jeton de l'appel en cours
+static bool        s_caller_admin;           // ... et son droit avance
 
 const char *mcp_caller_name(void) { return s_caller; }
+bool mcp_caller_is_admin(void) { return s_caller_admin; }
 
 // ----------------------------------------------------------------------------
 // Journal des requetes (page Assistants IA)
@@ -713,8 +715,10 @@ static cJSON *rpc_tools_call(const cJSON *params, const mcp_token_t *tok, rpc_er
     char emsg[160] = "";
     int64_t t0 = esp_timer_get_time();
     s_caller = tok->name;
+    s_caller_admin = tok->admin;
     char *text = tool->run(args, emsg, sizeof(emsg));
     s_caller = "";
+    s_caller_admin = false;
     cJSON_Delete(empty);
     ESP_LOGI(TAG, "%s -> %s (%s, %lld ms)", tok->name, tool->name, text ? "ok" : "erreur",
              (long long)((esp_timer_get_time() - t0) / 1000));
@@ -812,13 +816,15 @@ static esp_err_t mcp_post_handler(httpd_req_t *req)
     mcp_token_t *tok = bearer_token(req);
     if (!tok) {
         {
-            // Debut de l'en-tete (schema + quelques caracteres) : distingue un
-            // jeton absent (relais qui ne le transmet pas ?) d'un jeton inconnu
+            // Schema seul (Bearer, Basic...) : distingue un jeton absent (relais
+            // qui ne le transmet pas ?) d'un jeton inconnu. Rien de la valeur :
+            // un en-tete Basic y laissait l'identifiant et le debut du mot de passe.
             size_t al = httpd_req_get_hdr_value_len(req, "Authorization");
             if (al) {
                 char full[128] = "", ah[16];
                 httpd_req_get_hdr_value_str(req, "Authorization", full, sizeof(full));
                 strlcpy(ah, full, sizeof(ah));
+                ah[strcspn(ah, " ")] = '\0';
                 mcp_journal_detail("jeton inconnu, expiré ou révoqué (%s…, %u car.)", ah, (unsigned)al);
             } else {
                 mcp_journal_detail("aucun en-tête Authorization reçu");

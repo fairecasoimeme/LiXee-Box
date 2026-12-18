@@ -51,6 +51,9 @@ const mcp_tool_t *mcp_tools(int *count);
 /** Nom du jeton de l'appel en cours (journal des commandes), "" hors appel. */
 const char *mcp_caller_name(void);
 
+/** Appel en cours fait avec le droit avance (false hors appel). */
+bool mcp_caller_is_admin(void);
+
 // ----------------------------------------------------------------------------
 // Interface interne entre web_mcp.cpp (magasin des acces) et web_mcp_oauth.cpp
 // (serveur d'autorisation OAuth 2.1 : claude.ai, ChatGPT, appli mobile)

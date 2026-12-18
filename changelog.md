@@ -4,6 +4,13 @@
 
 ### Sécurité
 - **Assistants IA (MCP) : mot de passe obligatoire** : le serveur MCP ne s'active plus sur une box sans mot de passe HTTP, en local comme via le tunnel (page Assistants IA et Config › Modules). Sans mot de passe, la page d'autorisation OAuth donnait un accès sans identifiant, qu'une page web piégée pouvait obtenir par rebinding DNS. Un serveur activé avant la v3.6 sur une box sans mot de passe refuse les appels (badge « Bloqué ») jusqu'à ce qu'un mot de passe soit défini
+- **Webhooks et notifications push : redirections refusées** : une règle webhook ou le serveur Web Push qui répond par une redirection (3xx) n'est plus suivi. La box renvoyait les en-têtes (jeton Authorization, identifiants Basic) et le corps à l'hôte de destination, éventuellement en http ; le serveur Web Push restait même détourné pour les envois suivants. Le code 3xx s'affiche comme résultat : l'adresse est à corriger
+- **Appareils IP : adresse strictement locale** : IPv4 privée, nom simple sans point ou nom finissant par .local (lettres, chiffres, tirets). Avant, « .local » n'importe où suffisait (« shelly.local.exemple.fr », « exemple.fr/.local ») et les identifiants de l'appareil partaient vers Internet. localhost est refusé
+- **Assistants IA, droit lecture ou commande** : l'URL et le corps des webhooks des règles et des scènes sont masqués (hôte seul), comme l'étaient déjà les en-têtes ; ils portent souvent une clé (IFTTT, webhook Home Assistant, bot Telegram, ntfy). Le début des réponses (webhook_results) est réservé au droit avancé. La page d'autorisation ne pré-coche plus « Avancé » d'après le lien de l'application
+- **Sauvegarde complète par le tunnel** : l'archive (.tar) se crée mais ne se télécharge plus depuis le tunnel ; elle contient les mots de passe, la clé WiFi et le jeton du tunnel, qu'une session volée permettait de récupérer. Téléchargement depuis le réseau local seulement
+- **Réinitialisation de secours** (3 démarrages rapides) : seules les coupures d'alimentation comptent ; une boucle de plantage ne retire plus la sécurité HTTP
+- **Journal des assistants IA** : un en-tête Authorization refusé n'y laisse plus que son type (Bearer, Basic), plus le début de sa valeur
+- **Webhooks** : la valeur d'une variable {var:} ne peut plus passer d'un envoi à un autre lancé en même temps (bouton Tester et groupe d'actions)
 
 ## v3.5
 

@@ -630,7 +630,8 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
     html_esc(x->sc, sizeof(x->sc), p->scope);
     html_esc(x->err, sizeof(x->err), error ? error : "");
     bool want_control = strstr(p->scope, SCOPE_CONTROL) != NULL;
-    bool want_admin = strstr(p->scope, SCOPE_ADMIN) != NULL;
+    // "Avance" jamais pre-coche : le scope vient du lien de l'application,
+    // qu'un tiers peut fabriquer (hameconnage). L'utilisateur le coche lui-meme.
     bool login = auth_required();
     const cfg_general_t *g = cfg_get_general();
     // Identifiant jamais pre-rempli : la page est accessible sans compte
@@ -668,7 +669,7 @@ static esp_err_t consent_page(httpd_req_t *req, const authz_params_t *p, const o
         "<label class='form-check-label' for='a'>Avancé : créer, modifier ou supprimer des règles et des groupes d'actions, requêtes Zigbee</label></div>",
         x->name, x->host_e,
         error ? "<div class='alert alert-danger py-2 small'>" : "", x->err, error ? "</div>" : "",
-        x->cid, x->red, x->st, x->ch, x->sc, p->ts, p->sig, want_control ? " checked" : "", want_admin ? " checked" : "");
+        x->cid, x->red, x->st, x->ch, x->sc, p->ts, p->sig, want_control ? " checked" : "", "");
     if (n > 0 && (size_t)n < cap && login) {
         n += snprintf(html + n, cap - n,
             "<div class='mb-2'><label class='form-label small' for='u'>Identifiant de la box</label>"

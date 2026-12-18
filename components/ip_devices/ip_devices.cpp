@@ -1694,12 +1694,29 @@ static bool probe(const char *ip, uint16_t port, const char *user, const char *p
     return m != NULL;
 }
 
-/** Adresse privee (RFC 1918, lien local) ou nom simple du reseau local. */
+/**
+ * Adresse privee (RFC 1918, lien local) ou nom du reseau local : nom simple
+ * sans point ou nom finissant par .local, lettres, chiffres et tirets
+ * seulement. Avant la v3.6, ".local" n'importe ou suffisait :
+ * "shelly.local.exemple.fr" ou "exemple.fr/.local" envoyaient les
+ * identifiants de l'appareil a un hote d'Internet.
+ */
 static bool local_address(const char *ip)
 {
     struct in_addr a;
-    if (!inet_aton(ip, &a)) return strchr(ip, '.') == NULL || strstr(ip, ".local") != NULL ||
-                                   !strcasecmp(ip, "mafreebox.freebox.fr");
+    if (!inet_aton(ip, &a)) {
+        if (!strcasecmp(ip, "mafreebox.freebox.fr")) return true;
+        if (!ip[0] || !strcasecmp(ip, "localhost")) return false;
+        for (const char *p = ip; *p; p++) {
+            char c = *p;
+            bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                      c == '-' || c == '.';
+            if (!ok) return false;
+        }
+        if (!strchr(ip, '.')) return true;
+        size_t n = strlen(ip);
+        return n > 6 && !strcasecmp(ip + n - 6, ".local");
+    }
     uint32_t h = ntohl(a.s_addr);
     return (h >> 24) == 10 || (h >> 20) == 0xAC1 || (h >> 16) == 0xC0A8 || (h >> 16) == 0xA9FE;
 }

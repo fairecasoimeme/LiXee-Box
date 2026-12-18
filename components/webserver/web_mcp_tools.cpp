@@ -1150,6 +1150,44 @@ static bool webhook_headers_walk(cJSON *n, bool check)
     return false;
 }
 
+/** "https://hote[:port]/(masqué)" : ni identifiants, ni chemin, ni requete. */
+static void wh_url_host_only(const char *url, char *out, size_t cap)
+{
+    const char *p = strstr(url, "://");
+    size_t sl = p ? (size_t)(p - url) + 3 : 0;
+    const char *h = url + sl;
+    size_t hl = strcspn(h, "/?#");
+    const char *at = (const char *)memchr(h, '@', hl);
+    if (at) { hl -= (size_t)(at + 1 - h); h = at + 1; }
+    snprintf(out, cap, "%.*s%.*s%s", (int)sl, url, (int)hl, h, h[hl] ? "/" WH_HDR_MASK : "");
+}
+
+/**
+ * Droit lecture ou commande : URL et corps des webhooks masques aussi. Ils
+ * portent souvent la cle (IFTTT /with/key/..., webhook_id Home Assistant,
+ * bot Telegram, sujet ntfy). Seul le droit avance, qui peut les ecrire,
+ * les voit en entier.
+ */
+static void webhook_url_walk(cJSON *n)
+{
+    if (!n) return;
+    if (cJSON_IsObject(n)) {
+        const cJSON *ty = cJSON_GetObjectItem(n, "type");
+        if (cJSON_IsString(ty) && !strcmp(ty->valuestring, "webhook")) {
+            cJSON *u = cJSON_GetObjectItem(n, "url");
+            if (cJSON_IsString(u) && u->valuestring[0]) {
+                char h[160];
+                wh_url_host_only(u->valuestring, h, sizeof(h));
+                cJSON_ReplaceItemInObject(n, "url", cJSON_CreateString(h));
+            }
+            const cJSON *b = cJSON_GetObjectItem(n, "body");
+            if (cJSON_IsString(b) && b->valuestring[0])
+                cJSON_ReplaceItemInObject(n, "body", cJSON_CreateString(WH_HDR_MASK));
+        }
+    }
+    for (cJSON *c = n->child; c; c = c->next) webhook_url_walk(c);
+}
+
 static char *mask_webhooks(char *js)
 {
     if (!js || !strstr(js, "\"webhook\"")) return js;
@@ -1157,6 +1195,7 @@ static char *mask_webhooks(char *js)
     free(js);
     if (!d) return NULL;
     webhook_headers_walk(d, false);
+    if (!mcp_caller_is_admin()) webhook_url_walk(d);
     char *out = cJSON_PrintUnformatted(d);
     cJSON_Delete(d);
     return out;
@@ -1209,7 +1248,21 @@ static bool webhook_headers_restore(cJSON *rule, const char *stored_js)
 static char *tool_webhook_results(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
-    return owned(rules_webhook_results_json(0), err, err_len, "Webhooks");
+    char *js = rules_webhook_results_json(0);
+    if (js && !mcp_caller_is_admin()) {
+        // Debut de reponse : celle d'une API authentifiee peut contenir des
+        // donnees privees. Reserve au droit avance.
+        cJSON *d = cJSON_Parse(js);
+        free(js);
+        js = NULL;
+        if (d) {
+            cJSON *w;
+            cJSON_ArrayForEach(w, cJSON_GetObjectItem(d, "webhooks")) cJSON_DeleteItemFromObject(w, "response");
+            js = cJSON_PrintUnformatted(d);
+            cJSON_Delete(d);
+        }
+    }
+    return owned(js, err, err_len, "Webhooks");
 }
 
 static char *tool_test_webhook(const cJSON *args, char *err, size_t err_len)
@@ -2075,7 +2128,7 @@ static const mcp_tool_t TOOLS[] = {
       MCP_RIGHT_ADMIN, tool_test_webhook },
     { "webhook_results", "Résultats des webhooks",
       "Derniers envois des actions webhook (règles, scènes, tests) : méthode, hôte, origine, statut HTTP, "
-      "durée, erreur, début de la réponse. Jamais les en-têtes ni l'URL complète.",
+      "durée, erreur, début de la réponse (droit avancé). Jamais les en-têtes ni l'URL complète.",
       NO_ARGS, MCP_RIGHT_READ, tool_webhook_results },
     { "delete_rule", "Supprimer une règle",
       "Supprime définitivement une règle (list_rules). Demander confirmation à l'utilisateur avant.",

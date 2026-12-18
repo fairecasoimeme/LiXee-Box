@@ -224,6 +224,7 @@ static int webpush_post(const char *body, char *err, size_t errlen)
         c.timeout_ms = 5000;
         c.crt_bundle_attach = esp_crt_bundle_attach;
         c.keep_alive_enable = true;
+        c.disable_auto_redirect = true;     // identifiants jamais renvoyes a un autre hote
         s_http = esp_http_client_init(&c);
         if (!s_http) {
             strlcpy(err, "Client HTTP non cree (memoire)", errlen);

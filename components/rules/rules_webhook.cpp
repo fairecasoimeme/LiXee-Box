@@ -107,6 +107,7 @@ rules_esc_t rules_webhook_body_esc(const char *body)
 static void simple_subst(const char *in, const char *origin, char *out, size_t cap, rules_esc_t esc)
 {
     size_t o = 0;
+    char vb[96];                                   // valeur d'une {var:} (locale : appels concurrents)
     out[0] = '\0';
     for (const char *p = in; *p && o + 1 < cap;) {
         char tmp[24];
@@ -128,7 +129,6 @@ static void simple_subst(const char *in, const char *origin, char *out, size_t c
             rep = tmp;
             skip = 4;
         } else if (!strncmp(p, "{var:", 5)) {
-            static char vb[96];                    // tache appelante unique a la fois (groupe)
             const char *e = strchr(p, '}');
             char tok[48];
             if (e && (size_t)(e - p - 1) < sizeof(tok)) {
@@ -264,6 +264,10 @@ static void send_one(wh_job_t *j)
     cfg.keep_alive_enable = false;
     cfg.user_agent = "LiXee-Box";
     cfg.buffer_size_tx = 2048;                          // ligne de requete + en-tetes
+    // Redirection jamais suivie : le client renverrait les en-tetes (jeton
+    // Authorization) et le corps a l'hote de destination, eventuellement en
+    // http. Le 3xx est rendu tel quel : l'URL de la regle est a corriger.
+    cfg.disable_auto_redirect = true;
     if (!strncasecmp(j->url, "https://", 8)) cfg.crt_bundle_attach = esp_crt_bundle_attach;
 
     int64_t t0 = rules_now_ms();
