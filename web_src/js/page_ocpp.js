@@ -42,6 +42,28 @@
     return 'ws://' + host + ((data && data.wsPath) || '/ocpp/') + 'ID';
   }
 
+  function ampField(cls, label, v) {
+    return '<div class="col-6 col-md-3"><label class="form-label small text-muted mb-1">' + label + '</label>' +
+      '<div class="input-group input-group-sm has-validation"><input type="number" min="6" max="80" step="1" class="form-control ' + cls +
+        '" value="' + v + '" aria-label="' + label + '"><span class="input-group-text">A</span><div class="invalid-feedback"></div></div></div>';
+  }
+
+  // Calibre, min et max : messages sous les champs, comme le refus de la box
+  function checkAmps($p) {
+    var ci = parseInt($p.find('.oc-circuit').val(), 10), mi = parseInt($p.find('.oc-min').val(), 10),
+        ma = parseInt($p.find('.oc-max').val(), 10), bad = {};
+    if (!(ci >= 6 && ci <= 80)) bad['oc-circuit'] = 'De 6 à 80 A';
+    if (!(mi >= 6)) bad['oc-min'] = '6 A au moins';
+    if (!(ma >= 6)) bad['oc-max'] = '6 A au moins';
+    else if (ci >= 6 && ma > ci) bad['oc-max'] = 'Au plus ' + ci + ' A (calibre du disjoncteur)';
+    if (!bad['oc-min'] && !bad['oc-max'] && mi > ma) bad['oc-min'] = 'Au plus le courant max';
+    ['oc-circuit', 'oc-min', 'oc-max'].forEach(function(k) {
+      var $i = $p.find('.' + k);
+      $i.toggleClass('is-invalid', !!bad[k]).siblings('.invalid-feedback').text(bad[k] || '');
+    });
+    return Object.keys(bad).length ? null : { circuit: ci, minA: mi, maxA: ma };
+  }
+
   function chargerCard(c) {
     var id = esc(c.id);
     var ident = [c.vendor, c.model, c.serial ? 'n° ' + c.serial : '', c.fw ? 'micrologiciel ' + c.fw : '']
@@ -80,12 +102,14 @@
         'présenter sous l\'identifiant de cette borne quand elle est déconnectée. Réglez un mot de passe ici (Régler) ' +
         'et le même dans la borne.</div>';
     var lim = c.limit != null ? c.limit : (c.offered != null ? Math.round(c.offered) : 16);
+    var lo = c.minA || 6, hi = c.maxA || 32, cur = Math.max(lo, Math.min(hi, lim));
     var ctrl = c.connected ?
       '<div class="d-flex flex-wrap align-items-center gap-2">' +
         '<span class="small text-muted">Courant max</span>' +
-        '<input type="range" class="form-range oc-lim" min="6" max="32" step="1" value="' + Math.max(6, Math.min(32, lim)) +
+        '<input type="range" class="form-range oc-lim" min="' + lo + '" max="' + hi + '" step="1" value="' + cur +
           '" data-id="' + id + '" style="flex:1 1 180px;max-width:280px" aria-label="Courant max">' +
-        '<span class="small fw-semibold oc-lim-v">' + Math.max(6, Math.min(32, lim)) + ' A</span>' +
+        '<span class="small fw-semibold oc-lim-v">' + cur + ' A</span>' +
+        '<span class="small text-muted">(' + lo + ' à ' + hi + ' A)</span>' +
         '<span class="ms-auto"></span>' +
         '<button type="button" class="btn btn-sm btn-outline-dark oc-act" data-a="' + (c.tx ? 'stop' : 'start') + '" data-id="' + id + '">' +
           (c.tx ? 'Arrêter la charge' : 'Démarrer la charge') + '</button>' +
@@ -102,14 +126,30 @@
         '<div class="col-md-5"><label class="form-label small text-muted mb-1">Mot de passe OCPP' + (c.hasPass ? ' (défini)' : '') + '</label>' +
           '<input type="password" autocomplete="new-password" class="form-control form-control-sm oc-pass" placeholder="' +
           (c.hasPass ? 'inchangé' : 'aucun') + '"></div>' +
-        '<div class="col-md-2 d-flex align-items-end"><button type="button" class="btn btn-sm btn-primary w-100 oc-save" data-id="' + id + '">Enregistrer</button></div>' +
+      '</div>' +
+      '<div class="fw-semibold small mt-3 mb-1">Courant et circuit</div>' +
+      '<div class="row g-2">' +
+        ampField('oc-circuit', 'Calibre du disjoncteur de la borne', c.circuit || 32) +
+        ampField('oc-min', 'Courant min', c.minA || 6) +
+        ampField('oc-max', 'Courant max', c.maxA || 32) +
+      '</div>' +
+      '<div class="small text-muted mt-1">Le curseur et les commandes (page, règles, Matter, assistants) restent entre le courant min et le max. ' +
+        'Le max ne peut pas dépasser le calibre du disjoncteur ; 6 A est le minimum d\'une charge.</div>' +
+      (data.matterEvseAvail ?
+        '<div class="fw-semibold small mt-3 mb-1">Matter</div>' +
+        '<div class="form-check form-switch m-0"><input class="form-check-input oc-evse" type="checkbox" role="switch" id="oc-evse-' + id + '"' +
+          (c.matterEvse !== false ? ' checked' : '') + '><label class="form-check-label" for="oc-evse-' + id + '">Publier aussi comme borne de recharge Matter</label></div>' +
+        '<div class="small text-muted mt-1" style="margin-left:2.5em">La borne reste une prise marche / arrêt, reconnue par Alexa et Apple Maison. ' +
+          'Avec cette option, les contrôleurs qui gèrent les bornes Matter (Home Assistant) voient en plus la vraie borne : ' +
+          'état, session, courant max, mise en pause. Prise en compte au redémarrage de la box.</div>' : '') +
+      '<div class="d-flex flex-wrap gap-2 mt-3 align-items-center">' +
+        (c.connected ? '<button type="button" class="btn btn-sm btn-outline-secondary oc-act" data-a="reset" data-id="' + id + '">Redémarrer la borne</button>' : '') +
+        '<button type="button" class="btn btn-sm btn-outline-danger oc-act" data-a="delete" data-id="' + id + '">Retirer la borne</button>' +
+        '<span class="ms-auto"></span><button type="button" class="btn btn-sm btn-primary oc-save" data-id="' + id + '">Enregistrer</button>' +
       '</div>' +
       '<div class="small text-muted mt-2">Le mot de passe est celui saisi dans la borne (« Authorization key », OCPP Security Profile 1). ' +
         'Identifiant OCPP : <code>' + id + '</code>' + (c.ip ? ' · adresse ' + esc(c.ip) : '') + '.</div>' +
-      '<div class="d-flex gap-2 mt-2">' +
-        (c.connected ? '<button type="button" class="btn btn-sm btn-outline-secondary oc-act" data-a="reset" data-id="' + id + '">Redémarrer la borne</button>' : '') +
-        '<button type="button" class="btn btn-sm btn-outline-danger oc-act ms-auto" data-a="delete" data-id="' + id + '">Retirer la borne</button>' +
-      '</div></div>' : '';
+      '</div>' : '';
 
     return '<div class="card mb-3"><div class="card-body">' + head + nopass + tiles + ctrl + panel + '</div></div>';
   }
@@ -168,11 +208,13 @@
     });
     $c.on('click', '.oc-save', function() {
       var id = String($(this).data('id')), $p = $(this).closest('.card');
-      var body = { action: 'settings', id: id, name: $p.find('.oc-name').val() };
+      var amps = checkAmps($p);
+      if (!amps) return;
+      var body = $.extend({ action: 'settings', id: id, name: $p.find('.oc-name').val() }, amps);
+      if ($p.find('.oc-evse').length) body.matterEvse = $p.find('.oc-evse').is(':checked');
       var pw = $p.find('.oc-pass').val();
       if (pw) body.password = pw;
-      editing[id] = false;
-      post(body);
+      post(body).done(function() { editing[id] = false; render(); });
     });
     $c.on('input', '.oc-lim', function() {
       dragging = true;

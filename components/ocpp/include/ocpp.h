@@ -107,6 +107,9 @@ typedef struct {
     int      soc;               // % (-1 inconnu)
     int      limit_a;           // limite reglee (page, regles, Matter) : profil 42, niveau 0 ; -1 aucune
     int      shed_a;            // delestage : profil 43, niveau 1, prioritaire ; -1 aucun
+    int      circuit_a;         // calibre du disjoncteur de la borne (Matter CircuitCapacity)
+    int      min_a, max_a;      // courant min (>= 6) et max (<= calibre) des commandes
+    bool     matter_evse;       // publier aussi comme borne Matter (Energy EVSE)
     uint32_t seq;               // augmente a chaque changement signale
 } ocpp_evse_t;
 
@@ -137,6 +140,19 @@ typedef enum {
  * prioritaire et la nouvelle limite s'applique quand il est leve.
  */
 esp_err_t ocpp_evse_command(const char *id, ocpp_evse_cmd_t cmd, int amps, char *msg, size_t len);
+
+/**
+ * Reglages d'une borne (page Bornes) : calibre du disjoncteur (6 a 80 A),
+ * courant min (6 A au moins) et max (au plus le calibre). Les commandes de
+ * courant (page, regles, Matter, assistants) sont ramenees dans [min, max] ;
+ * 0 A (suspension) reste permis. matter_evse : 1/0, -1 inchange.
+ * Par defaut : 32 A, 6 A, 32 A, borne Matter publiee.
+ */
+esp_err_t ocpp_set_currents(const char *id, int circuit_a, int min_a, int max_a, int matter_evse,
+                            char *msg, size_t len);
+
+/** Le pont Matter sait publier les bornes en Energy EVSE : la page montre l'option. */
+void ocpp_set_matter_evse_available(bool on);
 
 #ifdef __cplusplus
 }

@@ -19,6 +19,9 @@
 ### Zigbee
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
 
+### Bornes OCPP
+- **Courant et circuit** (Régler, dans la page Bornes) : calibre du disjoncteur de la borne, courant min et max. Le curseur, les règles et les assistants IA restent entre le min et le max (6 et 32 A par défaut) ; 0 A (pause) reste possible
+
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
 - **Configuration illisible** : si la lecture d'une configuration échoue (Config Énergie, générale, MQTT, Sécurité), Enregistrer reste désactivé et une alerte propose « Réessayer ». Avant, le formulaire restait vide et Enregistrer écrasait la vraie configuration par les valeurs par défaut

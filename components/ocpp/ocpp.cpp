@@ -73,6 +73,9 @@ typedef struct {
     double   tx_start_wh, session_wh;
     int      limit_a;           // dernier courant max demande (-1 : aucun)
     int      shed_a;            // delestage : courant impose (-1 : aucun)
+    int      circuit_a;         // calibre du disjoncteur de la borne (A)
+    int      min_a, max_a;      // bornes des commandes de courant (A)
+    bool     matter_evse;       // publier aussi comme borne Matter
     uint32_t seq;               // changements signales (ocpp_evse_t)
     uint32_t next_uid;
     pend_t   pend[MAX_PEND];
@@ -90,6 +93,7 @@ static uint32_t          s_dirty;          // bornes changees (bit = indice dans
 static int               s_depth;          // profondeur du verrou (recursif)
 static ocpp_evse_cb      s_evse_cb;
 static void             *s_evse_ctx;
+static bool              s_evse_avail;     // pont Matter capable de publier une borne
 
 static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); s_depth++; }
 
@@ -180,6 +184,19 @@ static void reset_state(cp_t *c)
     c->phases = 0;
     c->limit_a = -1;
     c->shed_a = -1;
+    c->circuit_a = 32;
+    c->min_a = 6;
+    c->max_a = 32;
+    c->matter_evse = true;
+}
+
+/** Courant demande ramene dans [min, max] de la borne ; 0 (suspension) inchange. */
+static int clamp_cur(const cp_t *c, int a)
+{
+    if (a <= 0) return 0;
+    if (a < c->min_a) return c->min_a;
+    if (a > c->max_a) return c->max_a;
+    return a;
 }
 
 // ----------------------------------------------------------------------------
@@ -201,6 +218,10 @@ static void save_locked(void)
         cJSON_AddStringToObject(o, "name", c->name);
         cJSON_AddStringToObject(o, "pass", c->pass);
         cJSON_AddStringToObject(o, "ieee", ie);
+        cJSON_AddNumberToObject(o, "circuit", c->circuit_a);
+        cJSON_AddNumberToObject(o, "minA", c->min_a);
+        cJSON_AddNumberToObject(o, "maxA", c->max_a);
+        cJSON_AddBoolToObject(o, "matterEvse", c->matter_evse);
         cJSON_AddItemToArray(a, o);
     }
     cJSON *b = cJSON_AddArrayToObject(j, "blocked");
@@ -244,6 +265,10 @@ static void load_locked(void)
         if (jstr(o, "pass")) strlcpy(c->pass, jstr(o, "pass"), sizeof(c->pass));
         if (jstr(o, "ieee")) c->ieee = strtoull(jstr(o, "ieee"), NULL, 16);
         reset_state(c);
+        int ci = (int)jnum(o, "circuit", 32), mi = (int)jnum(o, "minA", 6), ma = (int)jnum(o, "maxA", 32);
+        if (ci >= 6 && ci <= 80 && mi >= 6 && mi <= ma && ma <= ci) { c->circuit_a = ci; c->min_a = mi; c->max_a = ma; }
+        const cJSON *me = cJSON_GetObjectItem(o, "matterEvse");
+        if (cJSON_IsBool(me)) c->matter_evse = cJSON_IsTrue(me);
     }
     k = 0;
     cJSON_ArrayForEach(o, cJSON_GetObjectItem(j, "blocked")) {
@@ -701,7 +726,7 @@ static esp_err_t command_locked(cp_t *c, const char *cmd, char *err, size_t err_
     if (!strncmp(cmd, "limit=", 6)) {
         int a = atoi(cmd + 6);
         if (a < 0 || a > 80) { strlcpy(err, "courant de 0 à 80 A", err_len); return ESP_ERR_INVALID_ARG; }
-        set_limit(c, a, false);
+        set_limit(c, clamp_cur(c, a), false);
         return ESP_OK;
     }
     if (!strcmp(cmd, "reset")) {
@@ -721,14 +746,14 @@ static esp_err_t evse_command_locked(cp_t *c, ocpp_evse_cmd_t cmd, int amps, cha
     switch (cmd) {
     case OCPP_EVSE_ENABLE:
         if (amps < 6 || amps > 80) { strlcpy(err, "courant de 6 à 80 A", err_len); return ESP_ERR_INVALID_ARG; }
-        set_limit(c, amps, false);
+        set_limit(c, clamp_cur(c, amps), false);
         return c->tx ? ESP_OK : command_locked(c, "start", err, err_len);
     case OCPP_EVSE_DISABLE:
         set_limit(c, 0, false);
         return ESP_OK;
     case OCPP_EVSE_LIMIT:
         if (amps < 0 || amps > 80) { strlcpy(err, "courant de 0 à 80 A", err_len); return ESP_ERR_INVALID_ARG; }
-        set_limit(c, amps, false);
+        set_limit(c, clamp_cur(c, amps), false);
         return ESP_OK;
     }
     strlcpy(err, "commande inconnue", err_len);
@@ -851,6 +876,10 @@ static void evse_fill(const cp_t *c, ocpp_evse_t *o)
     o->soc = c->soc;
     o->limit_a = c->limit_a;
     o->shed_a = c->shed_a;
+    o->circuit_a = c->circuit_a;
+    o->min_a = c->min_a;
+    o->max_a = c->max_a;
+    o->matter_evse = c->matter_evse;
     o->seq = c->seq;
 }
 
@@ -875,6 +904,44 @@ bool ocpp_evse_get(const char *id, ocpp_evse_t *out)
     if (ok) evse_fill(c, out);
     unlock();
     return ok;
+}
+
+esp_err_t ocpp_set_currents(const char *id, int circuit_a, int min_a, int max_a, int matter_evse,
+                            char *msg, size_t len)
+{
+    if (!s_mx) { strlcpy(msg, "module OCPP absent", len); return ESP_ERR_INVALID_STATE; }
+    if (circuit_a < 6 || circuit_a > 80) { strlcpy(msg, "Calibre du disjoncteur : de 6 à 80 A", len); return ESP_ERR_INVALID_ARG; }
+    if (min_a < 6) { strlcpy(msg, "Courant min : 6 A au moins", len); return ESP_ERR_INVALID_ARG; }
+    if (max_a > circuit_a) {
+        snprintf(msg, len, "Courant max : au plus %d A (calibre du disjoncteur)", circuit_a);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (min_a > max_a) { strlcpy(msg, "Courant min : au plus le courant max", len); return ESP_ERR_INVALID_ARG; }
+    lock();
+    cp_t *c = id ? by_id(id) : NULL;
+    esp_err_t e = ESP_OK;
+    if (!c || !c->approved) {
+        strlcpy(msg, "Borne inconnue", len);
+        e = ESP_ERR_NOT_FOUND;
+    } else {
+        c->circuit_a = circuit_a;
+        c->min_a = min_a;
+        c->max_a = max_a;
+        if (matter_evse >= 0) c->matter_evse = matter_evse != 0;
+        // Limite en cours hors des nouvelles bornes : ramenee tout de suite
+        if (c->fd >= 0 && c->limit_a > 0 && clamp_cur(c, c->limit_a) != c->limit_a)
+            set_limit(c, clamp_cur(c, c->limit_a), false);
+        save_locked();
+        mark(c);
+        strlcpy(msg, "Réglages enregistrés", len);
+    }
+    unlock();
+    return e;
+}
+
+void ocpp_set_matter_evse_available(bool on)
+{
+    s_evse_avail = on;
 }
 
 void ocpp_evse_set_listener(ocpp_evse_cb cb, void *ctx)
@@ -946,6 +1013,7 @@ char *ocpp_json(void)
     cJSON *root = cJSON_CreateObject();
     cJSON_AddBoolToObject(root, "enabled", s_enabled);
     cJSON_AddBoolToObject(root, "ipOn", ip_devices_enabled());
+    cJSON_AddBoolToObject(root, "matterEvseAvail", s_evse_avail);
     cJSON *a = cJSON_AddArrayToObject(root, "chargers");
     int64_t now = now_us();
     if (s_mx) lock();
@@ -980,6 +1048,10 @@ char *ocpp_json(void)
         if (c->has_offered) cJSON_AddNumberToObject(o, "offered", round(c->offered_a * 10) / 10);
         if (c->limit_a >= 0) cJSON_AddNumberToObject(o, "limit", c->limit_a);
         if (c->shed_a >= 0) cJSON_AddNumberToObject(o, "shed", c->shed_a);
+        cJSON_AddNumberToObject(o, "circuit", c->circuit_a);
+        cJSON_AddNumberToObject(o, "minA", c->min_a);
+        cJSON_AddNumberToObject(o, "maxA", c->max_a);
+        cJSON_AddBoolToObject(o, "matterEvse", c->matter_evse);
         if (c->tx && c->tx_start_s) cJSON_AddNumberToObject(o, "txStart", (double)c->tx_start_s);
         cJSON_AddNumberToObject(o, "seq", c->seq);
         if (c->soc >= 0) cJSON_AddNumberToObject(o, "soc", c->soc);

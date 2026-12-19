@@ -8,7 +8,8 @@
 // GET  /api/ocpp     etat des bornes
 // POST /api/ocpp     {action, id, name, password, value} : approve, reject,
 //                    unblock, delete, settings, start, stop, limit, reset,
-//                    enable (value = courant max), disable (0 A, session gardee)
+//                    enable (value = courant max), disable (0 A, session gardee) ;
+//                    settings accepte aussi circuit, minA, maxA, matterEvse
 // ============================================================================
 #include "web_ocpp.h"
 #include "web_server.h"
@@ -181,8 +182,16 @@ static esp_err_t api_post(httpd_req_t *req)
     const cJSON *pw = cJSON_GetObjectItem(in, "password");
     const cJSON *v = cJSON_GetObjectItem(in, "value");
     char msg[128] = "";
-    esp_err_t e = ocpp_do(action, id, name, cJSON_IsString(pw) ? pw->valuestring : NULL,
-                          cJSON_IsNumber(v) ? v->valueint : 0, msg, sizeof(msg));
+    esp_err_t e = ESP_OK;
+    // Reglages : courants (et option borne Matter) verifies avant le nom
+    const cJSON *ci = cJSON_GetObjectItem(in, "circuit"), *mi = cJSON_GetObjectItem(in, "minA"),
+                *ma = cJSON_GetObjectItem(in, "maxA"), *me = cJSON_GetObjectItem(in, "matterEvse");
+    if (action && !strcmp(action, "settings") && cJSON_IsNumber(ci) && cJSON_IsNumber(mi) && cJSON_IsNumber(ma))
+        e = ocpp_set_currents(id, ci->valueint, mi->valueint, ma->valueint, cJSON_IsBool(me) ? cJSON_IsTrue(me) : -1,
+                              msg, sizeof(msg));
+    if (e == ESP_OK)
+        e = ocpp_do(action, id, name, cJSON_IsString(pw) ? pw->valuestring : NULL,
+                    cJSON_IsNumber(v) ? v->valueint : 0, msg, sizeof(msg));
     cJSON_Delete(in);
     return send_state(req, e == ESP_OK ? "ok" : "error",
                       e == ESP_OK ? NULL : (e == ESP_ERR_NOT_FOUND ? "404 Not Found" : "400 Bad Request"), msg);
