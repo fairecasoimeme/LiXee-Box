@@ -16,6 +16,9 @@
 - **Intensité carbone locale et production locale (#154, PR #155 de lboue)** : le cluster Electrical Grid Conditions publie LocalGenerationAvailable (vrai si le Linky est en standard producteur ou si un compteur de production est configuré, null sinon) et une intensité carbone locale Low quand le surplus solaire est injecté. Un contrôleur peut écrire LocalGenerationAvailable : la valeur est gardée en NVS ; écrire null revient à la détection automatique
 - **Intensité carbone sur l'endpoint du ZLinky (#162)** : avec un ZLinky, le cluster Electrical Grid Conditions est porté par l'endpoint du compteur, à côté du prix et du calendrier tarifaire, et le paquet n'a plus son propre endpoint. Avec plusieurs ZLinky, c'est le compteur principal. Choix fait au démarrage : redémarrer la box si le paquet est installé ensuite. Sans ZLinky, rien ne change
 
+### Zigbee
+- **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
+
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
 - **Configuration illisible** : si la lecture d'une configuration échoue (Config Énergie, générale, MQTT, Sécurité), Enregistrer reste désactivé et une alerte propose « Réessayer ». Avant, le formulaire restait vide et Enregistrer écrasait la vraie configuration par les valeurs par défaut

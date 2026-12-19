@@ -63,6 +63,19 @@
           "unit": "%",
           "visible": 1,
           "poll": 1
+        },
+        {
+          "name": "Energie",
+          "cluster": "0702",
+          "attribut": 0,
+          "mqtt_device_class": "energy",
+          "mqtt_icon": "counter",
+          "mqtt_state_class": "total_increasing",
+          "type": "numeric",
+          "coefficient": 10,
+          "unit": "Wh",
+          "visible": 1,
+          "poll": 1
         }
       ],
       "bind": "2820;1794",
