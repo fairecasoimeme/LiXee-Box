@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "main.cpp"
         "group_matter.cpp"
+        "evse_matter.cpp"
     INCLUDE_DIRS
         "."
     # .bss de Matter et des composants du pont en PSRAM (voir le fichier)

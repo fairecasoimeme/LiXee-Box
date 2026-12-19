@@ -69,6 +69,7 @@
 #include "power_stats.h"
 #include "zigate_ir.h"
 #include "group_matter.h"
+#include "evse_matter.h"
 #include "rules.h"
 #include "notifications.h"
 #include "zigate_health.h"
@@ -306,6 +307,7 @@ static void on_matter_exposure(uint64_t ieee, bool excluded)
 {
     thermostat_matter_refresh();
     group_matter_refresh();
+    evse_matter_refresh();
     if (excluded || !matter_bridge_is_started()) return;
     zigate_device_t *dev = zigate_devices_find_by_ieee(ieee);
     if (dev && dev->active) {
@@ -2064,6 +2066,8 @@ extern "C" void app_main(void)
             water_heater_matter_start();
             // Groupes d'actions publies : un interrupteur ponte par groupe
             group_matter_start();
+            // Bornes OCPP : un endpoint Energy EVSE par borne publiee (#165)
+            evse_matter_start();
             matter_device_manager_set_exposure_cb(on_matter_exposure);
         }
     } else {

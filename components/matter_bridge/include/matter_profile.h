@@ -105,6 +105,9 @@ typedef enum {
 // (indice europeen EAQI : le pire des sous-indices). Paquet Qualite de l'air.
 #define MCAP_AIR_QUALITY  (1u << 17)
 #define MCAP_WATER_HEATER (1u << 18)   // Water Heater (0x050F) : Thermostat HEAT seul + WaterHeaterManagement + WaterHeaterMode
+// Borne de recharge OCPP (issue #165) : Energy EVSE (0x050C) + Energy EVSE
+// Mode, avec MCAP_ELECTRICAL | MCAP_ENERGY pour l'Electrical Sensor compose
+#define MCAP_EVSE         (1u << 19)
 
 #define MATTER_PROFILE_MAX_LINKS  32
 
