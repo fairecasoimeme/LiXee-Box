@@ -7,7 +7,8 @@
 //                    l'approbation de la borne et son mot de passe OCPP.
 // GET  /api/ocpp     etat des bornes
 // POST /api/ocpp     {action, id, name, password, value} : approve, reject,
-//                    unblock, delete, settings, start, stop, limit, reset
+//                    unblock, delete, settings, start, stop, limit, reset,
+//                    enable (value = courant max), disable (0 A, session gardee)
 // ============================================================================
 #include "web_ocpp.h"
 #include "web_server.h"

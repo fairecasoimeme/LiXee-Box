@@ -18,6 +18,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -66,9 +67,76 @@ bool ocpp_ready(void);
 
 /** Etat pour GET /api/ocpp. free(). */
 char *ocpp_json(void);
-/** Action de la page : approve, reject, delete, settings (name, password), start, stop, limit (value), reset. */
+/**
+ * Action de la page : approve, reject, delete, settings (name, password), start, stop, limit (value),
+ * enable (value = courant max), disable, reset.
+ */
 esp_err_t ocpp_do(const char *action, const char *id, const char *name, const char *password, int value,
                   char *msg, size_t len);
+
+// --- Etat des bornes pour Matter (Energy EVSE, #165) -------------------------
+// Copie de l'etat d'une borne approuvee, prise sous le verrou de la passerelle :
+// lisible depuis n'importe quelle tache (CHIP comprise). Les trames OCPP
+// arrivent dans la tache du serveur web.
+
+/** Etat OCPP du connecteur (StatusNotification), plus deconnectee et inconnu. */
+typedef enum {
+    OCPP_ST_UNKNOWN = -1,
+    OCPP_ST_AVAILABLE = 0, OCPP_ST_PREPARING, OCPP_ST_CHARGING, OCPP_ST_SUSPENDED_EVSE, OCPP_ST_SUSPENDED_EV,
+    OCPP_ST_FINISHING, OCPP_ST_RESERVED, OCPP_ST_UNAVAILABLE, OCPP_ST_FAULTED,
+    OCPP_ST_DISCONNECTED = 9,
+} ocpp_status_t;
+
+typedef struct {
+    char     id[33];            // identifiant OCPP
+    char     name[33];          // nom donne dans la page (sinon identifiant)
+    uint64_t ieee;              // appareil IP "OCPP-Borne" de la borne (0 : aucun)
+    bool     connected;
+    ocpp_status_t status;       // OCPP_ST_DISCONNECTED si deconnectee
+    char     error[24];         // errorCode OCPP du dernier StatusNotification, "" si NoError
+    bool     tx;                // session de charge en cours
+    int      tx_id;             // identifiant de la session (0 : aucune)
+    int64_t  tx_start;          // debut de la session, secondes epoch (0 : inconnu, box redemarree)
+    double   session_wh;        // energie de la session (ou de la derniere)
+    double   energy_wh;         // index de la borne, -1 inconnu
+    double   power_w;           // puissance en cours, -1 inconnue
+    double   current_a;         // courant max des phases, -1 inconnu
+    double   voltage_v;         // -1 inconnue
+    double   offered_a;         // courant propose au vehicule (Current.Offered), -1 inconnu
+    int      phases;            // phases en charge (0 : inconnu)
+    int      soc;               // % (-1 inconnu)
+    int      limit_a;           // limite reglee (page, regles, Matter) : profil 42, niveau 0 ; -1 aucune
+    int      shed_a;            // delestage : profil 43, niveau 1, prioritaire ; -1 aucun
+    uint32_t seq;               // augmente a chaque changement signale
+} ocpp_evse_t;
+
+/** Bornes approuvees (au plus max). Retourne leur nombre. */
+int ocpp_evse_list(ocpp_evse_t *out, int max);
+/** Etat d'une borne approuvee. false si inconnue. */
+bool ocpp_evse_get(const char *id, ocpp_evse_t *out);
+
+/**
+ * Rappel appele apres chaque changement d'une borne (etat, session, mesures,
+ * limite, delestage, connexion, nom, approbation ou retrait). Appele hors du
+ * verrou, dans la tache qui a vu le changement (serveur web ou tache OCPP) :
+ * le rappel doit etre court et ne pas bloquer (cote Matter : ScheduleWork).
+ * cb NULL : aucun rappel.
+ */
+typedef void (*ocpp_evse_cb)(const char *id, void *ctx);
+void ocpp_evse_set_listener(ocpp_evse_cb cb, void *ctx);
+
+typedef enum {
+    OCPP_EVSE_ENABLE,           // courant max amps (6..80) puis RemoteStart si aucune session
+    OCPP_EVSE_DISABLE,          // limite a 0 A : charge suspendue, la session continue
+    OCPP_EVSE_LIMIT,            // courant max amps (0..80) sans demarrer
+} ocpp_evse_cmd_t;
+
+/**
+ * Commande d'une borne (Matter, page). La limite passe par le profil de la
+ * limite reglee (niveau 0) : un delestage en cours (niveau 1) reste
+ * prioritaire et la nouvelle limite s'applique quand il est leve.
+ */
+esp_err_t ocpp_evse_command(const char *id, ocpp_evse_cmd_t cmd, int amps, char *msg, size_t len);
 
 #ifdef __cplusplus
 }

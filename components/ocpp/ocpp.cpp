@@ -69,9 +69,11 @@ typedef struct {
     int      phases;
     bool     tx;
     int      tx_id;
+    int64_t  tx_start_s;        // debut de session, epoch (0 : inconnu)
     double   tx_start_wh, session_wh;
     int      limit_a;           // dernier courant max demande (-1 : aucun)
     int      shed_a;            // delestage : courant impose (-1 : aucun)
+    uint32_t seq;               // changements signales (ocpp_evse_t)
     uint32_t next_uid;
     pend_t   pend[MAX_PEND];
 } cp_t;
@@ -84,9 +86,36 @@ static ocpp_send_fn      s_send;
 static ocpp_alive_fn     s_alive;
 static ocpp_close_fn     s_close;
 static int               s_tx_seq;
+static uint32_t          s_dirty;          // bornes changees (bit = indice dans s_cp)
+static int               s_depth;          // profondeur du verrou (recursif)
+static ocpp_evse_cb      s_evse_cb;
+static void             *s_evse_ctx;
 
-static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); }
-static void unlock(void) { xSemaphoreGiveRecursive(s_mx); }
+static void lock(void)   { xSemaphoreTakeRecursive(s_mx, portMAX_DELAY); s_depth++; }
+
+/** Changement a signaler (sous le verrou). */
+static void mark(const cp_t *c) { s_dirty |= 1u << (c - s_cp); }
+
+/**
+ * Sortie du verrou ; a la sortie du dernier niveau, les bornes changees
+ * sont signalees au rappel, hors du verrou.
+ */
+static void unlock(void)
+{
+    if (--s_depth > 0 || !s_dirty) { xSemaphoreGiveRecursive(s_mx); return; }
+    char ids[OCPP_MAX_CP][33];
+    int n = 0;
+    for (int i = 0; i < OCPP_MAX_CP; i++) {
+        if (!(s_dirty & (1u << i))) continue;
+        s_cp[i].seq++;
+        if (s_cp[i].id[0]) strlcpy(ids[n++], s_cp[i].id, sizeof(ids[0]));
+    }
+    s_dirty = 0;
+    ocpp_evse_cb cb = s_evse_cb;
+    void *ctx = s_evse_ctx;
+    xSemaphoreGiveRecursive(s_mx);
+    if (cb) for (int i = 0; i < n; i++) cb(ids[i], ctx);
+}
 static int64_t now_us(void) { return esp_timer_get_time(); }
 
 // ----------------------------------------------------------------------------
@@ -327,6 +356,7 @@ static void set_profile(cp_t *c, int amps, bool absolute, bool shed)
     cJSON_AddItemToArray(per, e);
     if (shed) c->shed_a = amps;
     else c->limit_a = amps;
+    mark(c);
     // arg : 1 limite sans date, 2 avec date, 3 delestage sans date, 4 avec date
     call(c, "SetChargingProfile", p, (shed ? 2 : 0) + (absolute ? 2 : 1));
 }
@@ -388,9 +418,11 @@ static void meter_values(cp_t *c, const cJSON *p)
     if (cJSON_IsNumber(tid) && !c->tx) {
         c->tx = true;
         c->tx_id = tid->valueint;
+        c->tx_start_s = 0;
         c->tx_start_wh = c->has_energy ? c->energy_wh : 0;
     }
     if (c->tx && c->has_energy && c->energy_wh >= c->tx_start_wh) c->session_wh = c->energy_wh - c->tx_start_wh;
+    mark(c);
 }
 
 static void handle_call(cp_t *c, const char *uid, const char *action, const cJSON *p)
@@ -420,6 +452,7 @@ static void handle_call(cp_t *c, const char *uid, const char *action, const cJSO
         const char *err = jstr(p, "errorCode");
         if (conn >= 1 || sc >= 7 || c->status_code < 0) c->status_code = sc;
         strlcpy(c->error, err && strcmp(err, "NoError") ? err : "", sizeof(c->error));
+        mark(c);
     } else if (!strcmp(action, "MeterValues")) {
         meter_values(c, p);
     } else if (!strcmp(action, "Authorize")) {
@@ -428,8 +461,11 @@ static void handle_call(cp_t *c, const char *uid, const char *action, const cJSO
     } else if (!strcmp(action, "StartTransaction")) {
         c->tx = true;
         c->tx_id = ++s_tx_seq;
+        time_t t0 = time(NULL);
+        c->tx_start_s = t0 > 1700000000 ? (int64_t)t0 : 0;
         c->tx_start_wh = jnum(p, "meterStart", c->has_energy ? c->energy_wh : 0);
         c->session_wh = 0;
+        mark(c);
         cJSON_AddNumberToObject(r, "transactionId", c->tx_id);
         cJSON_AddItemToObject(r, "idTagInfo", cJSON_CreateObject());
         cJSON_AddStringToObject(cJSON_GetObjectItem(r, "idTagInfo"), "status", "Accepted");
@@ -438,6 +474,7 @@ static void handle_call(cp_t *c, const char *uid, const char *action, const cJSO
         double stop = jnum(p, "meterStop", -1);
         if (stop >= c->tx_start_wh) c->session_wh = stop - c->tx_start_wh;
         c->tx = false;
+        mark(c);
         cJSON_AddItemToObject(r, "idTagInfo", cJSON_CreateObject());
         cJSON_AddStringToObject(cJSON_GetObjectItem(r, "idTagInfo"), "status", "Accepted");
         ESP_LOGI(TAG, "%s : fin de charge, %.0f Wh", c->id, c->session_wh);
@@ -497,6 +534,7 @@ static void drop_locked(cp_t *c, const char *why)
     c->fd = -1;
     c->status_code = ST_DISCONNECTED;
     c->has_power = false;
+    mark(c);
 }
 
 static bool auth_ok(const cp_t *c, const char *auth)
@@ -557,6 +595,7 @@ bool ocpp_ws_open(void *hd, int fd, const char *cpid, const char *ip, const char
                 if (c->status_code == ST_DISCONNECTED) c->status_code = -1;
                 memset(c->pend, 0, sizeof(c->pend));
                 ok = true;
+                mark(c);
                 ESP_LOGI(TAG, "%s connectee (%s)", c->id, c->ip);
             }
         }
@@ -600,6 +639,7 @@ void ocpp_ws_closed(int fd)
         c->fd = -1;
         c->status_code = ST_DISCONNECTED;
         c->has_power = false;
+        mark(c);
         ESP_LOGW(TAG, "%s deconnectee", c->id);
         // Borne non approuvee et partie : oubliee
         if (!c->approved) c->used = false;
@@ -673,6 +713,28 @@ static esp_err_t command_locked(cp_t *c, const char *cmd, char *err, size_t err_
     return ESP_ERR_INVALID_ARG;
 }
 
+/** Commande Matter / page (ocpp_evse_command), sous le verrou. */
+static esp_err_t evse_command_locked(cp_t *c, ocpp_evse_cmd_t cmd, int amps, char *err, size_t err_len)
+{
+    if (!c->approved) { strlcpy(err, "borne non approuvée", err_len); return ESP_ERR_INVALID_STATE; }
+    if (c->fd < 0) { strlcpy(err, "borne déconnectée", err_len); return ESP_ERR_INVALID_STATE; }
+    switch (cmd) {
+    case OCPP_EVSE_ENABLE:
+        if (amps < 6 || amps > 80) { strlcpy(err, "courant de 6 à 80 A", err_len); return ESP_ERR_INVALID_ARG; }
+        set_limit(c, amps, false);
+        return c->tx ? ESP_OK : command_locked(c, "start", err, err_len);
+    case OCPP_EVSE_DISABLE:
+        set_limit(c, 0, false);
+        return ESP_OK;
+    case OCPP_EVSE_LIMIT:
+        if (amps < 0 || amps > 80) { strlcpy(err, "courant de 0 à 80 A", err_len); return ESP_ERR_INVALID_ARG; }
+        set_limit(c, amps, false);
+        return ESP_OK;
+    }
+    strlcpy(err, "commande inconnue", err_len);
+    return ESP_ERR_INVALID_ARG;
+}
+
 static esp_err_t drv_action(const char *ref, const char *cmd, char *err, size_t err_len)
 {
     if (!s_mx) return ESP_ERR_INVALID_STATE;
@@ -707,6 +769,7 @@ static void ocpp_task(void *arg)
                 c->fd = -1;
                 c->status_code = ST_DISCONNECTED;
                 c->has_power = false;
+                mark(c);
                 if (!c->approved) c->used = false;
                 continue;
             }
@@ -745,12 +808,13 @@ esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len)
     cp_t *c = id ? by_id(id) : NULL;
     esp_err_t e = ESP_OK;
     if (!c || !c->approved) { strlcpy(msg, "borne inconnue", len); e = ESP_ERR_NOT_FOUND; }
-    else if (c->fd < 0) { strlcpy(msg, "borne déconnectée", len); e = ESP_ERR_INVALID_STATE; c->shed_a = amps >= 0 ? amps : -1; }
+    else if (c->fd < 0) { strlcpy(msg, "borne déconnectée", len); e = ESP_ERR_INVALID_STATE; c->shed_a = amps >= 0 ? amps : -1; mark(c); }
     else if (amps >= 0) {
         set_profile(c, amps, false, true);
         snprintf(msg, len, "%s : %d A (délestage)", c->id, amps);
     } else {
         c->shed_a = -1;
+        mark(c);
         cJSON *p = cJSON_CreateObject();
         cJSON_AddNumberToObject(p, "id", 43);
         call(c, "ClearChargingProfile", p, 0);
@@ -763,6 +827,78 @@ esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len)
 bool ocpp_ready(void)
 {
     return s_mx != NULL;
+}
+
+static void evse_fill(const cp_t *c, ocpp_evse_t *o)
+{
+    memset(o, 0, sizeof(*o));
+    strlcpy(o->id, c->id, sizeof(o->id));
+    strlcpy(o->name, c->name[0] ? c->name : c->id, sizeof(o->name));
+    o->ieee = c->ieee;
+    o->connected = c->fd >= 0;
+    o->status = (ocpp_status_t)(c->fd < 0 ? ST_DISCONNECTED : c->status_code);
+    strlcpy(o->error, c->error, sizeof(o->error));
+    o->tx = c->tx;
+    o->tx_id = c->tx ? c->tx_id : 0;
+    o->tx_start = c->tx ? c->tx_start_s : 0;
+    o->session_wh = c->session_wh;
+    o->energy_wh = c->has_energy ? c->energy_wh : -1;
+    o->power_w = (c->fd >= 0 && c->has_power) ? c->power_w : -1;
+    o->current_a = c->has_current ? c->current_a : -1;
+    o->voltage_v = c->has_voltage ? c->voltage_v : -1;
+    o->offered_a = c->has_offered ? c->offered_a : -1;
+    o->phases = c->phases;
+    o->soc = c->soc;
+    o->limit_a = c->limit_a;
+    o->shed_a = c->shed_a;
+    o->seq = c->seq;
+}
+
+int ocpp_evse_list(ocpp_evse_t *out, int max)
+{
+    if (!s_mx || !out || max <= 0) return 0;
+    int n = 0;
+    lock();
+    for (int i = 0; i < OCPP_MAX_CP && n < max; i++) {
+        if (s_cp[i].used && s_cp[i].approved) evse_fill(&s_cp[i], &out[n++]);
+    }
+    unlock();
+    return n;
+}
+
+bool ocpp_evse_get(const char *id, ocpp_evse_t *out)
+{
+    if (!s_mx || !id || !out) return false;
+    lock();
+    cp_t *c = by_id(id);
+    bool ok = c && c->approved;
+    if (ok) evse_fill(c, out);
+    unlock();
+    return ok;
+}
+
+void ocpp_evse_set_listener(ocpp_evse_cb cb, void *ctx)
+{
+    if (!s_mx) { s_evse_cb = cb; s_evse_ctx = ctx; return; }
+    lock();
+    s_evse_cb = cb;
+    s_evse_ctx = ctx;
+    unlock();
+}
+
+esp_err_t ocpp_evse_command(const char *id, ocpp_evse_cmd_t cmd, int amps, char *msg, size_t len)
+{
+    if (!s_mx) { strlcpy(msg, "module OCPP absent", len); return ESP_ERR_INVALID_STATE; }
+    if (!active()) { strlcpy(msg, "module Bornes OCPP arrêté", len); return ESP_ERR_INVALID_STATE; }
+    char err[96] = "";
+    lock();
+    cp_t *c = id ? by_id(id) : NULL;
+    esp_err_t e = c ? evse_command_locked(c, cmd, amps, err, sizeof(err)) : ESP_ERR_NOT_FOUND;
+    unlock();
+    if (!c) strlcpy(msg, "borne inconnue", len);
+    else if (e == ESP_OK) strlcpy(msg, "Commande envoyée", len);
+    else strlcpy(msg, err, len);
+    return e;
 }
 
 bool ocpp_charger_info(const char *id, char *name, size_t len, double *power_w)
@@ -843,6 +979,9 @@ char *ocpp_json(void)
         cJSON_AddBoolToObject(o, "tx", c->tx);
         if (c->has_offered) cJSON_AddNumberToObject(o, "offered", round(c->offered_a * 10) / 10);
         if (c->limit_a >= 0) cJSON_AddNumberToObject(o, "limit", c->limit_a);
+        if (c->shed_a >= 0) cJSON_AddNumberToObject(o, "shed", c->shed_a);
+        if (c->tx && c->tx_start_s) cJSON_AddNumberToObject(o, "txStart", (double)c->tx_start_s);
+        cJSON_AddNumberToObject(o, "seq", c->seq);
         if (c->soc >= 0) cJSON_AddNumberToObject(o, "soc", c->soc);
         if (c->fd >= 0) cJSON_AddNumberToObject(o, "lastRx", (now - c->last_rx_us) / 1000000);
         cJSON_AddItemToArray(a, o);
@@ -899,6 +1038,7 @@ esp_err_t ocpp_do(const char *action, const char *id, const char *name, const ch
             strlcpy(c->name, cname, sizeof(c->name));
             if (password) strlcpy(c->pass, password, sizeof(c->pass));
             save_locked();
+            mark(c);
             if (c->fd >= 0) trigger(c, "BootNotification");      // acceptee tout de suite
         }
         unlock();
@@ -922,6 +1062,7 @@ esp_err_t ocpp_do(const char *action, const char *id, const char *name, const ch
         c->ieee = 0;
         if (c->fd < 0) c->used = false;          // connectee : redevient en attente
         save_locked();
+        mark(c);
         unlock();
         if (was && ieee) ip_devices_remove(ieee, true);
         strlcpy(msg, "Borne retirée", len);
@@ -931,11 +1072,19 @@ esp_err_t ocpp_do(const char *action, const char *id, const char *name, const ch
         if (name && name[0]) strlcpy(c->name, name, sizeof(c->name));
         if (password) strlcpy(c->pass, password, sizeof(c->pass));
         if (c->approved) save_locked();
+        mark(c);
         unlock();
         strlcpy(msg, "Réglages enregistrés", len);
         return ESP_OK;
     }
     char cmd[24], err[96] = "";
+    if (!strcmp(action, "enable") || !strcmp(action, "disable")) {
+        e = evse_command_locked(c, action[0] == 'e' ? OCPP_EVSE_ENABLE : OCPP_EVSE_DISABLE, value, err, sizeof(err));
+        unlock();
+        if (e == ESP_OK) strlcpy(msg, "Commande envoyée", len);
+        else snprintf(msg, len, "Commande impossible : %s", err);
+        return e;
+    }
     if (!strcmp(action, "limit")) snprintf(cmd, sizeof(cmd), "limit=%d", value);
     else strlcpy(cmd, action, sizeof(cmd));
     e = command_locked(c, cmd, err, sizeof(err));
