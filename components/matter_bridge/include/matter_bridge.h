@@ -427,6 +427,16 @@ int matter_bridge_max_fabrics(void);
  */
 esp_err_t matter_bridge_remove_fabric(uint8_t index);
 
+/**
+ * Retire un controleur quand Matter n'a pas demarre (NVS pleine : la pile
+ * ne demarre plus, et sans elle aucun controleur ne pouvait etre retire).
+ * Efface ses cles de CHIP_KVS et le retire des listes de la pile ; prend
+ * effet au redemarrage. erased : nombre de cles effacees.
+ * ESP_ERR_INVALID_STATE : Matter demarre (utiliser matter_bridge_remove_fabric) ;
+ * ESP_ERR_NOT_FOUND : aucune cle pour ce numero.
+ */
+esp_err_t matter_bridge_remove_fabric_offline(uint8_t index, int *erased);
+
 /** Entrees NVS libres a prevoir pour un controleur de plus (~77, mesure #149). */
 #define MATTER_FABRIC_NEED_ENTRIES 77
 
