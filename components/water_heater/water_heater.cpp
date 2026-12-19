@@ -1023,6 +1023,8 @@ static void matter_apply_command(const wh_msg_t *m)
         ESP_LOGI(TAG, "zone \"%s\" : CancelBoost", t->name);
         end_boost_locked(t);
         break;
+    default:                                      // commandes des bornes (evse_matter) : pas ici
+        return;
     }
     refresh_sensors(t);
     t->m_pushed = false;

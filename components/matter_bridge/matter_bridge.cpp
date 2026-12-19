@@ -1136,8 +1136,8 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         cluster_t *c = cluster::create(ep, EnergyEvse::Id, CLUSTER_FLAG_SERVER);
         if (!c) return ESP_FAIL;
         namespace ev = cluster::energy_evse;
-        global::attribute::create_feature_map(c, 0);
-        global::attribute::create_cluster_revision(c, 4);
+        cluster::global::attribute::create_feature_map(c, 0);
+        cluster::global::attribute::create_cluster_revision(c, 4);
         ev::attribute::create_state(c, nullable<uint8_t>(0));
         ev::attribute::create_supply_state(c, 0);
         ev::attribute::create_fault_state(c, 0);
