@@ -91,9 +91,11 @@ typedef enum {
 #define MCAP_ENERGY       (1u << 13)   // energie cumulee importee
 #define MCAP_SWITCH       (1u << 14)
 // Cluster standard CommodityPrice (0x0095, device type compose Electrical
-// Energy Tariff 0x0513) sur l'EP Linky : prix courant du kWh d'apres la
+// Energy Tariff 0x0513) pour le Linky : prix courant du kWh d'apres la
 // configuration tarifaire de la page Energie (energy_service_get_live()).
-// Issue #67.
+// Issue #67. Sur un endpoint enfant de l'EP du compteur, qui porte deja
+// Electrical Utility Meter (0x0511) : un seul device type "simple" par
+// endpoint (issue #167).
 #define MCAP_LINKY_PRICE  (1u << 15)
 // Cluster standard Electrical Grid Conditions (0x00A0, device type Electrical
 // Energy Tariff 0x0513) : intensite carbone du reseau, d'apres un modele dont
