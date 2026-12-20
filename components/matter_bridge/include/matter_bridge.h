@@ -383,6 +383,7 @@ typedef struct {
     int64_t  power_mw;           // Electrical Power Measurement
     int64_t  voltage_mv;
     int64_t  current_ma;
+    int64_t  apparent_mva;       // puissance apparente estimee, -1 inconnue
     int64_t  energy_wh;          // index de la borne (Electrical Energy Measurement)
 } matter_evse_state_t;
 

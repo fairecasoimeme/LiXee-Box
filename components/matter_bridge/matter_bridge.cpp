@@ -1546,6 +1546,7 @@ esp_err_t matter_bridge_evse_push(int endpoint_id, const matter_evse_state_t *st
             if (st->power_mw >= 0) elec->SetActivePower(st->power_mw);
             if (st->voltage_mv >= 0) elec->SetRMSVoltage(st->voltage_mv);
             if (st->current_ma >= 0) elec->SetRMSCurrent(st->current_ma);
+            if (st->apparent_mva >= 0) elec->SetApparentPower(st->apparent_mva);
         }
     }
     stack_unlock(held);

@@ -228,6 +228,13 @@ static void publish(em_t *e, const ocpp_evse_t *b, bool *dirty)
     m.power_mw = b->power_w >= 0 ? (int64_t)(b->power_w * 1000.0) : -1;
     m.voltage_mv = b->voltage_v >= 0 ? (int64_t)(b->voltage_v * 1000.0) : -1;
     m.current_ma = b->current_a >= 0 ? (int64_t)(b->current_a * 1000.0) : -1;
+    // Puissance apparente : OCPP n'a pas de mesure courante en VA. Tension x
+    // courant (max des phases) x phases en charge, jamais sous la puissance
+    // active ; sans tension, la puissance active (facteur de puissance ~1).
+    double va = -1;
+    if (b->voltage_v >= 0 && b->current_a >= 0) va = b->voltage_v * b->current_a * (b->phases > 1 ? b->phases : 1);
+    if (b->power_w >= 0 && b->power_w > va) va = b->power_w;
+    m.apparent_mva = va >= 0 ? (int64_t)(va * 1000.0) : -1;
     m.energy_wh = b->energy_wh >= 0 ? (int64_t)b->energy_wh : -1;
     matter_bridge_evse_push(e->ep, &m);
     e->state = state;
