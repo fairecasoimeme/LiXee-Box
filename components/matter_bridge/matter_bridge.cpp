@@ -22,6 +22,7 @@
 #include "linky_price_delegate.h"
 #include "linky_tariff_delegate.h"
 #include "water_heater_delegate.h"
+#include "evse_delegate.h"
 #include "zigate_devices.h"
 #include "device_data.h"
 #include "energy_service.h"
@@ -323,6 +324,23 @@ static int s_wh_mode_delegate_count = 0;
 
 static node_t *s_matter_node_fwd(void) { return s_matter_node; }
 
+// Bornes de recharge (Energy EVSE, issue #165). Les Instance EVSE et EVSE
+// Mode sont creees ici, par endpoint, et detruites avec lui : le rappel
+// d'esp_matter garde l'Instance dans une variable statique ecrasee a chaque
+// endpoint et ne la detruit jamais (un endpoint recree sur le meme numero
+// echouerait a s'enregistrer). Clusters crees sans delegate, donc sans ce
+// rappel.
+#define MATTER_EVSE_MAX 8          // OCPP_MAX_CP (4), avec de la marge
+typedef struct {
+    int ep;
+    EvseDelegate *delegate;
+    EnergyEvse::Instance *inst;
+    EvseModeDelegate *mode_delegate;
+    ModeBase::Instance *mode_inst;
+} evse_ep_t;
+static evse_ep_t s_evse[MATTER_EVSE_MAX];
+static int s_evse_count = 0;
+
 /** Retient le delegate d'un endpoint chauffe-eau (voir MATTER_WH_DELEGATE_MAX). */
 template <typename T>
 static void wh_track(T **dels, int *ids, int &count, int ep_id, T *d)
@@ -392,7 +410,7 @@ static void stack_unlock(bool held)
 
 // Modules d'endpoints virtuels : chacun repond ESP_ERR_NOT_FOUND pour un
 // endpoint qui n'est pas le sien
-#define VIRTUAL_CB_MAX 4
+#define VIRTUAL_CB_MAX 6          // thermostat, chauffe-eau, groupes, bornes + marge
 static matter_virtual_write_cb_t s_virtual_cb[VIRTUAL_CB_MAX];
 
 void matter_bridge_set_virtual_write_cb(matter_virtual_write_cb_t cb)
@@ -1107,6 +1125,48 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         wh_track(s_wh_mode_delegates, s_wh_mode_delegate_ep_ids, s_wh_mode_delegate_count,
                  endpoint::get_id(ep), mode_delegate);
     }
+    if (caps & MCAP_EVSE) {
+        // Energy EVSE (0x050C) : Energy EVSE + Energy EVSE Mode, l'Electrical
+        // Sensor compose vient de MCAP_ELECTRICAL | MCAP_ENERGY plus bas.
+        // Pas endpoint::energy_evse::add() : il ajoute Device Energy
+        // Management, que le device type n'exige pas (EVSE.xml 1.5.1). Cluster
+        // cree a la main avec la seule feature Charging Preferences, obligatoire
+        // depuis la revision 3 du cluster (EnergyEVSE.xml) : creneaux gardes,
+        // NextCharge* a null tant que la box ne les applique pas. Instance
+        // creees apres enable() (evse_endpoint_init).
+        endpoint::add_device_type(ep, endpoint::energy_evse::get_device_type_id(),
+                                  endpoint::energy_evse::get_device_type_version());
+        cluster_t *c = cluster::create(ep, EnergyEvse::Id, CLUSTER_FLAG_SERVER);
+        if (!c) return ESP_FAIL;
+        namespace ev = cluster::energy_evse;
+        cluster::global::attribute::create_feature_map(c, 0);
+        cluster::global::attribute::create_cluster_revision(c, 4);
+        ev::attribute::create_state(c, nullable<uint8_t>(0));
+        ev::attribute::create_supply_state(c, 0);
+        ev::attribute::create_fault_state(c, 0);
+        ev::attribute::create_charging_enabled_until(c, nullable<uint32_t>());
+        // Valeurs de depart en mA (defauts de la borne : 32 A, 6 A min) ; les
+        // lectures passent par l'Instance, qui repond d'apres le delegate
+        ev::attribute::create_circuit_capacity(c, 32000);
+        ev::attribute::create_minimum_charge_current(c, 6000);
+        ev::attribute::create_maximum_charge_current(c, 32000);
+        ev::attribute::create_user_maximum_charge_current(c, 32000);
+        ev::attribute::create_session_id(c, nullable<uint32_t>());
+        ev::attribute::create_session_duration(c, nullable<uint32_t>());
+        ev::attribute::create_session_energy_charged(c, nullable<int64_t>());
+        ev::command::create_disable(c);
+        ev::command::create_enable_charging(c);
+        ev::event::create_ev_connected(c);
+        ev::event::create_ev_not_detected(c);
+        ev::event::create_energy_transfer_started(c);
+        ev::event::create_energy_transfer_stopped(c);
+        ev::event::create_fault(c);
+        cluster::energy_evse::feature::charging_preferences::add(c);   // NextCharge*, Set/Get/ClearTargets
+
+        cluster::energy_evse_mode::config_t mode_cfg;      // delegate nul : Instance a nous
+        mode_cfg.current_mode = EvseModeDelegate::kManual;
+        cluster::energy_evse_mode::create(ep, &mode_cfg, CLUSTER_FLAG_SERVER);
+    }
     if (caps & MCAP_FAN) {
         endpoint::fan::config_t cfg;
         endpoint::fan::add(ep, &cfg);
@@ -1126,7 +1186,7 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         if (p->zlinky && (caps & MCAP_ENERGY)) add_linky_clusters(ep);
     }
     if (caps & MCAP_BATTERY) {
-        // Power Source sur l'endpoint ponte : etat de la pile de l'appareil
+        // Power Source sur l'endpoint ponte : etat de la batterie de l'appareil
         cluster::power_source::config_t ps;
         ps.status = 1;                                  // Active
         strlcpy(ps.description, "Batterie", sizeof(ps.description));
@@ -1402,6 +1462,110 @@ static void aq_endpoint_init(uint16_t ep_id)
     a->ep = ep_id;
     a->inst = inst;
     a->explicit_q = -1;
+}
+
+// ============================================================================
+// Bornes de recharge (Energy EVSE, issue #165)
+// ============================================================================
+
+static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_type,
+                             const matter_profile_t *profile, const char *label, int preferred_ep,
+                             const char *product);
+
+static evse_ep_t *evse_find(int ep)
+{
+    for (int i = 0; i < s_evse_count; i++) if (s_evse[i].ep == ep) return &s_evse[i];
+    return nullptr;
+}
+
+/** Libere les Instance d'une borne (verrou de la pile tenu, avant destroy). */
+static void evse_release(int ep)
+{
+    for (int i = 0; i < s_evse_count; i++) {
+        if (s_evse[i].ep != ep) continue;
+        delete s_evse[i].inst;          // se desinscrit (AttributeAccess + commandes)
+        delete s_evse[i].delegate;
+        delete s_evse[i].mode_inst;
+        delete s_evse[i].mode_delegate;
+        s_evse[i] = s_evse[--s_evse_count];
+        return;
+    }
+}
+
+// Appele verrou de la pile tenu, une fois l'endpoint active.
+static void evse_endpoint_init(uint16_t ep_id)
+{
+    evse_release(ep_id);
+    if (s_evse_count >= MATTER_EVSE_MAX) {
+        ESP_LOGE(TAG, "EVSE : trop de bornes, ep %u sans etat Matter", ep_id);
+        return;
+    }
+    evse_ep_t e = {};
+    e.ep = ep_id;
+    e.delegate = new EvseDelegate();
+    e.inst = new EnergyEvse::Instance(ep_id, *e.delegate, EnergyEvse::Feature::kChargingPreferences,
+                                      EnergyEvse::OptionalAttributes::kSupportsUserMaximumChargingCurrent,
+                                      static_cast<EnergyEvse::OptionalCommands>(0));
+    e.mode_delegate = new EvseModeDelegate();
+    e.mode_inst = new ModeBase::Instance(e.mode_delegate, ep_id, EnergyEvseMode::Id, 0);
+    CHIP_ERROR err = e.inst->Init();
+    if (err == CHIP_NO_ERROR) err = e.mode_inst->Init();
+    if (err != CHIP_NO_ERROR) {
+        ESP_LOGE(TAG, "EVSE ep %u : echec d'initialisation (%" CHIP_ERROR_FORMAT ")", ep_id, err.Format());
+        delete e.inst;
+        delete e.delegate;
+        delete e.mode_inst;
+        delete e.mode_delegate;
+        return;
+    }
+    s_evse[s_evse_count++] = e;
+}
+
+int matter_bridge_add_evse_endpoint(uint64_t uid, const char *label, int preferred_ep)
+{
+    matter_profile_t *p = (matter_profile_t *)calloc(1, sizeof(matter_profile_t));
+    if (!p) return -1;
+    p->caps = MCAP_EVSE | MCAP_ELECTRICAL | MCAP_ENERGY;
+    int ep = add_endpoint_impl(uid, (matter_device_type_t)0, p, label, preferred_ep, "Borne de recharge");
+    free(p);
+    return ep;
+}
+
+esp_err_t matter_bridge_evse_push(int endpoint_id, const matter_evse_state_t *st)
+{
+    if (!s_matter_started || !st) return ESP_ERR_INVALID_STATE;
+    bool held;
+    if (!stack_lock(&held)) return ESP_FAIL;
+    evse_ep_t *e = evse_find(endpoint_id);
+    if (e) {
+        e->delegate->Apply(*st);
+        // Electrical Sensor compose : memes setters que les autres appareils,
+        // verrou tenu (valeurs lues par la tache CHIP, rapports d'attribut)
+        ElecPowerDelegate *elec = matter_bridge_get_elec_delegate(endpoint_id);
+        if (elec) {
+            if (st->power_mw >= 0) elec->SetActivePower(st->power_mw);
+            if (st->voltage_mv >= 0) elec->SetRMSVoltage(st->voltage_mv);
+            if (st->current_ma >= 0) elec->SetRMSCurrent(st->current_ma);
+        }
+    }
+    stack_unlock(held);
+    if (!e) return ESP_ERR_NOT_FOUND;
+    if (st->energy_wh > 0) matter_bridge_report_energy_index(endpoint_id, 0x0000, (uint64_t)st->energy_wh);
+    return ESP_OK;
+}
+
+bool matter_bridge_evse_take_expired(int endpoint_id)
+{
+    if (!s_matter_started) return false;
+    time_t now = time(NULL);
+    if (now < 1700000000) return false;                           // heure pas encore synchronisee
+    uint32_t matter_now = (uint32_t)(now - chip::kChipEpochSecondsSinceUnixEpoch);
+    bool held;
+    if (!stack_lock(&held)) return false;
+    evse_ep_t *e = evse_find(endpoint_id);
+    bool expired = e && e->delegate->TakeExpired(matter_now);
+    stack_unlock(held);
+    return expired;
 }
 
 // ============================================================================
@@ -2847,6 +3011,9 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         if (profile && (profile->caps & MCAP_AIR_QUALITY)) {
             aq_endpoint_init(new_ep_id);
         }
+        if (profile && (profile->caps & MCAP_EVSE)) {
+            evse_endpoint_init(new_ep_id);
+        }
         // Delegates WaterHeaterManagement/WaterHeaterMode : deja initialises par
         // endpoint::enable() ci-dessus (esp-matter 1.5, voir commit 10180ed pour
         // ElectricalPowerMeasurement) ; un second appel manuel creerait une
@@ -2887,6 +3054,7 @@ esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
             s_aq[i] = s_aq[--s_aq_count];
             break;
         }
+        evse_release(endpoint_id);       // Instance EVSE desinscrites avant destroy
         ret = endpoint::destroy(s_matter_node, ep);
         if (ret == ESP_OK) {
             tag_label_release((uint16_t)endpoint_id);   // apres destroy : plus de lecteur du Label

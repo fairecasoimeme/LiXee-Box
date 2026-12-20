@@ -249,7 +249,7 @@ int matter_bridge_add_endpoint_profile(uint64_t ieee, const matter_profile_t *pr
  */
 typedef esp_err_t (*matter_virtual_write_cb_t)(int endpoint_id, uint32_t cluster_id,
                                                uint32_t attr_id, int32_t value, bool is_null);
-/** Ajoute un module d'endpoints virtuels (thermostats, groupes d'actions...) : 4 au plus. */
+/** Ajoute un module d'endpoints virtuels (thermostats, groupes d'actions...) : 6 au plus. */
 void matter_bridge_set_virtual_write_cb(matter_virtual_write_cb_t cb);
 
 /**
@@ -325,6 +325,10 @@ typedef enum {
     MATTER_VCMD_WH_CHANGE_MODE = 1,   // value = nouveau CurrentMode (0x4000/0x4001/0x4002)
     MATTER_VCMD_WH_BOOST       = 2,   // boost != NULL
     MATTER_VCMD_WH_CANCEL_BOOST = 3,
+    // Energy EVSE (borne OCPP, issue #165) : value en amperes
+    MATTER_VCMD_EVSE_ENABLE    = 4,   // EnableCharging : courant max demande
+    MATTER_VCMD_EVSE_DISABLE   = 5,   // Disable : suspendue, la session continue
+    MATTER_VCMD_EVSE_USER_MAX  = 6,   // ecriture de UserMaximumChargeCurrent
 } matter_virtual_cmd_t;
 
 /** Parametres de la commande Boost (Water Heater Management, 0x0094/0x00). */
@@ -358,6 +362,44 @@ esp_err_t matter_bridge_dispatch_virtual_command(int endpoint_id, matter_virtual
  */
 esp_err_t matter_bridge_wh_push_state(int endpoint_id, bool heat_demand, bool boost_active,
                                       uint8_t current_mode);
+
+/**
+ * Etat d'une borne de recharge publiee en Energy EVSE (issue #165), deja
+ * traduit dans les valeurs Matter (enums du cluster Energy EVSE 0x0099,
+ * courants en mA, energie en mWh). Mesures : -1 si inconnues.
+ */
+typedef struct {
+    uint8_t  state;              // StateEnum : 0 non branchee .. 3 en charge, 6 defaut
+    uint8_t  supply;             // SupplyStateEnum : 0 suspendue, 1 charge permise, 3 erreur
+    uint8_t  fault;              // FaultStateEnum : 0 aucun defaut, 0xFF autre
+    int64_t  circuit_ma;         // CircuitCapacity
+    int64_t  min_ma;             // MinimumChargeCurrent
+    int64_t  max_ma;             // MaximumChargeCurrent (limite en cours)
+    int64_t  user_max_ma;        // UserMaximumChargeCurrent (courant max de la page Bornes)
+    bool     has_session;        // aucune session depuis la creation : attributs de session a null
+    uint32_t session_id;
+    uint32_t session_duration_s;
+    int64_t  session_energy_mwh;
+    int64_t  power_mw;           // Electrical Power Measurement
+    int64_t  voltage_mv;
+    int64_t  current_ma;
+    int64_t  energy_wh;          // index de la borne (Electrical Energy Measurement)
+} matter_evse_state_t;
+
+/**
+ * Cree l'endpoint Energy EVSE (+ Electrical Sensor) d'une borne. Memes regles
+ * que matter_bridge_add_virtual_endpoint() pour uid et preferred_ep.
+ */
+int matter_bridge_add_evse_endpoint(uint64_t uid, const char *label, int preferred_ep);
+
+/** Publie l'etat d'une borne. ESP_ERR_NOT_FOUND si l'endpoint n'est pas une borne. */
+esp_err_t matter_bridge_evse_push(int endpoint_id, const matter_evse_state_t *st);
+
+/**
+ * ChargingEnabledUntil (EnableCharging avec une echeance) depasse : vrai une
+ * fois, l'echeance est alors effacee et l'appelant suspend la charge.
+ */
+bool matter_bridge_evse_take_expired(int endpoint_id);
 
 /**
  * Cree un endpoint virtuel. uid : identifiant stable (UniqueID), product :
