@@ -408,7 +408,7 @@ static void stack_unlock(bool held)
 
 // Modules d'endpoints virtuels : chacun repond ESP_ERR_NOT_FOUND pour un
 // endpoint qui n'est pas le sien
-#define VIRTUAL_CB_MAX 4
+#define VIRTUAL_CB_MAX 6          // thermostat, chauffe-eau, groupes, bornes + marge
 static matter_virtual_write_cb_t s_virtual_cb[VIRTUAL_CB_MAX];
 
 void matter_bridge_set_virtual_write_cb(matter_virtual_write_cb_t cb)
@@ -1126,11 +1126,12 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
     if (caps & MCAP_EVSE) {
         // Energy EVSE (0x050C) : Energy EVSE + Energy EVSE Mode, l'Electrical
         // Sensor compose vient de MCAP_ELECTRICAL | MCAP_ENERGY plus bas.
-        // Pas endpoint::energy_evse::add() : son cluster EVSE porte toujours
-        // la feature Charging Preferences (attributs NextCharge* et commandes
-        // Set/Get/ClearTargets) et il ajoute Device Energy Management, que le
-        // device type n'exige pas (EVSE.xml 1.5.1). Cluster cree a la main,
-        // sans feature ; Instance creees apres enable() (evse_endpoint_init).
+        // Pas endpoint::energy_evse::add() : il ajoute Device Energy
+        // Management, que le device type n'exige pas (EVSE.xml 1.5.1). Cluster
+        // cree a la main avec la seule feature Charging Preferences, obligatoire
+        // depuis la revision 3 du cluster (EnergyEVSE.xml) : creneaux gardes,
+        // NextCharge* a null tant que la box ne les applique pas. Instance
+        // creees apres enable() (evse_endpoint_init).
         endpoint::add_device_type(ep, endpoint::energy_evse::get_device_type_id(),
                                   endpoint::energy_evse::get_device_type_version());
         cluster_t *c = cluster::create(ep, EnergyEvse::Id, CLUSTER_FLAG_SERVER);
@@ -1158,6 +1159,7 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
         ev::event::create_energy_transfer_started(c);
         ev::event::create_energy_transfer_stopped(c);
         ev::event::create_fault(c);
+        cluster::energy_evse::feature::charging_preferences::add(c);   // NextCharge*, Set/Get/ClearTargets
 
         cluster::energy_evse_mode::config_t mode_cfg;      // delegate nul : Instance a nous
         mode_cfg.current_mode = EvseModeDelegate::kManual;
@@ -1499,7 +1501,7 @@ static void evse_endpoint_init(uint16_t ep_id)
     evse_ep_t e = {};
     e.ep = ep_id;
     e.delegate = new EvseDelegate();
-    e.inst = new EnergyEvse::Instance(ep_id, *e.delegate, static_cast<EnergyEvse::Feature>(0),
+    e.inst = new EnergyEvse::Instance(ep_id, *e.delegate, EnergyEvse::Feature::kChargingPreferences,
                                       EnergyEvse::OptionalAttributes::kSupportsUserMaximumChargingCurrent,
                                       static_cast<EnergyEvse::OptionalCommands>(0));
     e.mode_delegate = new EvseModeDelegate();
@@ -1533,17 +1535,19 @@ esp_err_t matter_bridge_evse_push(int endpoint_id, const matter_evse_state_t *st
     bool held;
     if (!stack_lock(&held)) return ESP_FAIL;
     evse_ep_t *e = evse_find(endpoint_id);
-    if (e) e->delegate->Apply(*st);
+    if (e) {
+        e->delegate->Apply(*st);
+        // Electrical Sensor compose : memes setters que les autres appareils,
+        // verrou tenu (valeurs lues par la tache CHIP, rapports d'attribut)
+        ElecPowerDelegate *elec = matter_bridge_get_elec_delegate(endpoint_id);
+        if (elec) {
+            if (st->power_mw >= 0) elec->SetActivePower(st->power_mw);
+            if (st->voltage_mv >= 0) elec->SetRMSVoltage(st->voltage_mv);
+            if (st->current_ma >= 0) elec->SetRMSCurrent(st->current_ma);
+        }
+    }
     stack_unlock(held);
     if (!e) return ESP_ERR_NOT_FOUND;
-
-    // Electrical Sensor compose : memes chemins que les autres appareils
-    ElecPowerDelegate *elec = matter_bridge_get_elec_delegate(endpoint_id);
-    if (elec) {
-        if (st->power_mw >= 0) elec->SetActivePower(st->power_mw);
-        if (st->voltage_mv >= 0) elec->SetRMSVoltage(st->voltage_mv);
-        if (st->current_ma >= 0) elec->SetRMSCurrent(st->current_ma);
-    }
     if (st->energy_wh > 0) matter_bridge_report_energy_index(endpoint_id, 0x0000, (uint64_t)st->energy_wh);
     return ESP_OK;
 }

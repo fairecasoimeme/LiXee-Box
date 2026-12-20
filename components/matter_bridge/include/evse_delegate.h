@@ -15,8 +15,10 @@
 // matter_bridge_dispatch_virtual_command(), qui les met en file ; la tache
 // CHIP ne parle jamais a la borne elle-meme.
 //
-// Pas de feature (Charging Preferences, SoC, Plug & Charge, V2X) : les
-// commandes et attributs correspondants sont refuses.
+// Feature Charging Preferences seule (obligatoire depuis la revision 3 du
+// cluster) : SetTargets / GetTargets / ClearTargets gardent les creneaux en
+// RAM, NextCharge* restent a null tant que la box ne les applique pas (modes
+// Heures creuses / Solaire a venir). Pas de SoC, Plug & Charge ni V2X.
 // ============================================================================
 
 #include <app/clusters/energy-evse-server/energy-evse-server.h>
@@ -112,9 +114,11 @@ public:
         Set(m_session_id, sid, SessionID::Id, first);
         Set(m_session_dur, sdur, SessionDuration::Id, first);
         Set(m_session_energy, sen, SessionEnergyCharged::Id, first);
-        if (supply != lixee_evse::SupplyStateEnum::kChargingEnabled && !m_enabled_until.IsNull()) {
-            SetEnabledUntil(Nullable<uint32_t>());
-        }
+        // L'echeance de EnableCharging ne tombe qu'au debranchement, sur Disable
+        // ou a l'echeance (TakeExpired) : pas sur une alimentation coupee, qui
+        // peut venir d'un palier de delestage a 0 A ou d'un etat en file publie
+        // juste apres la commande.
+        if (!first && was_plugged && !is_plugged) SetEnabledUntil(Nullable<uint32_t>());
         m_applied = true;
     }
 
@@ -149,18 +153,55 @@ public:
 
     Status EnableDischarging(const Nullable<uint32_t> &, const int64_t &) override { return Status::UnsupportedCommand; }
     Status StartDiagnostics() override { return Status::UnsupportedCommand; }
+
+    // --- Charging Preferences : creneaux par jour de la semaine (RAM) ---
+    // SetTargets remplace les creneaux des jours cites (liste vide : jour
+    // efface), les autres jours restent ; l'Instance a deja valide la liste.
     Status SetTargets(const chip::app::DataModel::DecodableList<
-                      lixee_evse::Structs::ChargingTargetScheduleStruct::DecodableType> &) override
+                      lixee_evse::Structs::ChargingTargetScheduleStruct::DecodableType> &list) override
     {
-        return Status::UnsupportedCommand;
+        auto it = list.begin();
+        while (it.Next()) {
+            const auto &sched = it.GetValue();
+            uint8_t days = sched.dayOfWeekForSequence.Raw() & 0x7F;
+            Target t[lixee_evse::kEvseTargetsMaxTargetsPerDay];
+            uint8_t n = 0;
+            auto in = sched.chargingTargets.begin();
+            while (in.Next() && n < lixee_evse::kEvseTargetsMaxTargetsPerDay) {
+                const auto &v = in.GetValue();
+                t[n].targetTimeMinutesPastMidnight = v.targetTimeMinutesPastMidnight;
+                t[n].targetSoC = v.targetSoC;
+                t[n].addedEnergy = v.addedEnergy;
+                n++;
+            }
+            if (in.GetStatus() != CHIP_NO_ERROR) return Status::InvalidCommand;
+            for (uint8_t d = 0; d < 7; d++) {
+                if (!(days & (1u << d))) continue;
+                for (uint8_t k = 0; k < n; k++) m_targets[d][k] = t[k];
+                m_target_n[d] = n;
+            }
+        }
+        return it.GetStatus() == CHIP_NO_ERROR ? Status::Success : Status::InvalidCommand;
     }
     Status LoadTargets() override { return Status::Success; }
-    Status GetTargets(chip::app::DataModel::List<const lixee_evse::Structs::ChargingTargetScheduleStruct::Type> &t) override
+    Status GetTargets(chip::app::DataModel::List<const lixee_evse::Structs::ChargingTargetScheduleStruct::Type> &out) override
     {
-        t = chip::app::DataModel::List<const lixee_evse::Structs::ChargingTargetScheduleStruct::Type>();
-        return Status::UnsupportedCommand;
+        size_t n = 0;
+        for (uint8_t d = 0; d < 7; d++) {
+            if (!m_target_n[d]) continue;
+            m_sched_out[n].dayOfWeekForSequence =
+                chip::BitMask<lixee_evse::TargetDayOfWeekBitmap>(static_cast<uint8_t>(1u << d));
+            m_sched_out[n].chargingTargets = chip::app::DataModel::List<const Target>(m_targets[d], m_target_n[d]);
+            n++;
+        }
+        out = chip::app::DataModel::List<const lixee_evse::Structs::ChargingTargetScheduleStruct::Type>(m_sched_out, n);
+        return Status::Success;
     }
-    Status ClearTargets() override { return Status::UnsupportedCommand; }
+    Status ClearTargets() override
+    {
+        memset(m_target_n, 0, sizeof(m_target_n));
+        return Status::Success;
+    }
 
     // --- Attributs ---
     lixee_evse::StateEnum GetState() override { return m_state; }
@@ -199,6 +240,8 @@ public:
     CHIP_ERROR SetApproximateEVEfficiency(Nullable<uint16_t>) override { return CHIP_IM_GLOBAL_STATUS(UnsupportedAttribute); }
 
 private:
+    using Target = lixee_evse::Structs::ChargingTargetStruct::Type;
+
     static bool Plugged(lixee_evse::StateEnum s)
     {
         return s == lixee_evse::StateEnum::kPluggedInNoDemand || s == lixee_evse::StateEnum::kPluggedInDemand ||
@@ -249,10 +292,14 @@ private:
     int64_t m_circuit = 32000, m_min = 6000, m_max = 32000, m_user_max = 32000;
     Nullable<uint32_t> m_session_id, m_session_dur;
     Nullable<int64_t> m_session_energy;
+    // Creneaux de charge (bit d de TargetDayOfWeekBitmap : 0 dimanche ... 6 samedi)
+    Target m_targets[lixee_evse::kEvseTargetsMaxNumberOfDays][lixee_evse::kEvseTargetsMaxTargetsPerDay];
+    uint8_t m_target_n[lixee_evse::kEvseTargetsMaxNumberOfDays] = {};
+    lixee_evse::Structs::ChargingTargetScheduleStruct::Type m_sched_out[lixee_evse::kEvseTargetsMaxNumberOfDays];
 };
 
 // Energy EVSE Mode : un seul mode, "Manuel" (tag Manual 0x4000, Mode_EVSE.xml).
-// Les modes Heures creuses / Solaire viendront avec Charging Preferences.
+// Les modes Heures creuses / Solaire viendront avec l'application des creneaux.
 class EvseModeDelegate : public lixee_evse_mode::Delegate
 {
 public:

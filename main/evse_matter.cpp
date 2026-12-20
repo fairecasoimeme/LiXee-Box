@@ -346,14 +346,23 @@ static void task(void *arg)
 {
     (void)arg;
     em_msg_t m;
+    // Tour regulier d'apres l'heure, pas d'apres le silence de la file : les
+    // MeterValues d'une borne en charge reveillent la tache bien plus souvent
+    // que EM_TICK_MS, l'echeance de EnableCharging doit quand meme tomber.
+    int64_t next = esp_timer_get_time() + (int64_t)EM_TICK_MS * 1000;
     for (;;) {
-        if (xQueueReceive(s_q, &m, pdMS_TO_TICKS(EM_TICK_MS)) != pdTRUE) {
+        int64_t now = esp_timer_get_time();
+        TickType_t wait = now >= next ? 0 : pdMS_TO_TICKS((next - now) / 1000) + 1;
+        if (xQueueReceive(s_q, &m, wait) == pdTRUE) {
+            if (m.kind == 1) apply_cmd(&m);
+            else sync();
+        }
+        now = esp_timer_get_time();
+        if (now >= next) {
+            next = now + (int64_t)EM_TICK_MS * 1000;
             check_expired();
             sync();                               // duree de session, rappel manque
-            continue;
         }
-        if (m.kind == 1) apply_cmd(&m);
-        else sync();
     }
 }
 
@@ -369,6 +378,20 @@ static esp_err_t command_cb(int ep, matter_virtual_cmd_t cmd, int32_t value, con
     em_msg_t m = { 1, (uint8_t)cmd, ep, value };
     if (!s_q || xQueueSend(s_q, &m, 0) != pdTRUE) return ESP_ERR_NO_MEM;
     return ESP_OK;
+}
+
+/**
+ * Ecriture d'attribut d'un controleur (rappel PRE_UPDATE, tache CHIP) : sur nos
+ * endpoints, on laisse passer, l'Instance EVSE traite l'ecriture
+ * (SetUserMaximumChargeCurrent) ; sinon le pont la renverrait vers les
+ * appareils Zigbee, qui ne connaissent pas l'endpoint, et la refuserait.
+ */
+static esp_err_t write_cb(int ep, uint32_t cluster, uint32_t attr, int32_t value, bool is_null)
+{
+    (void)cluster; (void)attr; (void)value; (void)is_null;
+    for (int i = 0; i < OCPP_MAX_CP; i++)
+        if (ep > 1 && s_eps[i] == ep) return ESP_OK;
+    return ESP_ERR_NOT_FOUND;
 }
 
 /** Changement d'une borne (tache du serveur web ou tache OCPP) : court, sans attente. */
@@ -395,6 +418,7 @@ void evse_matter_start(void)
         return;
     }
     matter_bridge_set_virtual_command_cb(command_cb);
+    matter_bridge_set_virtual_write_cb(write_cb);
     ocpp_evse_set_listener(on_change, NULL);
     ocpp_set_matter_evse_available(true);
     evse_matter_refresh();

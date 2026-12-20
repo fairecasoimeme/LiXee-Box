@@ -249,7 +249,7 @@ int matter_bridge_add_endpoint_profile(uint64_t ieee, const matter_profile_t *pr
  */
 typedef esp_err_t (*matter_virtual_write_cb_t)(int endpoint_id, uint32_t cluster_id,
                                                uint32_t attr_id, int32_t value, bool is_null);
-/** Ajoute un module d'endpoints virtuels (thermostats, groupes d'actions...) : 4 au plus. */
+/** Ajoute un module d'endpoints virtuels (thermostats, groupes d'actions...) : 6 au plus. */
 void matter_bridge_set_virtual_write_cb(matter_virtual_write_cb_t cb);
 
 /**
