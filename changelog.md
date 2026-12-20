@@ -21,6 +21,7 @@
 
 ### Bornes OCPP
 - **Courant et circuit** (Régler, dans la page Bornes) : calibre du disjoncteur de la borne, courant min et max. Le curseur, les règles et les assistants IA restent entre le min et le max (6 et 32 A par défaut) ; 0 A (pause) reste possible
+- **Délestage pendant une pause** : un palier de délestage ne dépasse plus la limite réglée sur la borne. Avant, une charge en pause (0 A) reprenait au courant du palier (6 A par exemple), car le profil de délestage l'emporte sur la limite ; il est recalculé dès que la limite change
 
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page

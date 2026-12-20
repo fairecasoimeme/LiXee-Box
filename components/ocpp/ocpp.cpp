@@ -72,7 +72,8 @@ typedef struct {
     int64_t  tx_start_s;        // debut de session, epoch (0 : inconnu)
     double   tx_start_wh, session_wh;
     int      limit_a;           // dernier courant max demande (-1 : aucun)
-    int      shed_a;            // delestage : courant impose (-1 : aucun)
+    int      shed_req;          // delestage : courant demande par le palier (-1 : aucun)
+    int      shed_a;            // delestage : courant envoye (profil 43), au plus limit_a (-1 : aucun)
     int      circuit_a;         // calibre du disjoncteur de la borne (A)
     int      min_a, max_a;      // bornes des commandes de courant (A)
     bool     matter_evse;       // publier aussi comme borne Matter
@@ -183,6 +184,7 @@ static void reset_state(cp_t *c)
     c->soc = -1;
     c->phases = 0;
     c->limit_a = -1;
+    c->shed_req = -1;
     c->shed_a = -1;
     c->circuit_a = 32;
     c->min_a = 6;
@@ -354,6 +356,17 @@ static void trigger(cp_t *c, const char *msg)
 #define MV_BASIC "Energy.Active.Import.Register,Power.Active.Import,Current.Import"
 
 /**
+ * Courant du profil 43 : celui du palier, mais jamais au-dessus de la limite
+ * reglee. Le profil 43 (niveau 1) l'emporte sur le 42 : sans ce minimum, un
+ * palier a 6 A ferait reprendre une charge en pause (limite 0 A).
+ */
+static int shed_eff(const cp_t *c)
+{
+    if (c->shed_req < 0) return -1;
+    return (c->limit_a >= 0 && c->limit_a < c->shed_req) ? c->limit_a : c->shed_req;
+}
+
+/**
  * Courant max (A) : profil par defaut des sessions, sans date (Relative) puis
  * date (Absolute) si refuse. shed : profil du delestage (id 43, niveau 1, au-
  * dessus de la limite reglee, id 42 niveau 0).
@@ -384,6 +397,8 @@ static void set_profile(cp_t *c, int amps, bool absolute, bool shed)
     mark(c);
     // arg : 1 limite sans date, 2 avec date, 3 delestage sans date, 4 avec date
     call(c, "SetChargingProfile", p, (shed ? 2 : 0) + (absolute ? 2 : 1));
+    // Limite changee pendant un delestage : profil 43 recalcule (pause, reprise)
+    if (!shed && c->shed_req >= 0 && shed_eff(c) != c->shed_a) set_profile(c, shed_eff(c), false, true);
 }
 
 static void set_limit(cp_t *c, int amps, bool absolute) { set_profile(c, amps, absolute, false); }
@@ -808,8 +823,8 @@ static void ocpp_task(void *arg)
                 // Delestage : limite encore en cours renvoyee, sinon levee. La
                 // borne garde le profil 43 : leve pendant qu'elle etait
                 // deconnectee (ou box redemarree), il la briderait pour de bon
-                if (c->shed_a >= 0) {
-                    set_profile(c, c->shed_a, false, true);
+                if (c->shed_req >= 0) {
+                    set_profile(c, shed_eff(c), false, true);
                 } else {
                     cJSON *p = cJSON_CreateObject();
                     cJSON_AddNumberToObject(p, "id", 43);
@@ -833,11 +848,19 @@ esp_err_t ocpp_shed(const char *id, int amps, char *msg, size_t len)
     cp_t *c = id ? by_id(id) : NULL;
     esp_err_t e = ESP_OK;
     if (!c || !c->approved) { strlcpy(msg, "borne inconnue", len); e = ESP_ERR_NOT_FOUND; }
-    else if (c->fd < 0) { strlcpy(msg, "borne déconnectée", len); e = ESP_ERR_INVALID_STATE; c->shed_a = amps >= 0 ? amps : -1; mark(c); }
-    else if (amps >= 0) {
-        set_profile(c, amps, false, true);
-        snprintf(msg, len, "%s : %d A (délestage)", c->id, amps);
+    else if (c->fd < 0) {
+        strlcpy(msg, "borne déconnectée", len);
+        e = ESP_ERR_INVALID_STATE;
+        c->shed_req = amps >= 0 ? amps : -1;      // envoye a la reconnexion
+        c->shed_a = shed_eff(c);
+        mark(c);
+    } else if (amps >= 0) {
+        c->shed_req = amps;
+        set_profile(c, shed_eff(c), false, true);
+        if (c->shed_a < amps) snprintf(msg, len, "%s : %d A (délestage, limite réglée %d A)", c->id, amps, c->shed_a);
+        else snprintf(msg, len, "%s : %d A (délestage)", c->id, amps);
     } else {
+        c->shed_req = -1;
         c->shed_a = -1;
         mark(c);
         cJSON *p = cJSON_CreateObject();
