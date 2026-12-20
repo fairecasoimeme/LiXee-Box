@@ -540,9 +540,11 @@ static esp_err_t matter_attribute_update_cb(attribute::callback_type_t type,
             }
         }
 
-        // Propager la commande vers le device Zigbee
+        // Propager la commande vers le device Zigbee. Endpoint tarif enfant
+        // (issue #167) : inconnu de matter_device_manager, qui refuserait
+        // l'ecriture (LocalGenerationAvailable) ; son compteur parent l'accepte.
         return matter_device_manager_handle_matter_command(
-            endpoint_id, cluster_id, attribute_id, val, sizeof(*val));
+            tariff_owner(endpoint_id), cluster_id, attribute_id, val, sizeof(*val));
     }
     return ESP_OK;
 }
