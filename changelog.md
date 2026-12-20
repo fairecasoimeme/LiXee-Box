@@ -13,6 +13,7 @@
 - **Webhooks** : la valeur d'une variable {var:} ne peut plus passer d'un envoi à un autre lancé en même temps (bouton Tester et groupe d'actions)
 
 ### Matter
+- **Capteurs d'ouverture et de fuite figés** : depuis la v3.2 (esp-matter 1.5), l'état d'un capteur d'ouverture ou de fuite (Boolean State) ne changeait plus côté Matter : la mise à jour était refusée (« Failed to set attribute value… err: 262 » dans le journal) et les contrôleurs restaient sur la valeur par défaut (contact ouvert, pas de fuite). L'état passe maintenant par le cluster de la pile Matter, avec l'événement StateChange à chaque changement.
 - **Intensité carbone locale et production locale (#154, PR #155 de lboue)** : le cluster Electrical Grid Conditions publie LocalGenerationAvailable (vrai si le Linky est en standard producteur ou si un compteur de production est configuré, null sinon) et une intensité carbone locale Low quand le surplus solaire est injecté. Un contrôleur peut écrire LocalGenerationAvailable : la valeur est gardée en NVS ; écrire null revient à la détection automatique
 - **Intensité carbone sur l'endpoint du ZLinky (#162)** : avec un ZLinky, le cluster Electrical Grid Conditions est porté par l'endpoint du compteur, à côté du prix et du calendrier tarifaire, et le paquet n'a plus son propre endpoint. Avec plusieurs ZLinky, c'est le compteur principal. Choix fait au démarrage : redémarrer la box si le paquet est installé ensuite. Sans ZLinky, rien ne change
 

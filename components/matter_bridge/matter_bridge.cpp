@@ -49,6 +49,8 @@
 #include <app/clusters/commodity-tariff-server/commodity-tariff-server.h>
 #include <app/clusters/electrical-grid-conditions-server/electrical-grid-conditions-server.h>
 #include <app/clusters/air-quality-server/air-quality-server.h>
+#include <app/clusters/boolean-state-server/boolean-state-cluster.h>
+#include <data_model_provider/esp_matter_data_model_provider.h>
 #include <lib/support/BitMask.h>
 #include <lib/support/TimeUtils.h>
 #include <app/reporting/reporting.h>
@@ -2912,7 +2914,22 @@ esp_err_t matter_bridge_update_attribute(int endpoint_id, uint32_t cluster_id,
     endpoint_t *ep = endpoint::get(s_matter_node, endpoint_id);
     cluster_t *cluster = ep ? cluster::get(ep, cluster_id) : NULL;
     attribute_t *attr = cluster ? attribute::get(cluster, attr_id) : NULL;
-    if (attr) {
+    if (attr && cluster_id == chip::app::Clusters::BooleanState::Id &&
+        attr_id == chip::app::Clusters::BooleanState::Attributes::StateValue::Id) {
+        // StateValue (contact, fuite) appartient au cluster code-driven de la
+        // pile depuis esp-matter 1.5 (ATTRIBUTE_FLAG_MANAGED_INTERNALLY) :
+        // attribute::update() le refuse (ESP_ERR_NOT_SUPPORTED, err 262) et
+        // l'etat ne bougeait plus. SetStateValue() publie l'attribut et
+        // l'evenement StateChange.
+        chip::app::ServerClusterInterface *sc =
+            esp_matter::data_model::provider::get_instance().registry().Get(
+                chip::app::ConcreteClusterPath((chip::EndpointId)endpoint_id, chip::app::Clusters::BooleanState::Id));
+        if (sc) {
+            static_cast<chip::app::Clusters::BooleanStateCluster *>(sc)->SetStateValue(
+                ((const esp_matter_attr_val_t *)value)->val.b);
+            ret = ESP_OK;
+        }
+    } else if (attr) {
         s_zigbee_update_in_progress = true;
         ret = attribute::update(endpoint_id, cluster_id, attr_id,
                                 (esp_matter_attr_val_t *)value);
