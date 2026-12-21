@@ -933,16 +933,21 @@ static void add_tariff_clusters(endpoint_t *ep, uint32_t caps)
 {
     endpoint::electrical_energy_tariff::config_t tariff_cfg;
     endpoint::electrical_energy_tariff::add(ep, &tariff_cfg);
-    if (caps & MCAP_LINKY_PRICE) {
-        // Cluster standard CommodityPrice (0x0095).
-        // config.delegate laisse a nullptr : avec un delegate, esp_matter
-        // cree lui-meme l'Instance (CommodityPriceDelegateInitCB) sans la
-        // rendre accessible, alors qu'il faut l'appeler pour publier le prix
-        // (SetCurrentPrice). L'Instance est donc creee par
-        // price_endpoint_init() une fois l'endpoint actif.
-        cluster::commodity_price::config_t price_cfg;
-        cluster::commodity_price::create(ep, &price_cfg, CLUSTER_FLAG_SERVER);
 
+    // Cluster standard CommodityPrice (0x0095), toujours present : le device
+    // type exige CommodityPrice ou CommodityTariff (choice "a", min 1), y
+    // compris pour le paquet Intensite carbone seul, sans ZLinky (issue #171).
+    // Sans ZLinky, la periode tarifaire en cours est inconnue : CurrentPrice
+    // reste a null (publish_tariff_price() ne publie que si MCAP_LINKY_PRICE).
+    // config.delegate laisse a nullptr : avec un delegate, esp_matter
+    // cree lui-meme l'Instance (CommodityPriceDelegateInitCB) sans la
+    // rendre accessible, alors qu'il faut l'appeler pour publier le prix
+    // (SetCurrentPrice). L'Instance est donc creee par
+    // price_endpoint_init() une fois l'endpoint actif.
+    cluster::commodity_price::config_t price_cfg;
+    cluster::commodity_price::create(ep, &price_cfg, CLUSTER_FLAG_SERVER);
+
+    if (caps & MCAP_LINKY_PRICE) {
         // Cluster standard CommodityTariff (0x0700, issue #140) : calendrier
         // tarifaire complet (abonnement HC/HP uniquement pour l'instant), en
         // complement du prix ponctuel ci-dessus. Meme regle de delegate que
@@ -3029,10 +3034,8 @@ static endpoint_t *add_tariff_child(endpoint_t *parent, uint32_t caps, const cha
     else ESP_LOGW(TAG, "Endpoint tarif %u : plus de %d compteurs avec tarif", cid, TARIFF_CHILD_MAX);
 
     if (s_matter_started) {
-        if (caps & MCAP_LINKY_PRICE) {
-            price_endpoint_init(cid);
-            tariff_endpoint_init(cid);
-        }
+        price_endpoint_init(cid);                     // toujours pose (#171)
+        if (caps & MCAP_LINKY_PRICE) tariff_endpoint_init(cid);
         if (caps & MCAP_GRID_CONDITIONS) grid_endpoint_init(cid);
     }
     ESP_LOGI(TAG, "Endpoint tarif %u (Electrical Energy Tariff) sous le compteur %u", cid, pid);
@@ -3158,8 +3161,11 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         if (profile ? (profile->zlinky && (profile->caps & MCAP_ENERGY)) : device_type == MATTER_DEV_ENERGY_METER) {
             linky_endpoint_init(new_ep_id, zigbee_ieee);
         }
-        if (!tariff_child && profile && (profile->caps & MCAP_LINKY_PRICE)) {
+        // CommodityPrice accompagne toujours Electrical Energy Tariff (#171)
+        if (!tariff_child && profile && (profile->caps & (MCAP_LINKY_PRICE | MCAP_GRID_CONDITIONS))) {
             price_endpoint_init(new_ep_id);
+        }
+        if (!tariff_child && profile && (profile->caps & MCAP_LINKY_PRICE)) {
             tariff_endpoint_init(new_ep_id);
         }
         if (!tariff_child && profile && (profile->caps & MCAP_GRID_CONDITIONS)) {
