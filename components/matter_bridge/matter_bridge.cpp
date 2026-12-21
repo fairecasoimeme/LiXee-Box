@@ -222,6 +222,40 @@ typedef struct {
 static grid_ep_t s_grid[GRID_MAX_EPS];
 static int s_grid_count = 0;
 
+// Endpoint enfant Electrical Energy Tariff (issue #167). Core spec S9.2.1 : un
+// seul device type Application (classe "simple") par endpoint, plus ses
+// sous-ensembles et des types "utility". Electrical Utility Meter (0x0511) et
+// Electrical Energy Tariff (0x0513) sont tous deux "simple", sans relation de
+// superset : sur l'EP ZLinky, le tarif (CommodityPrice, CommodityTariff,
+// ElectricalGridConditions) passe donc sur un endpoint enfant du compteur
+// (PartsList du parent). Les fonctions matter_bridge_report_* recoivent
+// toujours le numero du parent et le traduisent avec tariff_ep().
+#define TARIFF_CHILD_MAX 4
+typedef struct {
+    uint16_t parent;
+    uint16_t child;
+} tariff_child_t;
+static tariff_child_t s_tariff_children[TARIFF_CHILD_MAX];
+static int s_tariff_child_count = 0;
+
+/** Endpoint qui porte le tarif de ep : son enfant s'il en a un, sinon lui-meme. */
+static int tariff_ep(int ep)
+{
+    for (int i = 0; i < s_tariff_child_count; i++) {
+        if (s_tariff_children[i].parent == ep) return s_tariff_children[i].child;
+    }
+    return ep;
+}
+
+/** Inverse de tariff_ep() : le parent d'un endpoint enfant, sinon ep. */
+static int tariff_owner(int ep)
+{
+    for (int i = 0; i < s_tariff_child_count; i++) {
+        if (s_tariff_children[i].child == ep) return s_tariff_children[i].parent;
+    }
+    return ep;
+}
+
 // Instances AirQuality (capteurs de qualite de l'air), creees par
 // aq_endpoint_init() une fois l'endpoint actif : l'attribut AirQuality est
 // gere par l'Instance (interface d'acces), pas par esp_matter.
@@ -506,9 +540,11 @@ static esp_err_t matter_attribute_update_cb(attribute::callback_type_t type,
             }
         }
 
-        // Propager la commande vers le device Zigbee
+        // Propager la commande vers le device Zigbee. Endpoint tarif enfant
+        // (issue #167) : inconnu de matter_device_manager, qui refuserait
+        // l'ecriture (LocalGenerationAvailable) ; son compteur parent l'accepte.
         return matter_device_manager_handle_matter_command(
-            endpoint_id, cluster_id, attribute_id, val, sizeof(*val));
+            tariff_owner(endpoint_id), cluster_id, attribute_id, val, sizeof(*val));
     }
     return ESP_OK;
 }
@@ -890,7 +926,65 @@ static void add_electrical_clusters(endpoint_t *ep, bool with_power, bool with_e
     }
 }
 
-static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
+// Electrical Energy Tariff (0x0513) et ses clusters : sur l'endpoint ponte
+// lui-meme (paquet Intensite carbone seul), ou sur l'endpoint enfant d'un
+// compteur qui porte deja un autre device type Application (issue #167).
+static void add_tariff_clusters(endpoint_t *ep, uint32_t caps)
+{
+    endpoint::electrical_energy_tariff::config_t tariff_cfg;
+    endpoint::electrical_energy_tariff::add(ep, &tariff_cfg);
+    if (caps & MCAP_LINKY_PRICE) {
+        // Cluster standard CommodityPrice (0x0095).
+        // config.delegate laisse a nullptr : avec un delegate, esp_matter
+        // cree lui-meme l'Instance (CommodityPriceDelegateInitCB) sans la
+        // rendre accessible, alors qu'il faut l'appeler pour publier le prix
+        // (SetCurrentPrice). L'Instance est donc creee par
+        // price_endpoint_init() une fois l'endpoint actif.
+        cluster::commodity_price::config_t price_cfg;
+        cluster::commodity_price::create(ep, &price_cfg, CLUSTER_FLAG_SERVER);
+
+        // Cluster standard CommodityTariff (0x0700, issue #140) : calendrier
+        // tarifaire complet (abonnement HC/HP uniquement pour l'instant), en
+        // complement du prix ponctuel ci-dessus. Meme regle de delegate que
+        // CommodityPrice : l'Instance reelle est creee par tariff_endpoint_init()
+        // une fois l'endpoint actif, pour pouvoir la retrouver et la nourrir
+        // depuis matter_bridge_report_tariff_calendar().
+        cluster::commodity_tariff::config_t ctariff_cfg;
+        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id();
+        cluster::commodity_tariff::create(ep, &ctariff_cfg, CLUSTER_FLAG_SERVER);
+    }
+    if (caps & MCAP_GRID_CONDITIONS) {
+        // Electrical Grid Conditions (0x00A0), optionnel sur Electrical Energy
+        // Tariff : meme regle de delegate que CommodityPrice ; l'evenement
+        // CurrentConditionsChanged, emis a chaque mise a jour par l'Instance,
+        // n'est pas cree par esp_matter.
+        cluster::electrical_grid_conditions::config_t grid_cfg;
+        cluster_t *gc = cluster::electrical_grid_conditions::create(ep, &grid_cfg, CLUSTER_FLAG_SERVER);
+        if (gc) cluster::electrical_grid_conditions::event::create_current_conditions_changed(gc);
+    }
+}
+
+// Vrai si ep porte deja un device type Application (classe "simple") : tout
+// sauf les types "utility" poses sur un endpoint ponte (Core spec S9.2.1).
+static bool has_simple_app_device_type(endpoint_t *ep)
+{
+    const uint32_t utility[] = {
+        endpoint::bridged_node::get_device_type_id(),           // 0x0013
+        endpoint::power_source::get_device_type_id(),           // 0x0011
+        endpoint::electrical_sensor::get_device_type_id(),      // 0x0510
+    };
+    size_t n = endpoint::get_device_type_count(ep);
+    for (size_t i = 0; i < n; i++) {
+        uint32_t id; uint8_t ver;
+        if (endpoint::get_device_type_at_index(ep, i, id, ver) != ESP_OK) continue;
+        bool is_utility = false;
+        for (uint32_t u : utility) if (id == u) is_utility = true;
+        if (!is_utility) return true;
+    }
+    return false;
+}
+
+static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p, bool *tariff_child)
 {
     const uint32_t caps = p->caps;
 
@@ -932,43 +1026,6 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
     } else if (caps & MCAP_CONTACT) {
         endpoint::contact_sensor::config_t cfg;
         endpoint::contact_sensor::add(ep, &cfg);
-    }
-    if (caps & MCAP_LINKY_PRICE) {
-        // Cluster standard CommodityPrice (0x0095) et device type compose
-        // Electrical Energy Tariff (0x0513, superset d'Electrical Meter deja
-        // porte par cet EP) sur l'EP Linky.
-        // config.delegate laisse a nullptr : avec un delegate, esp_matter
-        // cree lui-meme l'Instance (CommodityPriceDelegateInitCB) sans la
-        // rendre accessible, alors qu'il faut l'appeler pour publier le prix
-        // (SetCurrentPrice). L'Instance est donc creee par
-        // price_endpoint_init() une fois l'endpoint actif.
-        endpoint::electrical_energy_tariff::config_t tariff_cfg;
-        endpoint::electrical_energy_tariff::add(ep, &tariff_cfg);
-        cluster::commodity_price::config_t price_cfg;
-        cluster::commodity_price::create(ep, &price_cfg, CLUSTER_FLAG_SERVER);
-
-        // Cluster standard CommodityTariff (0x0700, issue #140) : calendrier
-        // tarifaire complet (abonnement HC/HP uniquement pour l'instant), en
-        // complement du prix ponctuel ci-dessus. Meme regle de delegate que
-        // CommodityPrice : l'Instance reelle est creee par tariff_endpoint_init()
-        // une fois l'endpoint actif, pour pouvoir la retrouver et la nourrir
-        // depuis matter_bridge_report_tariff_calendar().
-        cluster::commodity_tariff::config_t ctariff_cfg;
-        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id();
-        cluster::commodity_tariff::create(ep, &ctariff_cfg, CLUSTER_FLAG_SERVER);
-    }
-    if (caps & MCAP_GRID_CONDITIONS) {
-        // Electrical Grid Conditions (0x00A0), optionnel sur Electrical Energy
-        // Tariff (0x0513) : meme regle de delegate que CommodityPrice ;
-        // l'evenement CurrentConditionsChanged, emis a chaque mise a jour par
-        // l'Instance, n'est pas cree par esp_matter.
-        if (!(caps & MCAP_LINKY_PRICE)) {
-            endpoint::electrical_energy_tariff::config_t tariff_cfg;
-            endpoint::electrical_energy_tariff::add(ep, &tariff_cfg);
-        }
-        cluster::electrical_grid_conditions::config_t grid_cfg;
-        cluster_t *gc = cluster::electrical_grid_conditions::create(ep, &grid_cfg, CLUSTER_FLAG_SERVER);
-        if (gc) cluster::electrical_grid_conditions::event::create_current_conditions_changed(gc);
     }
     if (caps & MCAP_AIR_QUALITY) {
         // Air Quality Sensor (0x002C) : cluster Air Quality obligatoire, un
@@ -1204,6 +1261,12 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p)
                           psc, nullable<uint32_t>(), nullable<uint32_t>(0), nullable<uint32_t>(UINT32_MAX - 1));
         }
     }
+    // En dernier : il faut connaitre les autres device types de l'endpoint
+    // (ZLinky : Electrical Utility Meter, voir add_linky_clusters)
+    if (caps & (MCAP_LINKY_PRICE | MCAP_GRID_CONDITIONS)) {
+        if (has_simple_app_device_type(ep)) *tariff_child = true;
+        else add_tariff_clusters(ep, caps);
+    }
     return ESP_OK;
 }
 
@@ -1360,7 +1423,9 @@ static void price_endpoint_init(uint16_t ep_id)
 }
 
 // LocalGenerationAvailable force par un controleur, par endpoint (issue #154)
-static void grid_lga_key(int ep, char *key, size_t n) { snprintf(key, n, "lga_%d", ep); }
+// Cle au numero du compteur parent : une valeur forcee avant l'endpoint enfant
+// (issue #167) reste valable.
+static void grid_lga_key(int ep, char *key, size_t n) { snprintf(key, n, "lga_%d", tariff_owner(ep)); }
 
 static int8_t grid_lga_load(int ep)
 {
@@ -1939,6 +2004,7 @@ out:
 
 static CommodityPrice::Instance *price_instance_for(int endpoint_id)
 {
+    endpoint_id = tariff_ep(endpoint_id);
     for (int i = 0; i < s_price_count; i++) {
         if (s_price_ep_ids[i] == endpoint_id) return s_price_instances[i];
     }
@@ -2082,6 +2148,7 @@ esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh
     bool held;
     if (!stack_lock(&held)) return ESP_FAIL;
     esp_err_t ret = ESP_ERR_NOT_FOUND;
+    endpoint_id = tariff_ep(endpoint_id);
     for (int i = 0; i < s_grid_count; i++) {
         grid_ep_t *g = &s_grid[i];
         if (g->ep != endpoint_id) continue;
@@ -2104,6 +2171,7 @@ esp_err_t matter_bridge_report_grid_carbon(int endpoint_id, int32_t gco2_per_kwh
 
 static LinkyTariffDelegate *tariff_delegate_for(int endpoint_id)
 {
+    endpoint_id = tariff_ep(endpoint_id);
     for (int i = 0; i < s_tariff_count; i++) {
         if (s_tariff_ep_ids[i] == endpoint_id) return s_tariff_delegates[i];
     }
@@ -2884,6 +2952,93 @@ bool matter_bridge_get_onboarding_codes(const char **qr_code, const char **manua
     return s_qr_code[0] != '\0' || s_manual_code[0] != '\0';
 }
 
+// ----------------------------------------------------------------------------
+// Endpoint enfant Electrical Energy Tariff (issue #167, voir s_tariff_children)
+// ----------------------------------------------------------------------------
+
+// Numero de l'enfant d'un demarrage precedent, garde en NVS au numero du
+// parent : un controleur identifie l'endpoint par son numero (meme regle que
+// zigate_devices_set_matter_endpoint pour le parent).
+static void tariff_child_key(uint16_t parent, char *key, size_t n) { snprintf(key, n, "tch_%u", parent); }
+
+static int tariff_child_load(uint16_t parent)
+{
+    nvs_handle_t h;
+    if (nvs_open("lx_matter", NVS_READONLY, &h) != ESP_OK) return -1;
+    char key[16];
+    tariff_child_key(parent, key, sizeof(key));
+    uint16_t v = 0;
+    esp_err_t e = nvs_get_u16(h, key, &v);
+    nvs_close(h);
+    return e == ESP_OK ? (int)v : -1;
+}
+
+static void tariff_child_save(uint16_t parent, uint16_t child)
+{
+    nvs_handle_t h;
+    if (nvs_open("lx_matter", NVS_READWRITE, &h) != ESP_OK) return;
+    char key[16];
+    tariff_child_key(parent, key, sizeof(key));
+    esp_err_t e = nvs_set_u16(h, key, child);
+    if (e == ESP_OK) nvs_commit(h);
+    else ESP_LOGW(TAG, "Endpoint tarif %u (parent %u) : NVS %s", child, parent, esp_err_to_name(e));
+    nvs_close(h);
+}
+
+// Cree l'endpoint enfant du compteur parent, verrou de la pile tenu. Active
+// tout de suite si la pile est demarree (le parent l'est deja).
+static endpoint_t *add_tariff_child(endpoint_t *parent, uint32_t caps, const char *label)
+{
+    const uint16_t pid = endpoint::get_id(parent);
+    const int pref = tariff_child_load(pid);
+    const uint8_t flags = ENDPOINT_FLAG_DESTROYABLE | ENDPOINT_FLAG_BRIDGE;
+    endpoint_t *c = NULL;
+    if (pref > 1 && s_matter_started) {
+        c = endpoint::resume(s_matter_node, flags, (uint16_t)pref, NULL);
+        if (!c) ESP_LOGW(TAG, "Endpoint tarif %d non repris, creation d'un nouvel endpoint", pref);
+    }
+    if (!c) c = endpoint::create(s_matter_node, flags, NULL);
+    if (!c) {
+        ESP_LOGE(TAG, "Endpoint tarif du compteur %u : creation impossible", pid);
+        return NULL;
+    }
+    cluster::descriptor::config_t dcfg;
+    if (!cluster::descriptor::create(c, &dcfg, CLUSTER_FLAG_SERVER)) {
+        endpoint::destroy(s_matter_node, c);
+        return NULL;
+    }
+    add_tariff_clusters(c, caps);
+    set_descriptor_tag(c, label);
+    set_parent_endpoint(c, parent);
+
+    const uint16_t cid = endpoint::get_id(c);
+    if (s_matter_started && endpoint::enable(c) != ESP_OK) {
+        ESP_LOGE(TAG, "Endpoint tarif %u : endpoint::enable() en echec", cid);
+        endpoint::destroy(s_matter_node, c);
+        tag_label_release(cid);
+        return NULL;
+    }
+    if (pref != (int)cid) tariff_child_save(pid, cid);
+
+    int slot = -1;
+    for (int i = 0; i < s_tariff_child_count; i++) {
+        if (s_tariff_children[i].parent == pid) slot = i;
+    }
+    if (slot < 0 && s_tariff_child_count < TARIFF_CHILD_MAX) slot = s_tariff_child_count++;
+    if (slot >= 0) s_tariff_children[slot] = { pid, cid };
+    else ESP_LOGW(TAG, "Endpoint tarif %u : plus de %d compteurs avec tarif", cid, TARIFF_CHILD_MAX);
+
+    if (s_matter_started) {
+        if (caps & MCAP_LINKY_PRICE) {
+            price_endpoint_init(cid);
+            tariff_endpoint_init(cid);
+        }
+        if (caps & MCAP_GRID_CONDITIONS) grid_endpoint_init(cid);
+    }
+    ESP_LOGI(TAG, "Endpoint tarif %u (Electrical Energy Tariff) sous le compteur %u", cid, pid);
+    return c;
+}
+
 static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_type,
                              const matter_profile_t *profile, const char *label, int preferred_ep,
                              const char *product = NULL);
@@ -2932,6 +3087,7 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
     endpoint::bridged_node::config_t bridged_config;
     const uint8_t flags = ENDPOINT_FLAG_DESTROYABLE | ENDPOINT_FLAG_BRIDGE;
     endpoint_t *ep = NULL;
+    bool tariff_child = false;
 
     // 1. Reprendre l'endpoint deja connu de ce device, sinon en creer un.
     //    Un controleur identifie l'appareil ponte par son endpoint : en changer
@@ -2958,7 +3114,7 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
 
     // 3. Ajouter les clusters : profil du template, a defaut type deduit du
     //    DeviceId Zigbee
-    err = profile ? add_profile_clusters(ep, profile) : add_device_type_clusters(ep, device_type);
+    err = profile ? add_profile_clusters(ep, profile, &tariff_child) : add_device_type_clusters(ep, device_type);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to add device type clusters");
         endpoint::destroy(s_matter_node, ep);
@@ -3002,11 +3158,11 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         if (profile ? (profile->zlinky && (profile->caps & MCAP_ENERGY)) : device_type == MATTER_DEV_ENERGY_METER) {
             linky_endpoint_init(new_ep_id, zigbee_ieee);
         }
-        if (profile && (profile->caps & MCAP_LINKY_PRICE)) {
+        if (!tariff_child && profile && (profile->caps & MCAP_LINKY_PRICE)) {
             price_endpoint_init(new_ep_id);
             tariff_endpoint_init(new_ep_id);
         }
-        if (profile && (profile->caps & MCAP_GRID_CONDITIONS)) {
+        if (!tariff_child && profile && (profile->caps & MCAP_GRID_CONDITIONS)) {
             grid_endpoint_init(new_ep_id);
         }
         if (profile && (profile->caps & MCAP_AIR_QUALITY)) {
@@ -3021,6 +3177,11 @@ static int add_endpoint_impl(uint64_t zigbee_ieee, matter_device_type_t device_t
         // deuxieme instance dont Init() echouerait (interface deja enregistree).
     }
 
+    // 7. Tarif du compteur sur un endpoint enfant (issue #167), apres le
+    //    parent : PartsList et activation suivent l'ordre parent -> enfant.
+    //    Un echec laisse le compteur expose, sans tarif.
+    if (tariff_child) add_tariff_child(ep, profile->caps, label);
+
     ret_ep = endpoint::get_id(ep);
     ESP_LOGI(TAG, "Created Matter bridged endpoint %d for Zigbee 0x%016llX (type=0x%04X)",
              ret_ep, zigbee_ieee, device_type);
@@ -3030,6 +3191,35 @@ out:
     return ret_ep;
 }
 
+// Verrou de la pile tenu
+static esp_err_t remove_endpoint_locked(int endpoint_id)
+{
+    endpoint_t *ep = endpoint::get(s_matter_node, endpoint_id);
+    if (!ep) return ESP_ERR_NOT_FOUND;
+    // Intensite carbone : l'Instance se desinscrit avant que l'endpoint
+    // disparaisse (paquet desinstalle), sa place sert au suivant
+    for (int i = 0; i < s_grid_count; i++) {
+        if (s_grid[i].ep != endpoint_id) continue;
+        delete s_grid[i].inst;
+        delete s_grid[i].delegate;
+        s_grid[i] = s_grid[--s_grid_count];
+        break;
+    }
+    for (int i = 0; i < s_aq_count; i++) {
+        if (s_aq[i].ep != endpoint_id) continue;
+        delete s_aq[i].inst;
+        s_aq[i] = s_aq[--s_aq_count];
+        break;
+    }
+    evse_release(endpoint_id);       // Instances EVSE desinscrites avant destroy
+    esp_err_t ret = endpoint::destroy(s_matter_node, ep);
+    if (ret == ESP_OK) {
+        tag_label_release((uint16_t)endpoint_id);   // apres destroy : plus de lecteur du Label
+        ESP_LOGI(TAG, "Removed Matter endpoint %d", endpoint_id);
+    }
+    return ret;
+}
+
 esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
 {
     if (!s_matter_node) return ESP_ERR_INVALID_STATE;
@@ -3037,31 +3227,15 @@ esp_err_t matter_bridge_remove_endpoint(int endpoint_id)
     bool held = false;
     if (s_matter_started && !stack_lock(&held)) return ESP_FAIL;
 
-    esp_err_t ret = ESP_ERR_NOT_FOUND;
-    endpoint_t *ep = endpoint::get(s_matter_node, endpoint_id);
-    if (ep) {
-        // Intensite carbone : l'Instance se desinscrit avant que l'endpoint
-        // disparaisse (paquet desinstalle), sa place sert au suivant
-        for (int i = 0; i < s_grid_count; i++) {
-            if (s_grid[i].ep != endpoint_id) continue;
-            delete s_grid[i].inst;
-            delete s_grid[i].delegate;
-            s_grid[i] = s_grid[--s_grid_count];
-            break;
-        }
-        for (int i = 0; i < s_aq_count; i++) {
-            if (s_aq[i].ep != endpoint_id) continue;
-            delete s_aq[i].inst;
-            s_aq[i] = s_aq[--s_aq_count];
-            break;
-        }
-        evse_release(endpoint_id);       // Instance EVSE desinscrites avant destroy
-        ret = endpoint::destroy(s_matter_node, ep);
-        if (ret == ESP_OK) {
-            tag_label_release((uint16_t)endpoint_id);   // apres destroy : plus de lecteur du Label
-            ESP_LOGI(TAG, "Removed Matter endpoint %d", endpoint_id);
-        }
+    // Endpoint tarif enfant (issue #167) : retire avant son parent. Son numero
+    // reste en NVS pour un endpoint recompose sur le meme numero.
+    for (int i = 0; i < s_tariff_child_count; i++) {
+        if (s_tariff_children[i].parent != endpoint_id) continue;
+        remove_endpoint_locked(s_tariff_children[i].child);
+        s_tariff_children[i] = s_tariff_children[--s_tariff_child_count];
+        break;
     }
+    esp_err_t ret = remove_endpoint_locked(endpoint_id);
 
     stack_unlock(held);
     return ret;
