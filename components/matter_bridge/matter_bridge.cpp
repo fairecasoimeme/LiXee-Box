@@ -56,6 +56,7 @@
 #include <lib/support/TimeUtils.h>
 #include <app/reporting/reporting.h>
 #include <app/server/Server.h>
+#include <app/InteractionModelEngine.h>
 #include <app/server/Dnssd.h>
 #include <esp_event.h>
 #include <esp_netif.h>
@@ -71,6 +72,7 @@
 #include <lib/support/DefaultStorageKeyAllocator.h>
 #include <platform/KeyValueStoreManager.h>
 #include "nvs.h"
+#include "nvs_flash.h"
 #include "esp_random.h"
 #include "sdkconfig.h"
 
@@ -2907,6 +2909,22 @@ esp_err_t matter_bridge_start(void)
         ESP_LOGE(TAG, "Code d'appairage propre indisponible : code de test du SDK");
     }
     esp_err_t ret = esp_matter::start(matter_app_event_cb);
+    if (ret == ESP_OK) {
+        // esp_matter::start() ignore le resultat de Server::Init() : un echec
+        // (NVS pleine : compteur de messages ou table des fabrics non
+        // ecrits) laisse le modele de donnees sans contexte, et la premiere
+        // mise a jour d'attribut plantait (Temporary_ReportAttributeChanged,
+        // pointeur nul) a chaque demarrage. Pile non utilisable : Matter
+        // reste arrete, la passerelle continue sans lui.
+        bool held;
+        stack_lock(&held);
+        bool dm_ok = chip::app::InteractionModelEngine::GetInstance()->GetDataModelProvider() != nullptr;
+        stack_unlock(held);
+        if (!dm_ok) {
+            ESP_LOGE(TAG, "Server::Init() a echoue (modele de donnees absent) : Matter non demarre");
+            ret = ESP_ERR_INVALID_STATE;
+        }
+    }
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "esp_matter::start() failed: %s", esp_err_to_name(ret));
     } else {
@@ -3571,6 +3589,173 @@ esp_err_t matter_bridge_remove_fabric(uint8_t index)
     // attendent d'y etre appeles
     CHIP_ERROR err = chip::DeviceLayer::PlatformMgr().ScheduleWork(remove_fabric_work, (intptr_t)index);
     return err == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL;
+}
+
+// ----------------------------------------------------------------------------
+// Retrait d'un controleur Matter arrete : directement dans CHIP_KVS
+// ----------------------------------------------------------------------------
+// NVS pleine : la pile ne demarre plus, et sans elle un controleur ne peut
+// plus etre retire pour faire de la place. On efface alors ce que
+// FabricTable::Delete et ses delegues auraient efface : les cles "f/<n>/..."
+// (certificats, cle d'operateur, metadonnees, droits d'acces, groupes et
+// jeux de cles), le numero dans la liste des fabrics (g/fidx) et le maillon
+// de la liste chainee des groupes (g/gfl, puis f/<x>/g de chaque fabric).
+
+#define KVS_NS          "CHIP_KVS"
+#define KVS_TLV_MAX     128
+#define KVS_FABRIC_KEYS 64
+
+static const chip::TLV::Tag kGflFirst = chip::TLV::ContextTag(1);   // g/gfl : premier fabric
+static const chip::TLV::Tag kGflCount = chip::TLV::ContextTag(2);   // g/gfl : nombre de fabrics
+static const chip::TLV::Tag kFgNext   = chip::TLV::ContextTag(7);   // f/<n>/g : fabric suivant
+static const chip::TLV::Tag kFidxList = chip::TLV::ContextTag(1);   // g/fidx : numeros des fabrics
+
+/** Entier non signe d'etiquette tag dans la structure TLV de la cle key. */
+static bool kvs_get_uint(nvs_handle_t h, const char *key, chip::TLV::Tag tag, uint16_t *out)
+{
+    uint8_t buf[KVS_TLV_MAX];
+    size_t len = sizeof(buf);
+    if (nvs_get_blob(h, key, buf, &len) != ESP_OK) return false;
+    chip::TLV::TLVReader r;
+    r.Init(buf, len);
+    chip::TLV::TLVType outer;
+    if (r.Next(chip::TLV::kTLVType_Structure, chip::TLV::AnonymousTag()) != CHIP_NO_ERROR ||
+        r.EnterContainer(outer) != CHIP_NO_ERROR) return false;
+    while (r.Next() == CHIP_NO_ERROR) {
+        if (r.GetTag() == tag) return r.Get(*out) == CHIP_NO_ERROR;
+    }
+    return false;
+}
+
+/**
+ * Recopie la structure TLV de la cle key en changeant des entiers (tags[i]
+ * -> vals[i]) et en retirant drop du tableau d'etiquette array_tag.
+ */
+static esp_err_t kvs_patch(nvs_handle_t h, const char *key, const chip::TLV::Tag *tags, const uint16_t *vals,
+                           int n, const chip::TLV::Tag *array_tag, uint8_t drop)
+{
+    uint8_t in[KVS_TLV_MAX], out[KVS_TLV_MAX];
+    size_t il = sizeof(in);
+    if (nvs_get_blob(h, key, in, &il) != ESP_OK) return ESP_ERR_NOT_FOUND;
+    chip::TLV::TLVReader r;
+    chip::TLV::TLVWriter w;
+    r.Init(in, il);
+    w.Init(out, sizeof(out));
+    chip::TLV::TLVType ro, wo;
+    if (r.Next(chip::TLV::kTLVType_Structure, chip::TLV::AnonymousTag()) != CHIP_NO_ERROR ||
+        r.EnterContainer(ro) != CHIP_NO_ERROR ||
+        w.StartContainer(chip::TLV::AnonymousTag(), chip::TLV::kTLVType_Structure, wo) != CHIP_NO_ERROR)
+        return ESP_FAIL;
+    CHIP_ERROR err;
+    while ((err = r.Next()) == CHIP_NO_ERROR) {
+        const chip::TLV::Tag tag = r.GetTag();
+        int k = 0;
+        while (k < n && tags[k] != tag) k++;
+        if (k < n) {
+            err = w.Put(tag, vals[k]);
+        } else if (array_tag && tag == *array_tag && r.GetType() == chip::TLV::kTLVType_Array) {
+            chip::TLV::TLVType ra, wa;
+            if (r.EnterContainer(ra) != CHIP_NO_ERROR || w.StartContainer(tag, chip::TLV::kTLVType_Array, wa) != CHIP_NO_ERROR)
+                return ESP_FAIL;
+            while ((err = r.Next()) == CHIP_NO_ERROR) {
+                uint8_t v;
+                if (r.Get(v) == CHIP_NO_ERROR && v == drop) continue;
+                if (w.CopyElement(r) != CHIP_NO_ERROR) return ESP_FAIL;
+            }
+            if (err != CHIP_END_OF_TLV || r.ExitContainer(ra) != CHIP_NO_ERROR || w.EndContainer(wa) != CHIP_NO_ERROR)
+                return ESP_FAIL;
+            err = CHIP_NO_ERROR;
+        } else {
+            err = w.CopyElement(r);
+        }
+        if (err != CHIP_NO_ERROR) return ESP_FAIL;
+    }
+    if (err != CHIP_END_OF_TLV || r.ExitContainer(ro) != CHIP_NO_ERROR ||
+        w.EndContainer(wo) != CHIP_NO_ERROR || w.Finalize() != CHIP_NO_ERROR)
+        return ESP_FAIL;
+    return nvs_set_blob(h, key, out, w.GetLengthWritten());
+}
+
+/** Retire index de la liste chainee des groupes (GroupDataProviderImpl). */
+static esp_err_t kvs_unlink_group_fabric(nvs_handle_t h, uint8_t index, uint16_t next_of_index)
+{
+    uint16_t first = 0, count = 0;
+    if (!kvs_get_uint(h, "g/gfl", kGflFirst, &first) || !kvs_get_uint(h, "g/gfl", kGflCount, &count))
+        return ESP_ERR_NOT_FOUND;
+    if (count == 0) return ESP_ERR_NOT_FOUND;
+    uint16_t new_count = (uint16_t)(count - 1);
+    if (first == index) {
+        const chip::TLV::Tag t[2] = { kGflFirst, kGflCount };
+        const uint16_t v[2] = { next_of_index, new_count };
+        return kvs_patch(h, "g/gfl", t, v, 2, NULL, 0);
+    }
+    uint16_t cur = first;
+    for (uint16_t i = 0; i < count; i++) {
+        char key[16];
+        snprintf(key, sizeof(key), "f/%x/g", (unsigned)cur);
+        uint16_t nx = 0;
+        if (!kvs_get_uint(h, key, kFgNext, &nx)) return ESP_ERR_NOT_FOUND;
+        if (nx == index) {
+            esp_err_t e = kvs_patch(h, key, &kFgNext, &next_of_index, 1, NULL, 0);
+            if (e != ESP_OK) return e;
+            return kvs_patch(h, "g/gfl", &kGflCount, &new_count, 1, NULL, 0);
+        }
+        cur = nx;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t matter_bridge_remove_fabric_offline(uint8_t index, int *erased)
+{
+    if (erased) *erased = 0;
+    if (s_matter_started) return ESP_ERR_INVALID_STATE;     // pile active : matter_bridge_remove_fabric()
+    if (!chip::IsValidFabricIndex(index)) return ESP_ERR_NOT_FOUND;
+
+    char prefix[8];
+    int plen = snprintf(prefix, sizeof(prefix), "f/%x/", (unsigned)index);
+    char (*keys)[NVS_KEY_NAME_MAX_SIZE] = (char (*)[NVS_KEY_NAME_MAX_SIZE])calloc(KVS_FABRIC_KEYS, NVS_KEY_NAME_MAX_SIZE);
+    if (!keys) return ESP_ERR_NO_MEM;
+    int nk = 0;
+    nvs_iterator_t it = NULL;
+    esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, KVS_NS, NVS_TYPE_ANY, &it);
+    while (res == ESP_OK && nk < KVS_FABRIC_KEYS) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        if (!strncmp(info.key, prefix, plen)) strlcpy(keys[nk++], info.key, NVS_KEY_NAME_MAX_SIZE);
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+
+    nvs_handle_t h;
+    if (nvs_open(KVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        free(keys);
+        return ESP_FAIL;
+    }
+    // Le maillon suivant des groupes est lu avant d'effacer f/<n>/g
+    char gkey[16];
+    snprintf(gkey, sizeof(gkey), "f/%x/g", (unsigned)index);
+    uint16_t next_of_index = 0;
+    bool in_groups = kvs_get_uint(h, gkey, kFgNext, &next_of_index);
+
+    // Effacement d'abord : la NVS pleine retrouve de la place pour reecrire
+    // les listes. Un numero reste dans g/fidx sans ses cles est ignore par
+    // FabricTable au demarrage.
+    for (int i = 0; i < nk; i++) {
+        if (nvs_erase_key(h, keys[i]) == ESP_OK && erased) (*erased)++;
+    }
+    free(keys);
+
+    esp_err_t e = kvs_patch(h, "g/fidx", NULL, NULL, 0, &kFidxList, index);
+    if (e != ESP_OK) ESP_LOGW(TAG, "g/fidx non mis a jour (%s)", esp_err_to_name(e));
+    if (in_groups) {
+        esp_err_t g = kvs_unlink_group_fabric(h, index, next_of_index);
+        if (g != ESP_OK) ESP_LOGW(TAG, "g/gfl non mis a jour (%s)", esp_err_to_name(g));
+    }
+    nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGW(TAG, "Controleur %u retire de la NVS, Matter arrete (%d cles)", (unsigned)index, erased ? *erased : -1);
+    if (nk == 0) return ESP_ERR_NOT_FOUND;
+    return e == ESP_OK || e == ESP_ERR_NOT_FOUND ? ESP_OK : e;
 }
 
 esp_err_t matter_bridge_open_commissioning_window(uint16_t seconds)
