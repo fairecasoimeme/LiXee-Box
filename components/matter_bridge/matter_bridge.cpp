@@ -1427,6 +1427,25 @@ static void price_endpoint_init(uint16_t ep_id)
     }
 }
 
+/** Libere l'Instance CommodityPrice d'un endpoint (verrou de la pile tenu,
+ *  avant destroy). Le destructeur la desinscrit (AttributeAccess + commandes) ;
+ *  le dernier emplacement prend la place rendue (issue #173). */
+static void price_release(int ep)
+{
+    for (int i = 0; i < s_price_count; i++) {
+        if (s_price_ep_ids[i] != ep) continue;
+        delete s_price_instances[i];
+        delete s_price_delegates[i];
+        int last = --s_price_count;
+        s_price_instances[i] = s_price_instances[last];
+        s_price_delegates[i] = s_price_delegates[last];
+        s_price_ep_ids[i]    = s_price_ep_ids[last];
+        s_price_instances[last] = nullptr;
+        s_price_delegates[last] = nullptr;
+        return;
+    }
+}
+
 // LocalGenerationAvailable force par un controleur, par endpoint (issue #154)
 // Cle au numero du compteur parent : une valeur forcee avant l'endpoint enfant
 // (issue #167) reste valable.
@@ -1680,7 +1699,29 @@ static void tariff_endpoint_init(uint16_t ep_id)
         s_tariff_delegates[s_tariff_count] = delegate;
         s_tariff_instances[s_tariff_count] = inst;
         s_tariff_ep_ids[s_tariff_count] = ep_id;
+        s_tariff_committed[s_tariff_count] = false;
         s_tariff_count++;
+    }
+}
+
+/** Meme principe que price_release(), pour CommodityTariff (issue #173).
+ *  L'Instance est detruite avant le Delegate : son contexte d'attributs
+ *  pointe sur les donnees du Delegate. */
+static void tariff_release(int ep)
+{
+    for (int i = 0; i < s_tariff_count; i++) {
+        if (s_tariff_ep_ids[i] != ep) continue;
+        delete s_tariff_instances[i];
+        delete s_tariff_delegates[i];
+        int last = --s_tariff_count;
+        s_tariff_instances[i] = s_tariff_instances[last];
+        s_tariff_delegates[i] = s_tariff_delegates[last];
+        s_tariff_ep_ids[i]    = s_tariff_ep_ids[last];
+        s_tariff_committed[i] = s_tariff_committed[last];
+        s_tariff_instances[last] = nullptr;
+        s_tariff_delegates[last] = nullptr;
+        s_tariff_committed[last] = false;
+        return;
     }
 }
 
@@ -1743,9 +1784,8 @@ static energy_state_t *energy_state_for(int endpoint_id)
 // Matter 1.5 : identification du compteur et index par tarif (ZLinky)
 //
 // Clusters provisoires de Matter 1.5 (Meter Identification 0x0B06, Commodity
-// Metering 0x0B07) sur l'endpoint compteur d'un ZLinky. Les instances restent
-// enregistrees pour la duree du programme : un endpoint retire puis remis
-// (meme numero) reprend la sienne.
+// Metering 0x0B07) sur l'endpoint compteur d'un ZLinky. Les instances sont
+// liberees avec l'endpoint (linky_release, issue #173) et recreees s'il revient.
 // ============================================================================
 
 typedef struct {
@@ -1778,7 +1818,9 @@ typedef struct {
     int64_t power_va;
 } linky_info_t;
 
-// Les entrees ne sont qu'ajoutees, sous le verrou de la pile
+// Entrees ajoutees et retirees sous le verrou de la pile. Une lecture hors
+// verrou (matter_bridge_report_energy_index) ne garde que l'ieee, reverifie
+// une fois le verrou pris.
 static linky_state_t *linky_state_for(int endpoint_id)
 {
     for (int i = 0; i < s_linky_count; i++) {
@@ -1820,6 +1862,21 @@ static void linky_endpoint_init(uint16_t ep_id, uint64_t ieee)
     }
     ls->ieee    = ieee;
     ls->cm_mask = 0;   // republier les index au prochain rapport
+}
+
+/** Libere MeterIdentification et CommodityMetering d'un endpoint (verrou de
+ *  la pile tenu, avant destroy). Les destructeurs les desinscrivent ; le
+ *  dernier emplacement prend la place rendue (issue #173). */
+static void linky_release(int ep)
+{
+    for (int i = 0; i < s_linky_count; i++) {
+        if (s_linky[i].endpoint_id != ep) continue;
+        delete s_linky[i].mi;
+        delete s_linky[i].cm;
+        s_linky[i] = s_linky[--s_linky_count];
+        memset(&s_linky[s_linky_count], 0, sizeof(s_linky[0]));
+        return;
+    }
 }
 
 static bool dd_hex_num(uint64_t ieee, uint16_t cl, uint16_t at, int64_t *out)
@@ -1960,8 +2017,9 @@ esp_err_t matter_bridge_report_energy_index(int endpoint_id, uint16_t attr_id, u
     }
 
     if (linky_ieee) {
+        // ls0 a ete lu hors verrou : l'entree a pu etre retiree ou remplacee
         linky_state_t *ls = linky_state_for(endpoint_id);
-        if (ls) linky_apply(ls, &li, st);
+        if (ls && ls->ieee == linky_ieee) linky_apply(ls, &li, st);
     }
 
     {
@@ -3218,6 +3276,9 @@ static esp_err_t remove_endpoint_locked(int endpoint_id)
         break;
     }
     evse_release(endpoint_id);       // Instances EVSE desinscrites avant destroy
+    price_release(endpoint_id);      // idem prix, tarif et compteur (issue #173)
+    tariff_release(endpoint_id);
+    linky_release(endpoint_id);
     esp_err_t ret = endpoint::destroy(s_matter_node, ep);
     if (ret == ESP_OK) {
         tag_label_release((uint16_t)endpoint_id);   // apres destroy : plus de lecteur du Label
