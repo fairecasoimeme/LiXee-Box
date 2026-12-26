@@ -20,6 +20,9 @@
 - **ZLinky conforme à la spec (#167, PR #168 de lboue)** : le prix, le calendrier tarifaire et l'intensité carbone passent sur un endpoint enfant du compteur (Electrical Energy Tariff), un seul type d'appareil principal par endpoint. Home Assistant recrée une fois les entités prix, tarif et intensité carbone ; puissance et énergie ne bougent pas
 - **Intensité carbone sans ZLinky conforme à la spec (#171)** : l'endpoint du paquet Intensité carbone seul (Electrical Energy Tariff) porte aussi le cluster CommodityPrice, exigé par ce type d'appareil. Sans ZLinky, la période tarifaire en cours est inconnue : le prix courant reste vide (null), et un contrôleur peut afficher une entité prix sans valeur
 
+### Appareils IP
+- **Différence de deux valeurs (#160)** : `"json_sub"` dans un modèle soustrait une seconde valeur de la même réponse. Sert à la puissance nette d'une batterie (charge depuis le réseau moins sortie vers la maison), positive en charge et négative quand elle alimente la maison, comme l'attend Matter
+
 ### Zigbee
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
 
