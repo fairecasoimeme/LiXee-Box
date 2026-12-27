@@ -2406,20 +2406,24 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         periods[1].dayEntryIDs = chip::app::DataModel::List<const uint32_t>(hpEntryIDs, (size_t)hpCount);
         periods[1].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(&hpComponentId, 1);
 
-        // 1 DayPattern (tous les jours), 1 CalendarPeriod (depuis maintenant).
+        // 1 DayPattern (tous les jours), 1 CalendarPeriod (sans date de debut).
         uint32_t patternId = 1;
         DayPatternStruct::Type pattern;
         pattern.dayPatternID = patternId;
         pattern.daysOfWeek = chip::BitMask<CommodityTariff::DayPatternDayOfWeekBitmap>(CommodityTariffConsts::kFullWeekMask);
         pattern.dayEntryIDs = chip::app::DataModel::List<const uint32_t>(allEntryIDs, (size_t)outCount);
 
-        uint32_t chip_epoch = 0;
-        if (now < 1577836800 /* 2020-01-01 */ || !chip::UnixEpochToChipEpochTime((uint32_t)now, chip_epoch)) {
+        if (now < 1577836800 /* 2020-01-01 */) {     // heure pas encore synchronisee
             ret = ESP_ERR_INVALID_STATE;
             goto out;
         }
         CalendarPeriodStruct::Type period;
-        period.startDate.SetNonNull(chip_epoch);
+        // StartDate = 0 et startDate null : le calendrier vaut tous les jours.
+        // Avec une date, FindDay() du SDK ne retient la periode que le jour
+        // UTC de cette date : CurrentDay et CurrentDayEntry restaient figes
+        // des le lendemain et NextDay toujours null (issue #176,
+        // connectedhomeip#75753).
+        period.startDate.SetNull();
         period.dayPatternIDs = chip::app::DataModel::List<const uint32_t>(&patternId, 1);
 
         TariffInformationStruct::Type info;
@@ -2449,7 +2453,7 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         note_err(commit_tariff_attr(*delegate, Delegate::kTariffUnit, unitVal));
 
         chip::app::DataModel::Nullable<uint32_t> startDateVal;
-        startDateVal.SetNonNull(chip_epoch);
+        startDateVal.SetNonNull(0);
         note_err(commit_tariff_attr(*delegate, Delegate::kStartDate, startDateVal));
 
         chip::app::DataModel::Nullable<chip::app::DataModel::List<DayEntryStruct::Type>> entriesVal;
