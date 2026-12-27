@@ -192,12 +192,20 @@ esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality);
  * @param hc_price       Prix EUR/kWh en Heures Creuses
  * @param hp_price       Prix EUR/kWh en Heures Pleines
  * @param hc_now         Vrai si la periode en cours (a l'appel) est HC
+ * @param subscribed_va  Puissance souscrite en VA (feature PowerThreshold),
+ *                       0 si inconnue (champ PowerThreshold omis)
  * @return ESP_ERR_NOT_FOUND si l'EP n'a pas le cluster, ESP_ERR_INVALID_ARG
  *         si count est invalide
  */
 esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *transitions,
                                                int count, double hc_price, double hp_price,
-                                               bool hc_now);
+                                               bool hc_now, int64_t subscribed_va);
+
+/**
+ * Puissance souscrite d'un Linky (VA), lue dans les dernieres valeurs connues
+ * du ZLinky ; 0 si inconnue. Meme valeur que MeterIdentification.PowerThreshold.
+ */
+int64_t matter_bridge_linky_subscribed_va(uint64_t ieee);
 
 /**
  * Fait avancer CurrentDay/NextDay/CurrentDayEntry/NextDayEntry de chaque
