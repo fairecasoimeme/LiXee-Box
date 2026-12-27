@@ -985,8 +985,24 @@ typedef struct {
     int16_t transitions[8];
     double hc_price, hp_price;
     int utc_offset_min;
+    bool first_is_hc;          // periode a 00:00 locale (true = HC)
 } tariff_sig_t;
 static tariff_sig_t s_tariff_sig[MATTER_BRIDGE_MAX_ENDPOINTS];
+
+// Vrai si un nombre impair de bascules est passe depuis 00:00 locale : la
+// periode en cours est alors l'inverse de celle de 00:00.
+static bool tariff_flipped_since_midnight(const int16_t *tr, int count)
+{
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    int minute = lt.tm_hour * 60 + lt.tm_min;
+    bool flipped = false;
+    for (int i = 0; i < count; i++) {
+        if (tr[i] <= minute) flipped = !flipped;
+    }
+    return flipped;
+}
 
 // Decalage local - UTC courant, en minutes (tient compte de l'heure
 // ete/hiver). Inclus dans la signature pour forcer la reconstruction du
@@ -1019,7 +1035,7 @@ static bool tariff_sig_matches(int idx, const int16_t *tr, int count, double hc_
 }
 
 static void tariff_sig_store(int idx, const int16_t *tr, int count, double hc_price, double hp_price,
-                             int utc_offset_min)
+                             int utc_offset_min, bool first_is_hc)
 {
     tariff_sig_t &sig = s_tariff_sig[idx];
     sig.valid = true;
@@ -1028,6 +1044,7 @@ static void tariff_sig_store(int idx, const int16_t *tr, int count, double hc_pr
     sig.hc_price = hc_price;
     sig.hp_price = hp_price;
     sig.utc_offset_min = utc_offset_min;
+    sig.first_is_hc = first_is_hc;
 }
 
 static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping_t *m)
@@ -1041,6 +1058,7 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
     int16_t transitions[8];
     int count = power_stats_transitions(transitions, 8);
     if (count < 2) return;      // pas encore assez de bascules observees
+    bool kept = false;
     if (count & 1) {
         // Une bascule manque (horaire deplace, pas encore confirme) : HC et HP
         // ne s'alternent plus, le pont refuserait tout le calendrier. Garder
@@ -1048,6 +1066,7 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
         // en attendant.
         const tariff_sig_t &sig = s_tariff_sig[mapping_idx];
         if (!sig.valid) return;
+        kept = true;
         count = sig.count;
         memcpy(transitions, sig.transitions, sizeof(transitions));
     }
@@ -1057,14 +1076,20 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
     int utc_offset_min = current_utc_offset_min();
     if (tariff_sig_matches(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min)) return;
 
-    bool hc_now = energy_tariff_current_index() == 256;
+    // L'alternance HC/HP est deduite de la periode en cours. Avec des horaires
+    // gardes, le compteur peut etre dans une plage qui n'existe plus : toute la
+    // journee serait inversee. Reprendre alors l'ordre deja publie.
+    bool flipped = tariff_flipped_since_midnight(transitions, count);
+    bool first_is_hc = kept ? s_tariff_sig[mapping_idx].first_is_hc
+                            : (energy_tariff_current_index() == 256) != flipped;
+    bool hc_now = first_is_hc != flipped;
     esp_err_t err = matter_bridge_report_tariff_calendar(m->matter_endpoint, transitions, count,
                                                           hc_price, hp_price, hc_now);
     // Ne memorise la signature que si la publication a reussi : sinon (heure
     // pas encore synchronisee, endpoint pas pret...) rien ne serait republie
     // avant la prochaine bascule, cf. revue PR #140.
     if (err == ESP_OK) {
-        tariff_sig_store(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min);
+        tariff_sig_store(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min, first_is_hc);
     }
 }
 
