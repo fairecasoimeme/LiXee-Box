@@ -23,6 +23,7 @@
 
 ### Zigbee
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
+- **Puissance divisée par 256 en MQTT (#182)** : la puissance instantanée (0702/0x0400) des NodOn SIN-4-FP-21, et de tout appareil qui l'envoie sur 24 bits, est juste en MQTT. L'interface, l'API, l'historique et Matter n'étaient pas touchés
 
 ### Bornes OCPP
 - **Courant et circuit** (Régler, dans la page Bornes) : calibre du disjoncteur de la borne, courant min et max. Le curseur, les règles et les assistants IA restent entre le min et le max (6 et 32 A par défaut) ; 0 A (pause) reste possible

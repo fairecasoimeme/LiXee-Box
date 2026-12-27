@@ -191,9 +191,12 @@ static inline bool zcl_to_int64(const uint8_t *data, int len,
     }
     if (len < w) return false;
 
+    // La ZiGate envoie les int24 et uint24 sur 4 octets, l'octet en trop
+    // devant : la valeur est dans les w DERNIERS octets (issue #182)
+    const uint8_t *p = zcl_type_width(zcl_type) ? data + (len - w) : data;
     uint64_t v = 0;
     for (int i = 0; i < w; i++) {
-        v = (v << 8) | data[i];
+        v = (v << 8) | p[i];
     }
 
     // Extension de signe sur la largeur du type (jamais 8 octets ici, donc
