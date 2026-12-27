@@ -1041,6 +1041,16 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
     int16_t transitions[8];
     int count = power_stats_transitions(transitions, 8);
     if (count < 2) return;      // pas encore assez de bascules observees
+    if (count & 1) {
+        // Une bascule manque (horaire deplace, pas encore confirme) : HC et HP
+        // ne s'alternent plus, le pont refuserait tout le calendrier. Garder
+        // les derniers horaires publies, pour que les prix restent a jour
+        // en attendant.
+        const tariff_sig_t &sig = s_tariff_sig[mapping_idx];
+        if (!sig.valid) return;
+        count = sig.count;
+        memcpy(transitions, sig.transitions, sizeof(transitions));
+    }
 
     double hc_price = energy_tariff_price_for_index(256);
     double hp_price = energy_tariff_price_for_index(258);
