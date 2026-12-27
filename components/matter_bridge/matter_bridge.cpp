@@ -949,7 +949,8 @@ static void add_tariff_clusters(endpoint_t *ep, uint32_t caps)
         // une fois l'endpoint actif, pour pouvoir la retrouver et la nourrir
         // depuis matter_bridge_report_tariff_calendar().
         cluster::commodity_tariff::config_t ctariff_cfg;
-        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id();
+        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id() |
+                                    cluster::commodity_tariff::feature::auxiliary_load::get_id();
         cluster::commodity_tariff::create(ep, &ctariff_cfg, CLUSTER_FLAG_SERVER);
     }
     if (caps & MCAP_GRID_CONDITIONS) {
@@ -1648,7 +1649,8 @@ static void tariff_endpoint_init(uint16_t ep_id)
 
     LinkyTariffDelegate *delegate = new LinkyTariffDelegate();
     chip::BitMask<CommodityTariff::Feature, uint32_t> features(
-        static_cast<uint32_t>(CommodityTariff::Feature::kPricing));
+        static_cast<uint32_t>(CommodityTariff::Feature::kPricing) |
+        static_cast<uint32_t>(CommodityTariff::Feature::kAuxiliaryLoad));
     CommodityTariff::Instance *inst = new CommodityTariff::Instance(
         (chip::EndpointId)ep_id, *delegate, features);
     if (inst->Init() != CHIP_NO_ERROR) {
@@ -2408,6 +2410,17 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         components[1].threshold.SetNull();
         components[1].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
             chip::CharSpan::fromCharString("Heures Pleines")));
+
+        // Contact sec du Linky (feature AuxiliaryLoad, issue #179) : etat
+        // deduit du tarif, ferme en HC et ouvert en HP. L'etat reel du contact
+        // (STGE) depend de la programmation du fournisseur et peut differer.
+        for (int i = 0; i < 2; i++) {
+            AuxiliaryLoadSwitchSettingsStruct::Type aux;
+            aux.number = 1;
+            aux.requiredState = (i == 0) ? CommodityTariff::AuxiliaryLoadSettingEnum::kOn
+                                         : CommodityTariff::AuxiliaryLoadSettingEnum::kOff;
+            components[i].auxiliaryLoad = chip::MakeOptional(aux);
+        }
 
         // 2 TariffPeriods (lien DayEntries <-> TariffComponent).
         // Identifiants calcules une fois les composantes remplies.
