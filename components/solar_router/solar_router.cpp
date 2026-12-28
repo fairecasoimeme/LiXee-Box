@@ -881,8 +881,23 @@ static void router_task(void *arg)
             tick_locked(now, dt);
             if (now - s_last_save > SAVE_EVERY_US) save_day_locked();
         }
+        const bool stop = !s_cfg.enabled;
+        if (stop) s_task = NULL;                    // sous verrou : task_start_locked() peut en creer une autre
         unlock();
+        if (stop) break;
     }
+    ESP_LOGI(TAG, "Routeur arrete : tache terminee");
+    vTaskDelete(NULL);
+}
+
+/** Tache creee seulement quand le routeur est actif (4,4 Ko de RAM interne : elle ecrit en flash). */
+static bool task_start_locked(void)
+{
+    if (s_task) return true;
+    if (xTaskCreate(router_task, "router", 4096, NULL, 3, &s_task) == pdPASS) return true;
+    s_task = NULL;
+    ESP_LOGE(TAG, "Tache impossible a creer (RAM interne)");
+    return false;
 }
 
 // ----------------------------------------------------------------------------
@@ -910,9 +925,10 @@ esp_err_t solar_router_init(void)
     else parse_cfg(NULL, &s_cfg, NULL, 0);
     load_day_locked();
     s_last_save = now_us();
+    const bool ok = !s_cfg.enabled || task_start_locked();
     unlock();
     cJSON_Delete(j);
-    if (!s_task && xTaskCreate(router_task, "router", 4096, NULL, 3, &s_task) != pdPASS) return ESP_ERR_NO_MEM;
+    if (!ok) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "Routeur solaire %s, %d charge(s)", s_cfg.enabled ? "actif" : "inactif", s_cfg.n);
     return ESP_OK;
 }
@@ -935,6 +951,7 @@ esp_err_t solar_router_set_enabled(bool on)
 {
     if (!s_mx) return ESP_ERR_INVALID_STATE;
     lock();
+    if (on && !task_start_locked()) { unlock(); return ESP_ERR_NO_MEM; }
     if (s_cfg.enabled && !on) all_off_locked("routeur arrete");
     if (s_cfg.charger_on && s_cfg.enabled != on) charger_mode(s_cfg.charger, on);
     s_cfg.enabled = on;
@@ -974,6 +991,13 @@ esp_err_t solar_router_save(const cJSON *in, char *msg, size_t len)
         }
     }
     lock();
+    if (c->enabled && !task_start_locked()) {
+        unlock();
+        free(c);
+        free(rt);
+        strlcpy(msg, "Mémoire insuffisante pour démarrer le routeur", len);
+        return ESP_ERR_NO_MEM;
+    }
     // Etat et compteurs repris par appareil ; une charge retiree et allumee est coupee
     int64_t now = now_us();
     for (int k = 0; k < s_cfg.n; k++) {

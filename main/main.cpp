@@ -2337,6 +2337,7 @@ extern "C" void app_main(void)
         // Notifications : verifications d'alertes, ecriture differee en flash
         notifications_tick();
         zigate_health_tick();       // ZiGate muette : verdict, relance (#125)
+        delestage_idle_tick();      // sans palier : moyenne sur 1 min tenue ici (pas de tache)
         onoff_history_tick();       // minutes allumees des prises, ecriture differee
 
         // Heure memorisee chaque heure : repli au demarrage sans NTP

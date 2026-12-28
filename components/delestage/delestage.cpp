@@ -85,6 +85,7 @@ static uint32_t s_step_upd_s;               // dernier palier (s depuis le demar
 static bool    s_evse_pending;              // bornes a reprendre (OCPP demarre apres)
 static volatile bool s_restore_req;
 static SemaphoreHandle_t s_mx;
+static TaskHandle_t s_task;                 // NULL : aucun palier, tache non creee
 
 static log_t   s_log[DL_LOG_MAX];
 static int     s_nlog;
@@ -680,19 +681,23 @@ static bool meter_overload(const energy_live_t *L, uint32_t *upd)
 // Boucle
 // ----------------------------------------------------------------------------
 
+/** Echantillon de la seconde (inconnu si le ZLinky ne remonte plus). */
+static void sample_locked(const energy_live_t *L, bool ok)
+{
+    int32_t *s = s_samp[s_samp_pos];
+    s_samp_pos = (s_samp_pos + 1) % AVG_SLOTS;
+    s[0] = ok ? L->total_va : -1;
+    for (int p = 0; p < 3; p++) s[p + 1] = (ok && L->has_phase[p]) ? L->phase_va[p] : -1;
+}
+
 static void tick(void)
 {
     energy_live_t L;
     bool live = energy_service_get_live(&L) && L.valid;
-
-    // Echantillon de la seconde (inconnu si le ZLinky ne remonte plus)
-    int32_t *s = s_samp[s_samp_pos];
-    s_samp_pos = (s_samp_pos + 1) % AVG_SLOTS;
     bool ok = live && L.connected;
-    s[0] = ok ? L.total_va : -1;
-    for (int p = 0; p < 3; p++) s[p + 1] = (ok && L.has_phase[p]) ? L.phase_va[p] : -1;
 
     lock();
+    sample_locked(&L, ok);
     if (s_evse_pending && ocpp_ready()) {
         // Delestage repris au demarrage : limite des bornes redonnee a la
         // passerelle OCPP, qui l'envoie a la reconnexion de chaque borne
@@ -782,7 +787,34 @@ static void delestage_task(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         tick();
+        lock();
+        const bool stop = s_ntier == 0 && !s_active;
+        if (stop) s_task = NULL;                    // sous verrou : task_start_locked() peut en creer une autre
+        unlock();
+        if (stop) break;
     }
+    ESP_LOGI(TAG, "Aucun palier : tache terminee");
+    vTaskDelete(NULL);
+}
+
+/** Tache creee seulement s'il y a des paliers. Pile en RAM interne (4,4 Ko) : elle ecrit l'etat en flash. */
+static bool task_start_locked(void)
+{
+    if (s_task) return true;
+    if (xTaskCreate(delestage_task, "delestage", 4096, NULL, 4, &s_task) == pdPASS) return true;
+    s_task = NULL;
+    ESP_LOGE(TAG, "Tache impossible a creer (RAM interne)");
+    return false;
+}
+
+void delestage_idle_tick(void)
+{
+    if (!s_mx) return;
+    energy_live_t L;
+    bool ok = energy_service_get_live(&L) && L.valid && L.connected;
+    lock();
+    if (!s_task) sample_locked(&L, ok);
+    unlock();
 }
 
 esp_err_t delestage_init(void)
@@ -800,9 +832,10 @@ esp_err_t delestage_init(void)
         if (s_tier[i].type == TT_THERMO) thermo_apply(&s_tier[i], s_tier[i].mode);
         if (s_tier[i].type == TT_EVSE) s_evse_pending = true;    // OCPP pas encore demarre
     }
-    // Pile en RAM interne : la tache ecrit l'etat en flash
-    if (xTaskCreate(delestage_task, "delestage", 4096, NULL, 4, NULL) != pdPASS) return ESP_ERR_NO_MEM;
-    return ESP_OK;
+    lock();
+    const bool ok = (s_ntier == 0 && !s_active) || task_start_locked();
+    unlock();
+    return ok ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 bool delestage_is_active(void)
@@ -901,6 +934,12 @@ esp_err_t delestage_save_config(const cJSON *cfg, char *msg, size_t len)
             n++;
         }
     }
+    if (n > 0) {
+        lock();
+        const bool ok = task_start_locked();
+        unlock();
+        if (!ok) { snprintf(msg, len, "mémoire insuffisante pour démarrer le délestage"); return ESP_ERR_NO_MEM; }
+    }
     if (rmin >= 0) { g->delestage_restore_min = rmin; gen = true; }
     if (rpct >= 0) { g->delestage_restore_pct = rpct; gen = true; }
     if (apct >= 0) { g->delestage_anticip_pct = apct; gen = true; }
@@ -910,6 +949,7 @@ esp_err_t delestage_save_config(const cJSON *cfg, char *msg, size_t len)
         if (s_active) restore_all_locked(true);
         memcpy(s_tier, tiers, sizeof(tier_t) * n);
         s_ntier = n;
+        if (n > 0) task_start_locked();             // filet : tache terminee entre les deux verrous
     }
     if (trig >= 0) s_trigger = trig;
     if (pct >= 0) s_linky_pct = pct;

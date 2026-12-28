@@ -34,8 +34,11 @@
 extern "C" {
 #endif
 
-/** Relit l'etat (delestage en cours au redemarrage) et demarre la tache. */
+/** Relit l'etat (delestage en cours au redemarrage) ; tache creee seulement s'il y a des paliers. */
 esp_err_t delestage_init(void);
+
+/** Boucle principale, chaque seconde : tient la moyenne sur 1 minute quand la tache n'existe pas. */
+void delestage_idle_tick(void);
 
 /** Delestage en cours (au moins un palier applique). */
 bool delestage_is_active(void);

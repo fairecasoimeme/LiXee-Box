@@ -86,6 +86,7 @@ static cp_t              s_cp[OCPP_MAX_CP];
 static char              s_blocked[MAX_BLOCKED][33];
 static bool              s_enabled;
 static SemaphoreHandle_t s_mx;
+static TaskHandle_t s_task;                 // NULL : aucune borne connectee, tache non creee
 static ocpp_send_fn      s_send;
 static ocpp_alive_fn     s_alive;
 static ocpp_close_fn     s_close;
@@ -577,6 +578,8 @@ static void drop_locked(cp_t *c, const char *why)
     mark(c);
 }
 
+static bool task_start_locked(void);
+
 static bool auth_ok(const cp_t *c, const char *auth)
 {
     if (!c->pass[0]) return true;
@@ -626,6 +629,9 @@ bool ocpp_ws_open(void *hd, int fd, const char *cpid, const char *ip, const char
             }
             if (!c) {
                 snprintf(why, len, "%d bornes au plus", OCPP_MAX_CP);
+            } else if (!task_start_locked()) {
+                strlcpy(why, "memoire insuffisante", len);     // la borne reessaie d'elle-meme
+                if (!c->approved) c->used = false;
             } else {
                 c->hd = hd;
                 c->fd = fd;
@@ -832,8 +838,24 @@ static void ocpp_task(void *arg)
                 }
             }
         }
+        bool stop = true;
+        for (int i = 0; i < OCPP_MAX_CP; i++) if (s_cp[i].used && s_cp[i].fd >= 0) stop = false;
+        if (stop) s_task = NULL;                    // sous verrou : task_start_locked() peut en creer une autre
         unlock();
+        if (stop) break;
     }
+    ESP_LOGI(TAG, "Aucune borne connectee : tache terminee");
+    vTaskDelete(NULL);
+}
+
+/** Tache creee a la connexion d'une borne : elle ne fait rien sans liaison (4,4 Ko de RAM interne). */
+static bool task_start_locked(void)
+{
+    if (s_task) return true;
+    if (xTaskCreate(ocpp_task, "ocpp", 4096, NULL, 3, &s_task) == pdPASS) return true;
+    s_task = NULL;
+    ESP_LOGE(TAG, "Tache impossible a creer (RAM interne)");
+    return false;
 }
 
 // ----------------------------------------------------------------------------
@@ -1013,7 +1035,6 @@ esp_err_t ocpp_init(void)
     unlock();
     s_tx_seq = (int)(time(NULL) % 100000) * 10;    // identifiants de session sans collision apres redemarrage
     ip_devices_set_ocpp_driver(drv_fetch, drv_action);
-    if (xTaskCreate(ocpp_task, "ocpp", 4096, NULL, 3, NULL) != pdPASS) return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "Passerelle OCPP %s", s_enabled ? "active" : "inactive");
     return ESP_OK;
 }
