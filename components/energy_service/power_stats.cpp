@@ -1546,7 +1546,10 @@ int power_stats_transitions(int16_t *out, int max_count)
 {
     if (!s_days || max_count <= 0) return 0;
     lock();
-    int n = confirmed_transitions(out, max_count);
+    // Au demarrage, avant le premier passage de power_stats_loop(), le jour est
+    // inconnu et tr_active() ne filtre rien : des bascules perimees partiraient
+    // dans le calendrier Matter. L'appelant reessaie toutes les 60 s.
+    int n = s_trDay ? confirmed_transitions(out, max_count) : 0;
     unlock();
     return n >= 2 ? n : 0;
 }
