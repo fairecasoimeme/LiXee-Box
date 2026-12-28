@@ -1497,15 +1497,19 @@
   function renderGauges(g, isHour) {
     if (g.configured === false) return;
     var specs = [];
+    var totalW = null;
     if (isHour) {
       // Une jauge par phase (3 en triphase) + injection si production
       var phases = arr(g.phases);
+      // powerW = toute l'installation : en triphase, ligne a part et non sous la phase 1 (#198)
+      var tri = phases.length > 1;
+      if (tri && g.powerW != null) totalW = num(g.powerW);
       var unitH = g.unit || 'VA';
       phases.slice(0, 3).forEach(function(p, i) {
         p = p || {};
         specs.push({ title: p.label || ('Soutirée' + (phases.length > 1 ? ' P.' + (i + 1) : '')),
                      value: p.value, max: p.max || g.goal, unit: unitH,
-                     label: (i === 0 && g.powerW != null) ? fmtNum(g.powerW, 0) + ' W' : '' });
+                     label: (!tri && g.powerW != null) ? fmtNum(g.powerW, 0) + ' W' : '' });
       });
       if (g.prod) {
         specs.push({ title: g.prod.label || 'Injectée', value: g.prod.value,
@@ -1541,6 +1545,20 @@
           $('<div class="w-100"></div>').attr('id', 'energy-gauge-' + i)
         ));
       });
+    }
+
+    // Puissance totale en triphase, au-dessus des jauges (absente tant qu'elle est inconnue)
+    var $total = $('#energy-total-w');
+    if (totalW === null) $total.remove();
+    else {
+      if (!$total.length) {
+        $total = $('<div class="col-12 mb-3" id="energy-total-w">' +
+          '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 10px;border:1px solid var(--bs-border-color);border-radius:8px;">' +
+            '<span style="font-size:13px;color:var(--bs-secondary-color);">Total des 3 phases (estim&eacute;)</span>' +
+            '<span class="energy-total-v" style="font-size:18px;font-weight:bold;white-space:nowrap;"></span>' +
+          '</div></div>').prependTo($row);
+      }
+      $total.find('.energy-total-v').text('\u2248 ' + fmtNum(totalW, 0) + ' W');
     }
 
     specs.forEach(function(s, i) {

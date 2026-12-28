@@ -44,6 +44,7 @@
 
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
+- **Tableau de bord en triphasé (#198)** : la puissance estimée en W est celle de toute l'installation ; elle s'affiche maintenant au-dessus des jauges, « Total des 3 phases (estimé) », et non plus sous la jauge de la phase 1. L'aide de la carte l'explique. Rien ne change en monophasé
 - **Configuration illisible** : si la lecture d'une configuration échoue (Config Énergie, générale, MQTT, Sécurité), Enregistrer reste désactivé et une alerte propose « Réessayer ». Avant, le formulaire restait vide et Enregistrer écrasait la vraie configuration par les valeurs par défaut
 - **Redémarrer** (Système, Outils, réinitialisation Matter) : la page attend la box et se recharge d'elle-même dès qu'elle répond
 - **Fiches appareils** (Synthèse, Zigbee, LoRa, IP) : valeurs dans la police de l'interface, Marche / Arrêt au lieu de 01 / 00, virgule décimale, mots plus coupés en deux ; « Tension de la batterie » distinguée de « Batterie »
