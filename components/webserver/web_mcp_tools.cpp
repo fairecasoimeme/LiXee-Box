@@ -29,6 +29,7 @@
 #include "action_groups.h"
 #include "variables.h"
 #include "thermostat.h"
+#include "thermo_action.h"
 #include "delestage.h"
 #include "solar_router.h"
 #include "ocpp.h"
@@ -569,6 +570,7 @@ static char *tool_set_heating(const cJSON *args, char *err, size_t err_len)
     cJSON *zones = js ? cJSON_Parse(js) : NULL;
     free(js);
     int id = -1, matches = 0;
+    bool heating = true;
     char zname[48] = "";
     const cJSON *z;
     cJSON_ArrayForEach(z, zones) {
@@ -588,6 +590,10 @@ static char *tool_set_heating(const cJSON *args, char *err, size_t err_len)
             break;
         }
         if (hit) { id = (int)zi->valuedouble; matches++; if (cJSON_IsString(zn)) strlcpy(zname, zn->valuestring, sizeof(zname)); }
+    }
+    cJSON_ArrayForEach(z, zones) {
+        if (cJSON_GetNumberValue(cJSON_GetObjectItem(z, "id")) == id)
+            heating = cJSON_GetNumberValue(cJSON_GetObjectItem(z, "heating")) == 1;
     }
     cJSON_Delete(zones);
     if (matches != 1) {
@@ -612,6 +618,10 @@ static char *tool_set_heating(const cJSON *args, char *err, size_t err_len)
     }
     if (cJSON_IsNumber(sp) && (sp->valuedouble < 5 || sp->valuedouble > 30)) {
         snprintf(err, err_len, "Consigne hors plage (5 à 30 °C)");
+        return NULL;
+    }
+    if (cJSON_IsTrue(frost) && !heating) {
+        snprintf(err, err_len, "Pas de hors-gel sur une zone en rafraîchissement");
         return NULL;
     }
     ESP_LOGI(TAG, "%s : chauffage zone %d (%s)", mcp_caller_name(), id, zname);
@@ -1307,6 +1317,97 @@ static char *tool_test_webhook(const cJSON *args, char *err, size_t err_len)
     return finish(doc);
 }
 
+/**
+ * Actions "thermostat" envoyees par l'IA : memes refus que l'editeur (zone,
+ * reglage, consigne de 5 a 30 °C par pas de 0,5, variable), zone completee
+ * (uid et nom) qu'elle soit donnee par son uid ou par son nom.
+ */
+static bool thermo_actions_check(cJSON *body, char *err, size_t err_len)
+{
+    static const char *const LISTS[] = { "actions", "elseActions" };
+    cJSON *zones = NULL;
+    bool ok = true;
+    for (const char *list : LISTS) {
+        cJSON *a;
+        cJSON_ArrayForEach(a, cJSON_GetObjectItem(body, list)) {
+            const char *ty = cJSON_GetStringValue(cJSON_GetObjectItem(a, "type"));
+            if (!ty || strcmp(ty, "thermostat")) continue;
+            if (!zones) {
+                char *js = thermostat_status_json();
+                zones = js ? cJSON_Parse(js) : NULL;
+                free(js);
+            }
+            // Zone : uid (nombre, ou texte en chiffres), sinon nom dans zone ou actionName
+            const cJSON *jz = cJSON_GetObjectItem(a, "zone");
+            const char *name = cJSON_GetStringValue(jz);
+            double uid = cJSON_IsNumber(jz) ? jz->valuedouble : 0;
+            if (name && name[0] && strspn(name, "0123456789") == strlen(name)) { uid = atof(name); name = NULL; }
+            if (uid <= 0 && (!name || !name[0])) name = cJSON_GetStringValue(cJSON_GetObjectItem(a, "actionName"));
+            const cJSON *z, *hit = NULL;
+            int n = 0;
+            cJSON_ArrayForEach(z, zones) {
+                const char *zn = cJSON_GetStringValue(cJSON_GetObjectItem(z, "name"));
+                if (uid > 0 ? cJSON_GetNumberValue(cJSON_GetObjectItem(z, "uid")) == uid
+                            : (name && name[0] && zn && !strcasecmp(zn, name))) { hit = z; n++; }
+            }
+            if (n != 1) {
+                snprintf(err, err_len, n ? "Action thermostat : plusieurs zones de ce nom, donner 'zone' = uid (get_heating)"
+                                         : "Action thermostat : zone inconnue, donner 'zone' = uid (get_heating)");
+                ok = false;
+                break;
+            }
+            const char *op = cJSON_GetStringValue(cJSON_GetObjectItem(a, "op"));
+            int o = thermo_act_op(op ? op : "set");
+            if (o < 0) {
+                snprintf(err, err_len, "Action thermostat : op = set, auto, on, off, frost ou unfrost");
+                ok = false;
+                break;
+            }
+            if (o == THERMO_RULE_FROST && cJSON_GetNumberValue(cJSON_GetObjectItem(hit, "heating")) != 1) {
+                snprintf(err, err_len, "Action thermostat : pas de hors-gel sur une zone en rafraîchissement");
+                ok = false;
+                break;
+            }
+            char val[VAR_NAME_LEN + 8] = "";
+            if (o == THERMO_RULE_SETPOINT) {
+                const cJSON *v = cJSON_GetObjectItem(a, "value");
+                const char *vs = cJSON_GetStringValue(v);
+                if (cJSON_IsNumber(v)) snprintf(val, sizeof(val), "%.6g", v->valuedouble);
+                else if (vs && strlen(vs) < sizeof(val)) strlcpy(val, vs, sizeof(val));
+                size_t l = strlen(val);
+                int centi = 0;
+                if (!strncmp(val, "{var:", 5) && l > 6 && val[l - 1] == '}') {
+                    char vn[VAR_NAME_LEN] = "";
+                    variable_t cur;
+                    if (l - 6 < sizeof(vn)) { memcpy(vn, val + 5, l - 6); vn[l - 6] = '\0'; }
+                    if (!vn[0] || !variables_find(vn, &cur) || cur.type == VAR_BUTTON) {
+                        snprintf(err, err_len, "Action thermostat : variable inconnue ou sans valeur (list_variables)");
+                        ok = false;
+                        break;
+                    }
+                } else if (!thermo_act_setpoint(val, &centi) || centi % 50) {
+                    snprintf(err, err_len, "Action thermostat : consigne de 5 à 30 °C par pas de 0,5, ou {var:Nom}");
+                    ok = false;
+                    break;
+                } else {
+                    snprintf(val, sizeof(val), "%g", centi / 100.0);
+                }
+            }
+            static const char *const SET[] = { "zone", "actionName", "op", "value" };
+            cJSON *nv[] = { cJSON_Duplicate(cJSON_GetObjectItem(hit, "uid"), false),
+                            cJSON_Duplicate(cJSON_GetObjectItem(hit, "name"), false),
+                            cJSON_CreateString(op && op[0] ? op : "set"), cJSON_CreateString(val) };
+            for (int i = 0; i < 4; i++) {
+                cJSON_DeleteItemFromObject(a, SET[i]);
+                if (nv[i]) cJSON_AddItemToObject(a, SET[i], nv[i]);
+            }
+        }
+        if (!ok) break;
+    }
+    cJSON_Delete(zones);
+    return ok;
+}
+
 static char *tool_rules(const cJSON *args, char *err, size_t err_len)
 {
     (void)args;
@@ -1470,6 +1571,7 @@ static char *tool_save_scene(const cJSON *args, char *err, size_t err_len)
         }
     }
     cJSON_Delete(cur);
+    if (acts && !thermo_actions_check(body, err, err_len)) { cJSON_Delete(body); return NULL; }
     ESP_LOGI(TAG, "%s : scene '%s' %s", mcp_caller_name(), nm, idx >= 0 ? "modifiee" : "creee");
     char *out = scene_store(body, nm, idx, err, err_len);
     cJSON_Delete(body);
@@ -1739,6 +1841,7 @@ static char *tool_save_rule(const cJSON *args, char *err, size_t err_len)
         return NULL;
     }
     free(cur);
+    if (body && !thermo_actions_check(body, err, err_len)) { cJSON_Delete(body); return NULL; }
     if (old && old[0]) cJSON_AddStringToObject(body, "oldName", old);
     char *txt = cJSON_PrintUnformatted(body);
     cJSON_Delete(body);
@@ -1984,7 +2087,8 @@ static const mcp_tool_t TOOLS[] = {
       "\"required\":[\"charger\",\"action\"],\"additionalProperties\":false}",
       true, tool_control_ev_charger },
     { "get_heating", "Chauffage",
-      "Thermostats virtuels de la box : zones, température mesurée, consigne, mode et état de chauffe.",
+      "Thermostats virtuels de la box : zones, température mesurée, consigne, mode et état de chauffe. uid : "
+      "identifiant stable de la zone, à mettre dans l'action thermostat d'une règle ou d'une scène.",
       NO_ARGS, false, tool_heating },
     { "list_rules", "Règles",
       "Règles d'automatisation définies sur la box et leur état.",
@@ -2039,7 +2143,8 @@ static const mcp_tool_t TOOLS[] = {
       "{time} {ts} ; les en-têtes relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box) ; "
       "{\"type\":\"led\", mode (off, on, blink, breathe), color \"#RRGGBB\", brightness 0-100, period ms, duration s} "
       "(LED de la LiXee-Box Pro) ; {\"type\":\"variable\", var, op (set, on, off, toggle, inc, dec, press), value} "
-      "(variable virtuelle). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
+      "(variable virtuelle) ; {\"type\":\"thermostat\", zone (uid de get_heating), actionName (nom de la zone), op (set, auto, "
+      "on, off, frost, unfrost), value (consigne de 5 à 30 °C par pas de 0,5, ou {var:Nom}, pour set)} (thermostat virtuel). Une scène ne lance pas d'autre scène. L'icône se choisit dans l'éditeur de la box. "
       "Résumer la scène à l'utilisateur avant de l'enregistrer.",
       "{\"type\":\"object\",\"properties\":{"
       "\"scene\":{\"type\":\"object\",\"description\":\"Le groupe d'actions ; 'name' toujours requis\"},"
@@ -2059,7 +2164,9 @@ static const mcp_tool_t TOOLS[] = {
       MCP_RIGHT_ADMIN, tool_enable_scene },
     { "set_heating", "Régler le chauffage",
       "Règle une zone des thermostats virtuels (get_heating) : consigne en °C, mode forcé (auto = suit la "
-      "programmation, on = chauffe, off = arrêt), hors-gel.",
+      "programmation, on = chauffe, off = arrêt), hors-gel. Une nouvelle consigne quitte le hors-gel tout de "
+      "suite (dans une règle ou une scène, elle est gardée pour sa sortie). Réglage automatique selon l'heure, une "
+      "température, un tarif... : action thermostat de save_rule.",
       "{\"type\":\"object\",\"properties\":{"
       "\"zone\":{\"type\":\"string\",\"description\":\"Nom ou numéro (id) de la zone\"},"
       "\"setpoint\":{\"type\":\"number\",\"minimum\":5,\"maximum\":30,\"description\":\"Consigne en °C\"},"
@@ -2106,7 +2213,10 @@ static const mcp_tool_t TOOLS[] = {
       "url (http:// ou https://), headers (\"Nom: valeur\", une ligne par en-tête, facultatif), body (corps, "
       "facultatif)} : requête HTTP vers un autre service ; variables {rule} {date} {time} {ts} {value} {device} "
       "{threshold} {value_N} {device_N} remplacées (encodées dans l'URL, échappées dans un corps JSON) ; "
-      "les en-têtes relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box (même méthode et URL), "
+      "{\"type\":\"thermostat\", zone (uid de get_heating), actionName (nom de la zone), op (set = consigne, auto, on, off = "
+      "mode, frost, unfrost = activer ou quitter le hors-gel), value (consigne de 5 à 30 °C par pas de 0,5, ou {var:Nom}, pour set)} : "
+      "règle un thermostat virtuel ; pendant le hors-gel, la consigne est gardée pour sa sortie ; "
+      "les en-têtes de webhook relus valent \"(masqué)\" : les renvoyer tels quels garde ceux de la box (même méthode et URL), "
       "ne jamais demander de jeton à l'utilisateur pour les y mettre. Vérifier une URL avec test_webhook. "
       "Résumer la règle à l'utilisateur avant de "
       "l'enregistrer.",

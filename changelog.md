@@ -35,6 +35,8 @@
 ### Règles et groupes d'actions
 - **Valeur d'une action (#191)** : la consigne des climatiseurs (NodOn IRB-4-1-00, en °C) et le niveau en % (ampoules WiZ, variateurs) se choisissent dans la règle ou le groupe d'actions, et le résumé de la règle les affiche. Avant, la valeur du modèle partait toujours (21 °C, 50 %…), même quand un niveau était saisi. Une règle enregistrée sans valeur garde celle du modèle
 - **Comparer à une variable (#195)** : la valeur d'une condition peut être une variable virtuelle, `{var:Nom}` (conditions Appareil, Énergie et Variable), proposée dans le champ « Valeur ». Une variable remplie avec `{value}` est comparée telle qu'affichée, unité comprise. Si la variable n'existe pas, la condition est fausse et l'éditeur refuse d'enregistrer
+- **Régler un thermostat (#193)** : nouvelle action « Thermostat » dans les règles et les groupes d'actions : consigne de 5 à 30 °C (ou `{var:Nom}`), mode Auto, Marche ou Arrêt, hors-gel. Pendant le hors-gel, une nouvelle consigne ne l'interrompt pas : elle s'applique à sa sortie. Les assistants IA (MCP) créent aussi cette action (`save_rule`, `save_scene`), avec les mêmes contrôles que l'éditeur
+- **Champ « Valeur » d'une condition Appareil** : plus large dans l'éditeur de règles
 - **Conditions sur une valeur décimale** : une valeur exactement égale au seuil (21,5 °C par exemple) est bien vue comme égale ; avant, l'arrondi du coefficient pouvait rendre fausses les conditions =, ≥ et ≤
 - **Volets Shelly** : la position choisie dans une règle est bien envoyée ; la box envoyait toujours 0 %
 

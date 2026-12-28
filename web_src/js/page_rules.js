@@ -511,6 +511,101 @@
   window.LixeeVars = { load: vLoad, all: function() { return V.list; }, ref: vRef, find: vFind, names: vNames, shown: vShown, condHtml: vCondHtml, condCollect: vCondCollect,
                        condText: vCondText, actHtml: vActHtml, actCollect: vActCollect, actText: vActText, bind: vBind };
 
+  // ==========================================================================
+  // Action "Thermostat" (editeur des regles, groupes d'actions). window.LixeeThermo
+  // ==========================================================================
+  var T = { list: [] };
+  var T_OPS = [['set', 'Changer la consigne'], ['auto', 'Mode : Auto'], ['on', 'Mode : Marche'], ['off', 'Mode : Arrêt'],
+               ['frost', 'Hors-gel : activer'], ['unfrost', 'Hors-gel : quitter']];
+  var T_ERR = 'De 5 à 30 °C, par pas de 0,5';
+
+  function tLoad(cb) {
+    $.ajax({ url: '/api/thermostats', dataType: 'json', global: false })
+      .done(function(r) { T.list = Array.isArray(r) ? r : []; })
+      .always(function() { if (cb) cb(T.list); });
+  }
+  // Zone d'une action : par son identifiant stable, sinon par son nom (regle ecrite a la main)
+  function tFind(a) {
+    var n = String(a.actionName || '').toLowerCase();
+    return T.list.filter(function(z) { return a.zone ? z.uid === Number(a.zone) : n && z.name.toLowerCase() === n; })[0] || null;
+  }
+  // Probleme d'une action, '' si elle est complete
+  function tError(a) {
+    if (!a.zone && !a.actionName) return 'choisissez le thermostat';
+    if (a.op !== 'set') return '';
+    var ref = vRef(a.value);
+    if (ref) {
+      var v = vFind(ref);
+      return v && v.type !== 'button' ? '' : 'la variable « ' + ref + ' » n\'existe pas ou n\'a pas de valeur';
+    }
+    var s = String(a.value || '').replace(',', '.'), n = parseFloat(s);
+    return /^\d+(\.\d+)?$/.test(s) && n >= 5 && n <= 30 && n * 2 === Math.round(n * 2) ? '' : T_ERR;
+  }
+  function tActHtml(d) {
+    d = d || {};
+    var z = tFind(d), op = d.op || 'set', isNew = !d.zone && !d.actionName;
+    if (isNew && T.list.length === 1) z = T.list[0];
+    var h = '<option value="">-- thermostat --</option>';
+    T.list.forEach(function(t) {
+      h += '<option value="' + t.uid + '"' + (t === z ? ' selected' : '') + '>' + esc(t.name) + (t.enabled ? '' : ' (désactivé)') + '</option>';
+    });
+    if (!z && !isNew) h += '<option value="' + (Number(d.zone) || 'nom') + '" selected data-n="' + esc(d.actionName || '') + '">' + esc(d.actionName || 'Zone ' + d.zone) + ' (absent)</option>';
+    var vars = V.list.filter(function(v) { return v.type !== 'button'; }).map(function(v) {
+      return '<option value="' + esc('{var:' + v.name + '}') + '">Variable ' + esc(v.name) + '</option>';
+    }).join('');
+    var id = 'th-dl-' + (T.seq = (T.seq || 0) + 1);
+    return '<div class="row g-2 th-box">' +
+      '<div class="col-md-4"><label class="form-label small">Thermostat</label><select class="form-select form-select-sm th-zone" required>' + h + '</select>' +
+        (T.list.length ? '' : '<div class="form-text">Aucun thermostat : <a href="#configThermostats">en créer un</a></div>') + '</div>' +
+      '<div class="col-md-4"><label class="form-label small">Réglage</label><select class="form-select form-select-sm th-op">' + vOpt(T_OPS, op) + '</select></div>' +
+      '<div class="col-md-4 th-valcol"' + (op === 'set' ? '' : ' style="display:none"') + '><label class="form-label small">Consigne</label>' +
+        '<div class="input-group input-group-sm"><input type="text" inputmode="decimal" class="form-control th-val" list="' + id + '" maxlength="40" placeholder="20" aria-label="Consigne" value="' + esc(String(d.value || '').replace('.', ',')) + '">' +
+        '<span class="input-group-text th-unit"' + (vRef(d.value) ? ' style="display:none"' : '') + '>°C</span></div><datalist id="' + id + '">' + vars + '</datalist>' +
+        '<div class="small text-danger th-err" style="display:none"></div></div></div>';
+  }
+  function tActCollect(box) {
+    var o = box.find('.th-zone option:selected'), uid = Number(o.val()) || 0, op = box.find('.th-op').val() || 'set';
+    var z = T.list.filter(function(t) { return t.uid === uid; })[0];
+    var val = $.trim(box.find('.th-val').val() || '');
+    if (!vRef(val)) val = val.replace(',', '.');
+    return { type: 'thermostat', zone: uid, actionName: z ? z.name : (o.attr('data-n') || ''), op: op, value: op === 'set' ? val : '' };
+  }
+  function tActText(a) {
+    var z = tFind(a), n = '<i>' + esc(z ? z.name : a.actionName || '?') + '</i>', ref = vRef(a.value);
+    switch (a.op) {
+      case 'auto': return 'passer le thermostat ' + n + ' en <b>Auto</b>';
+      case 'on': return 'passer le thermostat ' + n + ' en <b>Marche</b>';
+      case 'off': return 'passer le thermostat ' + n + ' en <b>Arrêt</b>';
+      case 'frost': return 'activer le <b>hors-gel</b> de ' + n;
+      case 'unfrost': return 'quitter le <b>hors-gel</b> de ' + n;
+      default: return 'régler la consigne de ' + n + ' à <b>' + (ref ? 'la variable ' + esc(ref) : esc(String(a.value || '?').replace('.', ',')) + ' °C') + '</b>';
+    }
+  }
+  // Message sous la consigne ; le champ invalide bloque aussi l'enregistrement du formulaire
+  function tCheck(box, quiet) {
+    var a = tActCollect(box), inp = box.find('.th-val'), e = a.op === 'set' ? tError($.extend({}, a, { zone: 1 })) : '';
+    box.find('.th-valcol').toggle(a.op === 'set');
+    box.find('.th-unit').toggle(!vRef(a.value));
+    if (inp[0]) inp[0].setCustomValidity(e);
+    var show = !!e && !quiet;
+    inp.toggleClass('is-invalid', show);
+    box.find('.th-err').text(show ? e.charAt(0).toUpperCase() + e.slice(1) : '').toggle(show);
+    return tError(a);
+  }
+  function tBind(container, onChange) {
+    container.on('change', '.th-box .th-zone, .th-box .th-op, .th-box .th-val', function() {
+      var box = $(this).closest('.th-box');
+      tCheck(box, !$(this).hasClass('th-val') && box.find('.th-val').val() === '');
+      if (onChange) onChange(box);
+    });
+    container.on('input', '.th-box .th-val', function() {
+      var box = $(this).closest('.th-box');
+      tCheck(box, !$(this).hasClass('is-invalid'));
+      if (onChange) onChange(box);
+    });
+  }
+  window.LixeeThermo = { load: tLoad, actHtml: tActHtml, actCollect: tActCollect, actText: tActText, error: tError, check: tCheck, bind: tBind };
+
   // --------------------------------------------------------------------------
   // Page Config > Variables
   // --------------------------------------------------------------------------
@@ -726,7 +821,7 @@
   // Catalogue des appareils : charge a la premiere ouverture de l'editeur
   function ensureDevs(cb) {
     if (G.devs) { cb(); return; }
-    $.getJSON('/api/actiongroups/devices').done(function(d) { G.devs = d || []; cb(); })
+    $.getJSON('/api/actiongroups/devices').done(function(d) { G.devs = d || []; tLoad(cb); })
       .fail(function() { A.showAlert('Chargement des appareils impossible', 'danger'); });
   }
 
@@ -787,9 +882,10 @@
     G.cur.actions.forEach(function(a, j) {
       // Actions "Appareil", "Requete HTTP" et "LED de la box" (Pro) ; les autres
       // types d'un fichier edite a la main sont conserves tels quels.
-      var isLed = a.type === 'led', isWh = a.type === 'webhook', isVar = a.type === 'variable';
+      var isLed = a.type === 'led', isWh = a.type === 'webhook', isVar = a.type === 'variable', isTh = a.type === 'thermostat';
       var typeSel = '<select class="form-select ag-type" data-j="' + j + '" style="width:190px">' +
-        '<option value="device"' + (isLed || isWh || isVar ? '' : ' selected') + '>Appareil</option>' +
+        '<option value="device"' + (isLed || isWh || isVar || isTh ? '' : ' selected') + '>Appareil</option>' +
+        '<option value="thermostat"' + (isTh ? ' selected' : '') + '>Thermostat</option>' +
         '<option value="webhook"' + (isWh ? ' selected' : '') + '>Requête HTTP (webhook)</option>' +
         '<option value="variable"' + (isVar ? ' selected' : '') + '>Variable</option>' +
         ((G.led || isLed) ? '<option value="led"' + (isLed ? ' selected' : '') + '>LED de la box</option>' : '') + '</select>';
@@ -799,10 +895,10 @@
           whFieldsHtml(a, true) + '</div>';
         return;
       }
-      if (isVar) {
+      if (isVar || isTh) {
         h += '<div class="ag-act" data-j="' + j + '"><div class="ag-row mb-2">' + typeSel +
           '<span style="flex:1"></span><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div>' +
-          vActHtml(a) + '</div>';
+          (isTh ? tActHtml(a) : vActHtml(a)) + '</div>';
         return;
       }
       if (isLed) {
@@ -919,6 +1015,9 @@
       A.showAlert('Variable : choisissez la variable', 'danger');
       return;
     }
+    var thErr = '';
+    $('#ag-acts .th-box').each(function() { thErr = tCheck($(this), false) || thErr; });
+    if (thErr) { A.showAlert('Thermostat : ' + esc(thErr), 'danger'); return; }
     if (g.actions.some(function(a) { return a.type === 'webhook' && !whValid(a); })) {
       A.showAlert('Requête HTTP : URL invalide (http:// ou https:// attendu)', 'danger');
       return;
@@ -988,6 +1087,7 @@
       G.cur.actions[j] = t === 'led' ? agLedAction()
         : t === 'webhook' ? { type: 'webhook' }
         : t === 'variable' ? { type: 'variable', 'var': '', op: 'set', value: '' }
+        : t === 'thermostat' ? { type: 'thermostat', op: 'set', value: '' }
         : { type: 'device', IEEE: '', actionName: '', endpoint: 1, command: -1, value: '' };
       renderActs();
       // Nouveau webhook : champs du modele par defaut repris dans le groupe
@@ -995,6 +1095,8 @@
         var box = $('#ag-acts .ag-act[data-j="' + j + '"] .wh-box');
         G.cur.actions[j] = whCollect(box);
       }
+      // Thermostat unique : deja choisi
+      if (t === 'thermostat') G.cur.actions[j] = tActCollect($('#ag-acts .ag-act[data-j="' + j + '"] .th-box'));
     });
     whBind(page, function(box) {
       var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
@@ -1003,6 +1105,10 @@
     vBind(page, function(box) {
       var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
       if (!isNaN(j) && G.cur && G.cur.actions[j]) G.cur.actions[j] = vActCollect(box);
+    });
+    tBind(page, function(box) {
+      var j = parseInt(box.closest('.ag-act').attr('data-j'), 10);
+      if (!isNaN(j) && G.cur && G.cur.actions[j]) G.cur.actions[j] = tActCollect(box);
     });
     vLoad();
     page.on('change', '.ag-led', function() {

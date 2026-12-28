@@ -1570,6 +1570,12 @@ static void dispatch_action(const rule_t *r, const rule_action_t *a, eval_ctx_t 
         if (variables_apply(a->actionName, a->varOp, val, org, msg, sizeof(msg)) != ESP_OK) {
             ESP_LOGW(TAG, "R\xC3\xA8gle '%s' : variable '%s' : %s", r->name, a->actionName, msg);
         }
+    } else if (!strcmp(a->type, "thermostat")) {
+        static char val[RULES_NOTIF_LEN];          // tache des regles seule
+        substitute(r, a->message, val, sizeof(val));
+        char msg[96];
+        if (!rule_action_thermostat(a, val, msg, sizeof(msg)))
+            ESP_LOGW(TAG, "R\xC3\xA8gle '%s' : thermostat '%s' : %s", r->name, a->actionName, msg);
     } else {
         ESP_LOGW(TAG, "Action de type inconnu '%s' (regle '%s')", a->type, r->name);
     }

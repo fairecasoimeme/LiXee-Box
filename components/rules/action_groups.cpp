@@ -306,6 +306,15 @@ static int run_locked(int idx)
                 else ESP_LOGW(TAG, "Groupe '%s' : variable '%s' : %s", g->name, a->actionName, msg);
                 free(val);
             }
+        } else if (!strcmp(a->type, "thermostat")) {
+            char *val = (char *)rules_psram_malloc(RULES_NOTIF_LEN);
+            char msg[96];
+            if (val) {
+                ag_subst(a->message, g->name, val, RULES_NOTIF_LEN);
+                if (rule_action_thermostat(a, val, msg, sizeof(msg))) sent++;
+                else ESP_LOGW(TAG, "Groupe '%s' : thermostat '%s' : %s", g->name, a->actionName, msg);
+                free(val);
+            }
         } else if (!strcmp(a->type, "led")) {
             esp_err_t e = rule_action_led(a);
             if (e == ESP_OK) sent++;

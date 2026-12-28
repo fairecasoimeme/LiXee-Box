@@ -108,7 +108,7 @@
     ['time_range', 'Plage horaire'], ['sun', 'Soleil (lever, coucher)'], ['weekday', 'Jour de semaine'], ['date', 'Date'],
     ['datetime', 'Date et heure'], ['day', 'Jour du mois'], ['month', 'Mois']
   ];
-  var ACT_TYPES = [['device', 'Appareil'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
+  var ACT_TYPES = [['device', 'Appareil'], ['thermostat', 'Thermostat'], ['dynamic', 'Valeur dynamique'], ['write', 'Écrire un attribut'],
                    ['actiongroup', 'Groupe d\'actions'], ['variable', 'Modifier une variable'], ['notification', 'Notification'], ['webhook', 'Requête HTTP (webhook)'],
                    ['led', 'LED de la box']];
   var LED_MODES = [['on', 'Allumer'], ['blink', 'Clignoter'], ['breathe', 'Respiration (effet Wanadoo)'], ['off', 'Éteindre']];
@@ -523,7 +523,7 @@
           col(2, lbl('Propriété') + '<select class="form-select form-select-sm c-sub"></select>', 'c-sub-col') +
           col(1, lbl('Op.') + selectHtml('c-op', OPS, op || '==')) +
           col(2, lbl('Valeur') + '<input type="text" class="form-control form-control-sm c-val" list="dl-' + id + '" value="' + esc(v) + '" required>' +
-            '<datalist id="dl-' + id + '" class="c-dl"></datalist><span class="c-cur small text-success"></span>')));
+            '<datalist id="dl-' + id + '" class="c-dl"></datalist><span class="c-cur small text-success"></span>', 'c-val-col')));
         refreshSubfield(card, d.subfield || '');
         showCurrent(card);
         break;
@@ -539,7 +539,10 @@
     var colEl = card.find('.c-sub-col'), s = card.find('.c-sub');
     if (!colEl.length) return;
     var cl = parseInt(card.find('.c-cl').val(), 10), at = parseInt(card.find('.c-at').val(), 10);
-    if (cl !== STGE_CLUSTER || at !== STGE_ATTRIBUTE) {
+    var stge = cl === STGE_CLUSTER && at === STGE_ATTRIBUTE;
+    // Sans « Propriété », la valeur prend la place libre a droite
+    card.find('.c-val-col').toggleClass('col-md-2', stge).toggleClass('col-md-4', !stge);
+    if (!stge) {
       colEl.hide();
       s.html('<option value="">--</option>');
       onSubfield(card);
@@ -724,6 +727,10 @@
         w.html(window.LixeeVars.actHtml(d));
         card.find('.a-pos-col').hide();
         break;
+      case 'thermostat':
+        w.html(window.LixeeThermo.actHtml(d));
+        window.LixeeThermo.check(card.find('.th-box'), true);
+        break;
       case 'notification':
         w.html(row(col(5, lbl('Titre') + '<input type="text" class="form-control form-control-sm a-title" maxlength="95" value="' + esc(d.title || '') + '" required>') +
           col(7, lbl('Message') + '<input type="text" class="form-control form-control-sm a-msg" maxlength="255" value="' + esc(d.message || '') + '">')) +
@@ -858,6 +865,8 @@
       a = window.LixeeWebhook.collect(card.find('.wh-box'));
     } else if (t === 'variable') {
       a = window.LixeeVars.actCollect(card.find('.v-box'));
+    } else if (t === 'thermostat') {
+      a = window.LixeeThermo.actCollect(card.find('.th-box'));
     } else if (t === 'led') {
       a.mode = card.find('.a-led-mode').val();
       a.color = String(card.find('.a-led-color').val() || '#FFFFFF').toUpperCase();
@@ -1008,6 +1017,7 @@
       case 'onoff':
         return (a.value === '1' ? 'allumer' : a.value === '0' ? 'éteindre' : 'basculer') + ' <i>' + esc(devLabel(a.IEEE)) + '</i>';
       case 'variable': return window.LixeeVars.actText(a);
+      case 'thermostat': return window.LixeeThermo.actText(a);
       case 'notification': return 'envoyer la notification « ' + esc(a.title || '...') + ' »';
       case 'webhook': return window.LixeeWebhook.summary(a);
       case 'actiongroup': return 'déclencher le groupe d’actions <b>' + esc(a.actionName || '?') + '</b>';
@@ -1072,6 +1082,9 @@
       .filter(function(n) { var x = n && window.LixeeVars.find(n); return n && (!x || x.type === 'button'); })[0] : '';
     if (lost) return 'Condition : la variable « ' + lost + ' » n\'existe pas ou n\'a pas de valeur';
     if (r.actions.concat(r.elseActions).some(function(a) { return a.type === 'variable' && !a['var']; })) return 'Action « Modifier une variable » : choisissez la variable';
+    var thErr = '';
+    f.find('.th-box').each(function() { thErr = window.LixeeThermo.check($(this), false) || thErr; });
+    if (thErr) return 'Action « Thermostat » : ' + thErr;
     var form = document.getElementById('ruleForm');
     if (form && form.checkValidity && !form.checkValidity()) {
       form.classList.add('was-validated');
@@ -1084,6 +1097,7 @@
     var f = $('#ruleForm');
     f.on('change', '.t-mode', onTriggerMode);
     if (window.LixeeVars) window.LixeeVars.bind(f, scheduleSummary);
+    if (window.LixeeThermo) window.LixeeThermo.bind(f, scheduleSummary);
     f.on('change', '.t-dev', function() {
       f.find('.t-cl').html(clusterOptions($(this).val()));
       f.find('.t-at').html(attrOptions('', NaN));
@@ -1201,7 +1215,9 @@
     var pRule = S.mode === 'edit' ? $.getJSON('/api/rules/get', { name: name }) : $.Deferred().resolve(null);
     var pVar = $.Deferred();
     if (window.LixeeVars) window.LixeeVars.load(function() { pVar.resolve(); }); else pVar.resolve();
-    $.when(pDev, pGrp, pRule, pLed, pVar).done(function(d, g, r, l) {
+    var pTh = $.Deferred();
+    if (window.LixeeThermo) window.LixeeThermo.load(function() { pTh.resolve(); }); else pTh.resolve();
+    $.when(pDev, pGrp, pRule, pLed, pVar, pTh).done(function(d, g, r, l) {
       S.devices = unwrap(d) || {};
       S.groups = (unwrap(g) || {}).groups || [];
       S.led = !!(unwrap(l) || {}).available;

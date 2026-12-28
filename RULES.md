@@ -622,6 +622,27 @@ Disponible aussi dans les groupes d'actions (`{rule}` = nom du groupe).
 
 ---
 
+### 6.9 Thermostat (`thermostat`)
+Règle un thermostat virtuel de la box (page Thermostats) :
+
+| Opération | Effet |
+|---|---|
+| `set` | change la consigne : `value` de 5 à 30 °C, ou `{var:Nom}` |
+| `auto` / `on` / `off` | mode Auto, Marche ou Arrêt (refusé si la zone est désactivée) |
+| `frost` / `unfrost` | active ou quitte le hors-gel (chauffage seulement) |
+
+- `zone` est l'identifiant stable de la zone (`uid` de `GET /api/thermostats`) ; s'il vaut 0, la zone est cherchée par son nom (`actionName`)
+- **Pendant le hors-gel, une nouvelle consigne ne l'interrompt pas** : elle est gardée et s'applique à la sortie du hors-gel
+- Une consigne hors limites, ou une variable qui n'est pas une température, est refusée : la consigne en cours ne change pas
+
+```json
+{ "type": "thermostat", "zone": 1, "actionName": "Salon", "op": "set", "value": "20" }
+```
+
+Disponible aussi dans les groupes d'actions.
+
+---
+
 ## 7. Actions contraires (SINON)
 
 Les actions SINON s'exécutent **une seule fois** lors de la transition de l'état VRAI → FAUX, c'est-à-dire quand les conditions qui étaient vraies redeviennent fausses. Elles supportent les mêmes types que les actions SI.

@@ -41,7 +41,7 @@
 // Action (meme structure pour les regles et les groupes d'actions)
 // ----------------------------------------------------------------------------
 typedef struct {
-    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led, write, webhook
+    char    type[RULES_TYPE_LEN];         // device, dynamic, onoff, notification, actiongroup, led, write, webhook, variable, thermostat
     char    IEEE[RULES_IEEE_LEN];
     char    actionName[RULES_ACTNAME_LEN];
     int32_t endpoint;
@@ -73,6 +73,10 @@ typedef struct {
     // "variable" : variable virtuelle (nom dans actionName, valeur dans message,
     // variables remplacees) ; operation set, on, off, toggle, inc, dec, press
     char    varOp[8];
+    // "thermostat" : zone des thermostats virtuels (nom affiche dans actionName,
+    // consigne en degC dans message, variables remplacees) ; operation dans varOp :
+    // set, auto, on, off, frost, unfrost
+    uint32_t zone;                        // uid stable de la zone, 0 : designee par son nom
 } rule_action_t;
 
 /** Style d'ecriture d'une action : celui de web.cpp (regles) ou d'actionGroups.cpp. */
@@ -90,6 +94,9 @@ bool rule_action_is_radio(const rule_action_t *a);
  * LiXee-Box Pro, ESP_ERR_INVALID_ARG si les parametres sont invalides.
  */
 esp_err_t rule_action_led(const rule_action_t *a);
+
+/** Execute une action "thermostat" ; val : consigne, variables deja remplacees. */
+bool rule_action_thermostat(const rule_action_t *a, const char *val, char *err, size_t errlen);
 
 // ----------------------------------------------------------------------------
 // Webhooks (rules_webhook.cpp)

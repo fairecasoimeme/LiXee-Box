@@ -22,6 +22,7 @@ idf_component_register(
         ip_devices
         lora
         variables
+        thermostat
         esp_http_client
         mbedtls
 )

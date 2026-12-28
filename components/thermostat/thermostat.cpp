@@ -1296,6 +1296,7 @@ static bool set_custom_preset_locked(zone_t *t, uint8_t handle, float value)
 #define MSG_SYNC            1
 #define MSG_WRITE           2
 #define MSG_PRESET          3   // selection d'un preset Matter (issue #51/#80) : handle dans attr
+#define MSG_RULE            5   // regle ou groupe d'actions : uid dans attr, operation dans ep
 #define MSG_PRESET_COMMIT   4   // edition des presets perso validee par un controleur (issue #80)
 
 typedef struct {
@@ -1597,6 +1598,79 @@ static void matter_apply_preset_commit(const thermo_msg_t *m)
     t->m_pushed = false;                         // republier l'etat reel (Presets, ActivePresetHandle...)
 }
 
+/** Marche forcee, arret force ou retour en auto (zone activee). */
+static bool set_force_locked(zone_t *t, int mode)
+{
+    bool same = t->force_mode == mode;
+    t->force_mode = mode;
+    if (mode == 1) { send_actuator(t, true); t->output = true; t->last_switch_ms = now_ms(); }
+    else if (mode == 2) { send_actuator(t, false); t->output = false; t->last_switch_ms = now_ms(); }
+    return same || save_locked();
+}
+
+/** Reglage demande par une regle : rien n'est ecrit en flash si rien ne change. */
+static void rule_apply(const thermo_msg_t *m)
+{
+    zone_t *t = NULL;
+    for (int i = 0; i < s_count && !t; i++) if (s_z[i].uid == m->attr) t = &s_z[i];
+    if (!t) return;                              // supprimee entre-temps
+    float v = m->value / 100.0f;
+    switch (m->ep) {
+    case THERMO_RULE_SETPOINT:
+        if (t->frost_mode) {
+            // Le hors-gel n'est quitte que volontairement : consigne gardee pour la suite
+            ESP_LOGI(TAG, "zone \"%s\" : consigne %.1f gardee pour la sortie du hors-gel (regle)", t->name, v);
+            if (fabsf(t->setpoint_saved - v) > 0.001f) { t->setpoint_saved = v; save_locked(); }
+            return;
+        }
+        ESP_LOGI(TAG, "zone \"%s\" : consigne %.1f (regle)", t->name, v);
+        if (t->active_custom_handle || fabsf(t->setpoint - v) > 0.001f) set_setpoint_locked(t, v);
+        return;
+    case THERMO_RULE_AUTO: case THERMO_RULE_ON: case THERMO_RULE_OFF:
+        if (!t->enabled) return;
+        ESP_LOGI(TAG, "zone \"%s\" : mode force %d (regle)", t->name, m->ep - THERMO_RULE_AUTO);
+        set_force_locked(t, m->ep - THERMO_RULE_AUTO);
+        return;
+    case THERMO_RULE_FROST: case THERMO_RULE_UNFROST: {
+        bool on = m->ep == THERMO_RULE_FROST;
+        ESP_LOGI(TAG, "zone \"%s\" : hors-gel %s (regle)", t->name, on ? "active" : "quitte");
+        if (t->frost_mode != on) set_frost_locked(t, on);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+bool thermostat_rule_action(uint32_t uid, const char *name, thermo_rule_op_t op, int centi,
+                            char *err, size_t err_len)
+{
+    // Attente bornee : la tache des thermostats garde le verrou pendant ses envois
+    if (!s_q || !s_lock || xSemaphoreTake(s_lock, pdMS_TO_TICKS(500)) != pdTRUE) {
+        snprintf(err, err_len, "thermostats occup\xC3\xA9s");
+        return false;
+    }
+    const zone_t *t = NULL;
+    for (int i = 0; i < s_count && !t; i++)
+        if (uid ? s_z[i].uid == uid : (name && name[0] && !strcasecmp(s_z[i].name, name))) t = &s_z[i];
+    bool ok = false;
+    if (!t) snprintf(err, err_len, "zone introuvable");
+    else if (op >= THERMO_RULE_AUTO && op <= THERMO_RULE_OFF && !t->enabled)
+        snprintf(err, err_len, "zone d\xC3\xA9sactiv\xC3\xA9" "e");
+    else if (op == THERMO_RULE_FROST && !t->heating)
+        snprintf(err, err_len, "pas de hors-gel en rafra\xC3\xAEchissement");
+    else {
+        ok = true;
+        uid = t->uid;
+    }
+    unlock();
+    if (!ok) return false;
+    thermo_msg_t m = { MSG_RULE, (int)op, uid, centi };
+    if (xQueueSend(s_q, &m, 0) == pdTRUE) return true;
+    snprintf(err, err_len, "file des thermostats pleine");
+    return false;
+}
+
 void thermostat_matter_refresh(void) { post_sync(); }
 
 void thermostat_matter_start(void)
@@ -1625,6 +1699,7 @@ static void regulation_task(void *arg)
                 if (m.kind == MSG_WRITE) matter_apply_write(&m);
                 else if (m.kind == MSG_PRESET) matter_apply_preset(&m);
                 else if (m.kind == MSG_PRESET_COMMIT) matter_apply_preset_commit(&m);
+                else if (m.kind == MSG_RULE) rule_apply(&m);
                 matter_sync_all();
                 unlock();
                 continue;
@@ -1739,12 +1814,7 @@ bool thermostat_set_force(int id, int mode)
     lock();
     zone_t *t = zone_get(id);
     bool ok = t && t->enabled && mode >= 0 && mode <= 2;   // zone desactivee : refuse
-    if (ok) {
-        t->force_mode = mode;
-        if (mode == 1) { send_actuator(t, true); t->output = true; t->last_switch_ms = now_ms(); }
-        else if (mode == 2) { send_actuator(t, false); t->output = false; t->last_switch_ms = now_ms(); }
-        ok = save_locked();
-    }
+    if (ok) ok = set_force_locked(t, mode);
     unlock();
     post_sync();
     return ok;

@@ -15,6 +15,7 @@
 // ============================================================================
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "cJSON.h"
@@ -76,6 +77,23 @@ bool thermostat_set_frost(int id, bool on);
  * 3 hors-gel (en froid : +1 / +2 °C, arret).
  */
 void thermostat_set_shed(uint32_t uid, int mode);
+
+/** Reglages accessibles aux regles et aux groupes d'actions. */
+typedef enum {
+    THERMO_RULE_SETPOINT, THERMO_RULE_AUTO, THERMO_RULE_ON, THERMO_RULE_OFF,
+    THERMO_RULE_FROST, THERMO_RULE_UNFROST
+} thermo_rule_op_t;
+
+/**
+ * Reglage demande par une regle ou un groupe d'actions, sur la zone d'uid (ou,
+ * si uid vaut 0, sur celle de ce nom). Applique par la tache des thermostats :
+ * l'appelant (pile en PSRAM) n'ecrit pas en flash. Une consigne recue pendant
+ * le hors-gel est gardee pour la sortie du hors-gel, sans l'interrompre.
+ * @param centi consigne en centiemes de degre (THERMO_RULE_SETPOINT)
+ * @param err motif d'un refus
+ */
+bool thermostat_rule_action(uint32_t uid, const char *name, thermo_rule_op_t op, int centi,
+                            char *err, size_t err_len);
 bool thermostat_toggle(int id);
 bool thermostat_delete(int id);
 

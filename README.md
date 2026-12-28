@@ -921,7 +921,7 @@ La borne s'utilise ensuite dans les règles, l'historique, le pont Matter et les
 
 ## Les règles (automatismes)
 
-> **Documentation complète** : voir [RULES.md](RULES.md) pour le guide détaillé de toutes les fonctionnalités (11 types de conditions, 6 types d'actions, exemples, variables de notification, etc.)
+> **Documentation complète** : voir [RULES.md](RULES.md) pour le guide détaillé de toutes les fonctionnalités (11 types de conditions, 9 types d'actions, exemples, variables de notification, etc.)
 
 Pour accéder à toutes les règles, il faut suivre **Config → Règles**
 La page permet de suivre la liste des règles avec leur état et la date de dernière exécution.
@@ -937,7 +937,7 @@ Vous pourrez **créer**, **modifier** ou **supprimer** une règle.
   * **Événement** : évaluée dès qu'un attribut Zigbee spécifique est mis à jour
 * Une règle peut contenir une ou plusieurs **conditions** combinées en ET / OU.
 * **11 types de conditions** : appareil (Zigbee, LoRa ou IP), comparaison de 2 appareils, énergie (compteur), heure, **soleil** (lever ou coucher ± décalage, à partir de la v3.4), plage horaire, jour de semaine, date, date+heure, jour du mois, mois.
-* **6 types d'actions** : commande appareil, valeur dynamique (calcul linéaire), groupe d'actions, notification, **écrire un attribut** (Zigbee, DP Tuya ou valeur d'un appareil IP, à partir de la v3.4), LED de la box.
+* **9 types d'actions** : commande appareil, **thermostat** (consigne, mode, hors-gel, à partir de la v3.6), variable, requête HTTP (webhook), valeur dynamique (calcul linéaire), groupe d'actions, notification, **écrire un attribut** (Zigbee, DP Tuya ou valeur d'un appareil IP, à partir de la v3.4), LED de la box.
 * **Actions SINON** : exécutées quand les conditions redeviennent fausses.
 * **Options d'évaluation** : durée de maintien, mode une fois / répété, intervalle minimum, limite par jour.
 

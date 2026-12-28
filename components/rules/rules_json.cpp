@@ -5,6 +5,8 @@
 // ============================================================================
 
 #include "rules_internal.h"
+#include "thermo_action.h"
+#include "thermostat.h"
 #include "status_led.h"
 #include "zigate_devices.h"
 #include "lora.h"
@@ -503,6 +505,12 @@ void rule_action_from_json(const cJSON *a, rule_action_t *act)
         jitem_text(cJSON_GetObjectItemCaseSensitive(a, "value"), v, sizeof(v));
         jcopy(act->message, sizeof(act->message), v);
     }
+    if (!strcmp(act->type, "thermostat")) {
+        double z = jnum(a, "zone", 0);
+        act->zone = z > 0 && z <= 4294967295.0 ? (uint32_t)z : 0;
+        jcopy(act->varOp, sizeof(act->varOp), jstr(a, "op", "set"));
+        jvalue_text(a, "value", act->message, sizeof(act->message));
+    }
 }
 
 bool rule_action_from_text(const char *text, size_t len, rule_action_t *act)
@@ -532,6 +540,13 @@ void rule_action_to_json(sb_t *sb, const rule_action_t *a, act_style_t style)
     }
     if (!strcmp(a->type, "variable")) {
         sb_kstr(sb, "var", a->actionName);
+        sb_kstr(sb, "op", a->varOp[0] ? a->varOp : "set");
+        sb_kstr(sb, "value", a->message);
+        sb_close(sb, '}');
+        return;
+    }
+    if (!strcmp(a->type, "thermostat")) {
+        sb_kint(sb, "zone", a->zone);
         sb_kstr(sb, "op", a->varOp[0] ? a->varOp : "set");
         sb_kstr(sb, "value", a->message);
         sb_close(sb, '}');
@@ -579,6 +594,21 @@ esp_err_t rule_action_led(const rule_action_t *a)
     return status_led_command(a->ledMode, a->color, a->brightness,
                               a->period > 0 ? (uint32_t)a->period : 0,
                               a->duration > 0 ? (uint32_t)a->duration : 0);
+}
+
+bool rule_action_thermostat(const rule_action_t *a, const char *val, char *err, size_t errlen)
+{
+    int op = thermo_act_op(a->varOp), centi = 0;
+    if (op < 0) {
+        snprintf(err, errlen, "r\xC3\xA9glage '%s' inconnu", a->varOp);
+        return false;
+    }
+    if (op == THERMO_RULE_SETPOINT && !thermo_act_setpoint(val, &centi)) {
+        snprintf(err, errlen, "consigne '%.32s' refus\xC3\xA9" "e (%d \xC3\xA0 %d \xC2\xB0" "C)", val,
+                 THERMO_ACT_SP_MIN, THERMO_ACT_SP_MAX);
+        return false;
+    }
+    return thermostat_rule_action(a->zone, a->actionName, (thermo_rule_op_t)op, centi, err, errlen);
 }
 
 bool rule_action_is_radio(const rule_action_t *a)
