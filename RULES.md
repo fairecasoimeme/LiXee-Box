@@ -80,7 +80,7 @@ Compare la valeur actuelle d'un attribut d'un appareil (Zigbee ou IP) à une val
 | **Cluster** | Groupe fonctionnel Zigbee (ex : `0x0402 Temperature`) |
 | **Attribut** | Grandeur mesurée (ex : `Température mesurée`) |
 | **Opérateur** | `==` `!=` `<` `<=` `>` `>=` |
-| **Valeur** | Seuil de comparaison (en unité réelle après application du coefficient) |
+| **Valeur** | Seuil de comparaison (en unité réelle après application du coefficient), ou une variable virtuelle : `{var:Nom}` (à partir de la v3.6, voir 3.10) |
 
 La valeur actuelle est affichée en vert sous le sélecteur d'attribut pour faciliter le paramétrage.
 
@@ -321,6 +321,16 @@ Compare la valeur d'une variable virtuelle (page *Config › Variables*).
 ```
 
 Un bouton n'a pas de valeur : il sert de déclencheur (mode `var`), pas de condition.
+
+**Comparer à une variable** (à partir de la v3.6) : la valeur d'une condition *Appareil*, *Énergie* ou *Variable* peut être `{var:Nom}`. La condition compare alors avec la valeur de la variable au moment de l'évaluation :
+
+```json
+{ "type": "device", "IEEE": "00158D0001234567", "cluster": 1026, "attribute": 0, "operator": "<", "value": "{var:Consigne}", "logic": "AND" }
+```
+
+- `{var:Nom}` doit être seul dans le champ (pas de calcul ni de texte autour).
+- Une variable *Texte* remplie avec `{value}` contient la valeur affichée (« 21.53°C ») : elle est comparée sous cette forme, sans tenir compte de l'unité.
+- Si la variable n'existe pas ou est un bouton, la condition est fausse, même avec `!=`.
 
 ---
 

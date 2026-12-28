@@ -418,10 +418,13 @@
     if (v.type === 'number') return val + (v.unit ? ' ' + v.unit : '');
     return val;
   }
+  // "{var:Nom}" : valeur prise dans une autre variable ('' sinon)
+  function vRef(val) { var m = /^\s*\{var:(.+)\}\s*$/.exec(String(val || '')); return m ? m[1] : ''; }
   function vValueInput(v, val) {
+    var ref = vRef(val), extra = ref ? [[val, 'Variable ' + esc(ref)]] : [];
     if (!v) return '<input type="text" class="form-control form-control-sm v-val" value="' + esc(val || '') + '">';
-    if (v.type === 'switch') return '<select class="form-select form-select-sm v-val">' + vOpt([['1', 'Activé'], ['0', 'Désactivé']], val === undefined || val === '' ? '1' : val) + '</select>';
-    if (v.type === 'list') return '<select class="form-select form-select-sm v-val">' + vOpt((v.options || []).map(function(o) { return [o, esc(o)]; }), val) + '</select>';
+    if (v.type === 'switch') return '<select class="form-select form-select-sm v-val">' + vOpt([['1', 'Activé'], ['0', 'Désactivé']].concat(extra), val === undefined || val === '' ? '1' : val) + '</select>';
+    if (v.type === 'list') return '<select class="form-select form-select-sm v-val">' + vOpt((v.options || []).map(function(o) { return [o, esc(o)]; }).concat(extra), val) + '</select>';
     if (v.type === 'number') {
       return '<div class="input-group input-group-sm"><input type="text" class="form-control v-val" value="' + esc(val !== undefined && val !== '' ? val : v.value) + '" required>' +
         (v.unit ? '<span class="input-group-text">' + esc(v.unit) + '</span>' : '') + '</div>';
@@ -446,7 +449,8 @@
     return { 'var': box.find('.v-name').val() || '', operator: box.find('.v-op').val() || '==', value: val === undefined || val === null ? '' : String(val) };
   }
   function vCondText(c) {
-    return 'la variable <b>' + esc(c['var'] || '?') + '</b> ' + esc(V_OP_TXT[c.operator] || c.operator || '=') + ' <b>' + esc(vShown(vFind(c['var']), c.value || '?')) + '</b>';
+    var ref = vRef(c.value);
+    return 'la variable <b>' + esc(c['var'] || '?') + '</b> ' + esc(V_OP_TXT[c.operator] || c.operator || '=') + ' <b>' + esc(ref ? 'la variable ' + ref : vShown(vFind(c['var']), c.value || '?')) + '</b>';
   }
 
   function vActOps(v) {
@@ -504,7 +508,7 @@
     if (onChange) container.on('change input', '.v-box .v-val', function() { onChange($(this).closest('.v-box')); });
   }
 
-  window.LixeeVars = { load: vLoad, find: vFind, names: vNames, shown: vShown, condHtml: vCondHtml, condCollect: vCondCollect,
+  window.LixeeVars = { load: vLoad, all: function() { return V.list; }, ref: vRef, find: vFind, names: vNames, shown: vShown, condHtml: vCondHtml, condCollect: vCondCollect,
                        condText: vCondText, actHtml: vActHtml, actCollect: vActCollect, actText: vActText, bind: vBind };
 
   // --------------------------------------------------------------------------
@@ -633,7 +637,7 @@
       '<div class="container py-4" id="vp-page">' +
         A.uiHeader('Variables', '<button type="button" class="btn btn-primary" id="vp-new">Ajouter une variable</button>') +
         '<p class="ag-muted">Valeurs gardées par la box, sans appareil derrière. Les règles s\'en servent comme déclencheur, ' +
-          'condition ou action (et <code>{var:Nom}</code> dans les textes) ; la page <b>Appareils › Synthèse</b>, l\'IA, Matter et MQTT ' +
+          'condition ou action (et <code>{var:Nom}</code> dans les textes et la valeur d\'une condition) ; la page <b>Appareils › Synthèse</b>, l\'IA, Matter et MQTT ' +
           'peuvent aussi les lire et les modifier. 32 variables au plus.</p>' +
         '<div id="vp-editor" style="display:none;" class="ag-card mb-3"></div>' +
         '<div id="vp-list">' + SPINNER + '</div>' +

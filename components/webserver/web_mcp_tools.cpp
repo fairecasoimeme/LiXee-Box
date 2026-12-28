@@ -2085,7 +2085,7 @@ static const mcp_tool_t TOOLS[] = {
       "\"maxExecPerDay\": 0 (illimité)}. Chaque condition a \"logic\": \"AND\" ou \"OR\" (liaison avec la "
       "précédente, évaluée de gauche à droite) et un \"type\" : "
       "device {IEEE, cluster, attribute, operator (== != > >= < <=), value} (valeur dans l'unité affichée, "
-      "coefficient du modèle appliqué ; cluster et attribut en décimal, voir get_rule_catalog ; voie N ≥ 2 : "
+      "coefficient du modèle appliqué, ou \"{var:Nom}\" : valeur d'une variable virtuelle, aussi pour energy et variable ; cluster et attribut en décimal, voir get_rule_catalog ; voie N ≥ 2 : "
       "attribute + N × 65536) ; device_compare {IEEE, cluster, attribute, operator, IEEE2, cluster2, attribute2} ; "
       "time {operator, value \"HH:MM\"} ; time_range {operator in|not_in, value \"22:00\", value2 \"06:00\"} ; "
       "sun {operator, value \"rise\" (lever) ou \"set\" (coucher), value2 décalage en minutes \"30\" ou \"-15\"} "

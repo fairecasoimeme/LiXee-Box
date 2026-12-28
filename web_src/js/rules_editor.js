@@ -311,6 +311,13 @@
     return (opts || []).map(function(o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('');
   }
 
+  // Valeur d'une condition prise dans une variable virtuelle : "{var:Nom}"
+  function varRef(v) { return window.LixeeVars ? window.LixeeVars.ref(v) : ''; }
+  function varOptions() {
+    return window.LixeeVars ? dlOptions(window.LixeeVars.all().filter(function(v) { return v.type !== 'button'; })
+      .map(function(v) { return ['{var:' + v.name + '}', 'Variable ' + v.name]; })) : '';
+  }
+
   // --------------------------------------------------------------------------
   // Squelette du formulaire (HTTP_ADD_RULE_HTML / HTTP_EDIT_RULE_HTML)
   // --------------------------------------------------------------------------
@@ -548,12 +555,12 @@
 
   function onSubfield(card) {
     var f = card.find('.c-sub').val();
-    card.find('.c-dl').html(f && STGE_FIELDS[f] ? dlOptions(STGE_FIELDS[f].opts) : '');
+    card.find('.c-dl').html((f && STGE_FIELDS[f] ? dlOptions(STGE_FIELDS[f].opts) : '') + varOptions());
   }
 
   function onMetric(card) {
     var m = metric(card.find('.c-metric').val());
-    card.find('.c-dl').html(m && m.opts ? dlOptions(m.opts) : '');
+    card.find('.c-dl').html((m && m.opts ? dlOptions(m.opts) : '') + varOptions());
     card.find('.c-val').attr('placeholder', m && m.text ? 'ex : HP BLEU' : (m && m.u ? m.u : ''));
   }
 
@@ -928,11 +935,12 @@
   }
 
   function condText(c) {
-    var v = esc(c.value || '?');
+    var ref = c.type === 'device' || c.type === 'energy' ? varRef(c.value) : '';
+    var v = ref ? 'la variable ' + esc(ref) : esc(c.value || '?');
     switch (c.type) {
       case 'device': {
         var s = stateItem(c.IEEE, c.cluster, c.attribute);
-        var unit = s && usable(s.unit) ? ' ' + esc(s.unit) : '';
+        var unit = !ref && s && usable(s.unit) ? ' ' + esc(s.unit) : '';
         var an = c.subfield && STGE_FIELDS[c.subfield] ? STGE_FIELDS[c.subfield].label : attrName(c.IEEE, c.cluster, c.attribute);
         return 'la <b>' + esc(an) + '</b> <i>(' + esc(devLabel(c.IEEE)) + ')</i> ' + opText(c.operator) + ' <b>' + v + unit + '</b>';
       }
@@ -945,7 +953,7 @@
       case 'variable': return window.LixeeVars.condText(c);
       case 'energy': {
         var m = metric(c.metric);
-        return 'la grandeur <b>' + esc(m ? m.l : c.metric) + '</b> ' + opText(c.operator) + ' <b>' + v + (m && m.u ? ' ' + esc(m.u) : '') + '</b>';
+        return 'la grandeur <b>' + esc(m ? m.l : c.metric) + '</b> ' + opText(c.operator) + ' <b>' + v + (!ref && m && m.u ? ' ' + esc(m.u) : '') + '</b>';
       }
       case 'time': return timeOpText(c.operator, c.value || '?');
       case 'sun': {
@@ -1060,6 +1068,9 @@
       return 'Déclenchement sur événement : choisissez l\'appareil, le cluster et l\'attribut';
     if (r.trigger.mode === 'var' && !r.trigger['var']) return 'Déclenchement sur variable : choisissez la variable';
     if (r.conditions.some(function(c) { return c.type === 'variable' && !c['var']; })) return 'Condition « Variable » : choisissez la variable';
+    var lost = window.LixeeVars ? r.conditions.map(function(c) { return c.type === 'device' || c.type === 'energy' || c.type === 'variable' ? varRef(c.value) : ''; })
+      .filter(function(n) { var x = n && window.LixeeVars.find(n); return n && (!x || x.type === 'button'); })[0] : '';
+    if (lost) return 'Condition : la variable « ' + lost + ' » n\'existe pas ou n\'a pas de valeur';
     if (r.actions.concat(r.elseActions).some(function(a) { return a.type === 'variable' && !a['var']; })) return 'Action « Modifier une variable » : choisissez la variable';
     var form = document.getElementById('ruleForm');
     if (form && form.checkValidity && !form.checkValidity()) {

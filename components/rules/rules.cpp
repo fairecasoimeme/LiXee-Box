@@ -29,6 +29,7 @@
 #include "energy_service.h"
 #include "zigate_devices.h"
 #include "variables.h"
+#include "cond_value.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -864,17 +865,6 @@ static bool text_equal(const char *a, const char *b)
     return strcasecmp(na, nb) == 0;
 }
 
-static bool cmp_num(const char *op, double a, double b)
-{
-    if (!strcmp(op, "==")) return a == b;
-    if (!strcmp(op, "!=")) return a != b;
-    if (!strcmp(op, "<"))  return a < b;
-    if (!strcmp(op, "<=")) return a <= b;
-    if (!strcmp(op, ">"))  return a > b;
-    if (!strcmp(op, ">=")) return a >= b;
-    return false;
-}
-
 // ----------------------------------------------------------------------------
 // Conditions temporelles
 // ----------------------------------------------------------------------------
@@ -1195,11 +1185,44 @@ static bool energy_value(eval_ctx_t *x, const char *m, double *num, char *text, 
 // Evaluation d'une condition (RulesManager::evaluateCondition)
 // ----------------------------------------------------------------------------
 
+static const char *usable_unit(const devdata_template_state_t *st);
+static void display_value(const char *ieee, int cluster, int attr, char *out, size_t len);
+
+/**
+ * Valeur de comparaison d'une condition : le texte saisi, ou la valeur de la
+ * variable virtuelle si c'est "{var:Nom}" (buf). NULL si la variable n'existe
+ * pas (ou est un bouton) : la condition est alors fausse, meme avec !=.
+ */
+static const char *cond_ref(const rule_cond_t *c, char *buf, size_t len)
+{
+    char name[VAR_NAME_LEN];
+    if (!var_ref_name(c->value, name, sizeof(name))) return c->value;
+    variable_t v;
+    if (!variables_find(name, &v) || v.type == VAR_BUTTON) {
+        ESP_LOGW(TAG, "Condition : variable '%s' introuvable ou sans valeur", name);
+        return NULL;
+    }
+    jcopy(buf, len, v.value);
+    return buf;
+}
+
+/** Valeur de comparaison telle qu'elle s'affiche (message, {threshold}). */
+static void cond_ref_text(const rule_cond_t *c, char *out, size_t len)
+{
+    char name[VAR_NAME_LEN];
+    if (!var_ref_name(c->value, name, sizeof(name)) || !variables_display(name, out, len)) jcopy(out, len, c->value);
+}
+
 static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
 {
     const char *type = c->type;
 
     if (is_time_type(type)) return x->tm_ok && eval_time_cond(c, x);
+
+    char vbuf[VAR_VALUE_LEN];
+    const char *value = cond_ref(c, vbuf, sizeof(vbuf));
+    if (!value) return false;
+    const bool from_var = value == vbuf;
 
     if (!strcmp(type, "energy")) {
         double num = 0, ref = 0;
@@ -1207,11 +1230,11 @@ static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
         bool is_text;
         if (!energy_value(x, c->metric, &num, text, sizeof(text), &is_text)) return false;
         if (is_text) {
-            if (!strcmp(c->op, "==")) return text_equal(text, c->value);
-            if (!strcmp(c->op, "!=")) return !text_equal(text, c->value);
+            if (!strcmp(c->op, "==")) return text_equal(text, value);
+            if (!strcmp(c->op, "!=")) return !text_equal(text, value);
             return false;
         }
-        return user_number(c->value, &ref) && cmp_num(c->op, num, ref);
+        return user_number(value, &ref) && cmp_num(c->op, num, ref);
     }
 
     if (!strcmp(type, "device_compare")) {
@@ -1221,10 +1244,10 @@ static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
         if (!attr_value(c->IEEE, c->cluster, c->attribute, NULL, v1, sizeof(v1), &t1, &k1) ||
             !attr_value(c->IEEE2, c->cluster2, c->attribute2, NULL, v2, sizeof(v2), &t2, &k2)) return false;
         if (t1 || t2 || !zb_is_numeric(v1) || !zb_is_numeric(v2)) return false;
-        double a = zb_number(v1) * k1;
-        double b = zb_number(v2) * k2;
+        double a = zb_number(v1) * coef_dec(k1);
+        double b = zb_number(v2) * coef_dec(k2);
         double off = 0;
-        if (c->value[0] && user_number(c->value, &off)) b += off;   // decalage optionnel
+        if (value[0] && user_number(value, &off)) b += off;   // decalage optionnel
         return cmp_num(c->op, a, b);
     }
 
@@ -1233,16 +1256,16 @@ static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
         variable_t v;
         if (!variables_find(c->var, &v) || v.type == VAR_BUTTON) return false;
         if (v.type == VAR_SWITCH) {
-            bool want = !strcmp(c->value, "1") || !strcasecmp(c->value, "on") || !strcasecmp(c->value, "true");
+            bool want = !strcmp(value, "1") || !strcasecmp(value, "on") || !strcasecmp(value, "true");
             bool on = !strcmp(v.value, "1");
             return !strcmp(c->op, "!=") ? on != want : on == want;
         }
         if (v.type == VAR_NUMBER) {
             double b;
-            if (!user_number(c->value, &b)) return false;
+            if (!user_number(value, &b)) return false;
             return cmp_num(c->op, strtod(v.value, NULL), b);
         }
-        bool eq = text_equal(v.value, c->value);
+        bool eq = text_equal(v.value, value);
         return !strcmp(c->op, "!=") ? !eq : eq;
     }
 
@@ -1254,23 +1277,35 @@ static bool eval_cond(const rule_cond_t *c, eval_ctx_t *x)
     if (!attr_value(c->IEEE, c->cluster, c->attribute, c->subfield, cur, sizeof(cur), &is_text, &coeff)) return false;
 
     // Sous-champ STGE : valeurs numeriques du champ, en decimal, sans coefficient
-    if (c->subfield[0]) return cmp_num(c->op, atol(cur), atol(c->value));
+    if (c->subfield[0]) return cmp_num(c->op, atol(cur), atol(value));
+
+    // Variable remplie avec {value} : valeur affichee, arrondie et suivie de
+    // l'unite ("21.53°C") ; comparee aussi sous cette forme
+    char shown[DEVDATA_VALUE_LEN + 16] = "";
+    if (from_var) {
+        const char *unit = usable_unit(rules_tpl_state(rules_parse_ieee(c->IEEE), c->cluster, c->attribute));
+        display_value(c->IEEE, c->cluster, c->attribute, shown, sizeof(shown));
+        strip_unit(shown, unit);
+        strip_unit(vbuf, unit);
+    }
 
     double ref = 0;
     bool cur_num = !is_text && zb_is_numeric(cur);
-    bool ref_num = !is_text && user_number(c->value, &ref);
+    bool ref_num = !is_text && user_number(value, &ref);
+    double num = cur_num ? zb_number(cur) * coef_dec(coeff) : 0;
 
     if (!strcmp(c->op, "==") || !strcmp(c->op, "!=")) {
         bool eq;
-        if (!cur_num || !ref_num) eq = text_equal(cur, c->value);
-        else eq = zb_number(cur) * coeff == ref;
+        double d;
+        if (!cur_num || !ref_num) eq = text_equal(cur, value) || (from_var && text_equal(shown, value));
+        else eq = num_near(num, ref) || (from_var && user_number(shown, &d) && num_near(d, ref));
         return c->op[0] == '=' ? eq : !eq;
     }
     if (!cur_num || !ref_num) {
-        ESP_LOGW(TAG, "Comparaison numerique impossible : valeur '%s', seuil '%s'", cur, c->value);
+        ESP_LOGW(TAG, "Comparaison numerique impossible : valeur '%s', seuil '%s'", cur, value);
         return false;
     }
-    return cmp_num(c->op, zb_number(cur) * coeff, ref);
+    return cmp_num(c->op, num, ref);
 }
 
 // ----------------------------------------------------------------------------
@@ -1332,7 +1367,9 @@ static void build_conditions_text(const rule_t *r, eval_ctx_t *x, char *out, siz
             snprintf(line, sizeof(line), "Soleil : %s%s%d min%s", is_rise ? "lever" : "coucher",
                      off < 0 ? " " : " +", off, when);
         } else if (!strcmp(c->type, "variable")) {
-            snprintf(line, sizeof(line), "Variable %s %s %s", c->var, c->op, c->value);
+            char ref[VAR_VALUE_LEN + 16];
+            cond_ref_text(c, ref, sizeof(ref));
+            snprintf(line, sizeof(line), "Variable %s %s %s", c->var, c->op, ref);
         } else if (strcmp(c->type, "device") != 0 && strcmp(c->type, "device_compare") != 0) {
             if (!c->type[0]) continue;
             snprintf(line, sizeof(line), "%s: %s", c->type, c->value);
@@ -1428,7 +1465,7 @@ static bool token_value(const rule_t *r, const char *tok, char *out, size_t len)
     } else if (!strcmp(base, "device")) {
         rules_device_label(c->IEEE, out, len);
     } else {
-        jcopy(out, len, c->value);
+        cond_ref_text(c, out, len);
     }
     return true;
 }
