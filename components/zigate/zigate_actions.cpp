@@ -39,6 +39,12 @@ bool zigate_action_is_level(int command)
     return command == ZB_ACT_LEVEL;
 }
 
+bool zigate_action_needs_confirm(int command, int32_t value)
+{
+    // Mode d'alarme (bits 4-7 de warning info) : 0 = pas de son
+    return command == ZB_ACT_IAS_WARNING && ((value >> 16) & 0xF0) != 0;
+}
+
 // ----------------------------------------------------------------------------
 // Types ZCL
 // ----------------------------------------------------------------------------
@@ -360,6 +366,9 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
         if (value < 0 || value > 0xFFFFFF) return ESP_ERR_INVALID_ARG;
         const uint8_t info = (uint8_t)(value >> 16);
         const bool strobe = (info & 0x0C) != 0;
+        // Modele generique : endpoint qui porte le cluster, pas toujours le 1
+        const zigate_device_t *dev = zigate_devices_find_by_short(short_addr);
+        if (dev) endpoint = zigate_device_cluster_ep(dev, 0x0502);
         const uint8_t zcl[8] = {
             0x01,                                         // specifique cluster, client -> serveur
             0x00,                                         // sequence (remplacee par la ZiGate)

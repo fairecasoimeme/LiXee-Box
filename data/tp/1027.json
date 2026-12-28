@@ -1,5 +1,5 @@
 {
-  "WarningDevice-EF-3.0": [
+  "default": [
     {
       "status": [
         {
@@ -54,7 +54,7 @@
           "name": "Alarme",
           "command": 410,
           "endpoint": 1,
-          "value": 1507388,
+          "value": 1507358,
           "visible": 1
         },
         {
@@ -68,7 +68,7 @@
           "name": "Flash",
           "command": 410,
           "endpoint": 1,
-          "value": 262204,
+          "value": 262174,
           "visible": 1
         },
         {

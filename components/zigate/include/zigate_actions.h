@@ -67,6 +67,9 @@ bool zigate_action_is_cover_position(int command);
 /** true pour la commande de niveau (253), affichee en curseur 0..100 %. */
 bool zigate_action_is_level(int command);
 
+/** true si la fiche demande une confirmation avant l'envoi : sirene qui sonne (pas l'arret ni le flash seul). */
+bool zigate_action_needs_confirm(int command, int32_t value);
+
 /**
  * Execute une action de template.
  * @param cluster, manufacturer_code  utilises par ZB_ACT_CLUSTER_CMD uniquement

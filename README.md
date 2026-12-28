@@ -1560,6 +1560,19 @@ Si 100 % ferme le volet au lieu de l'ouvrir, utilisez l'autre code.
 
 Exemple : `{ "name": "Position", "command": 252, "endpoint": 1, "value": 0, "visible": 1 }`
 
+#### Sirène (à partir de la v3.6)
+La commande `410` envoie *Start Warning* (cluster IAS WD `0502`) à l'endpoint qui porte ce cluster. `value` = `warning info × 65536 + durée en secondes` ; `0` arrête la sirène.
+
+| Bits de *warning info* | Réglage |
+|------------------------|---------|
+| 4 à 7 | Mode d'alarme : 0 aucun son, 1 intrusion, 2 incendie, 3 urgence… |
+| 2 et 3 | Flash : 0 éteint, 1 allumé |
+| 0 et 1 | Niveau sonore : 0 faible à 3 maximal |
+
+Dans la fiche, une action qui fait sonner la sirène demande une confirmation. Prévoir une durée courte : si l'ordre d'arrêt se perd, la sirène s'arrête seule.
+
+Exemple (intrusion, flash, niveau maximal, 30 s : 23 × 65536 + 30) : `{ "name": "Alarme", "command": 410, "endpoint": 1, "value": 1507358, "visible": 1 }`
+
 ### Bind
 Liste des clusters (en numérique) qui seront liés
 exemple : `bind : "1026;1029;1794"`
