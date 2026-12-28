@@ -114,9 +114,12 @@ static esp_err_t thermo_get(httpd_req_t *req)
     if (!strcmp(r, "config"))    return send_json_owned(req, thermostat_config_json());
     if (!strcmp(r, "options"))   return send_json_owned(req, thermostat_options_json());
     if (!strcmp(r, "actions")) {
-        char q[64], v[24] = "";
-        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) httpd_query_key_value(q, "ieee", v, sizeof(v));
-        return send_json_owned(req, thermostat_device_actions_json(strtoull(v, NULL, 16)));
+        char q[64], v[24] = "", d[4] = "";
+        if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) {
+            httpd_query_key_value(q, "ieee", v, sizeof(v));
+            httpd_query_key_value(q, "detail", d, sizeof(d));
+        }
+        return send_json_owned(req, thermostat_device_actions_json(strtoull(v, NULL, 16), d[0] == '1'));
     }
     return send_status(req, "404 Not Found", "Route inconnue");
 }

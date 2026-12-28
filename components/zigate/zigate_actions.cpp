@@ -220,28 +220,52 @@ static void sp_resend_cb(void *arg)
     portEXIT_CRITICAL(&s_sp_mux);
 }
 
-static void schedule_setpoint(uint16_t sa, uint8_t ep, int32_t mode)
+/** Consigne d'un renvoi deja programme remplacee par une plus recente, false si aucun. */
+static bool replace_pending(uint16_t sa, uint8_t ep, uint16_t attr, int16_t sp)
 {
-    if (!s_sp_source || (mode != 3 && mode != 4)) return;     // 3 froid, 4 chauffage
+    bool hit = false;
+    portENTER_CRITICAL(&s_sp_mux);
+    for (int i = 0; i < SP_RESEND_SLOTS; i++) {
+        if (s_sp[i].busy && s_sp[i].sa == sa && s_sp[i].ep == ep && s_sp[i].attr == attr) { s_sp[i].sp = sp; hit = true; }
+    }
+    portEXIT_CRITICAL(&s_sp_mux);
+    return hit;
+}
+
+/** chosen : consigne a envoyer, NULL = derniere consigne connue. false : rien de programme. */
+static bool schedule_setpoint(uint16_t sa, uint8_t ep, int32_t mode, const int16_t *chosen)
+{
+    if (mode != 3 && mode != 4) return false;                 // 3 froid, 4 chauffage
     uint16_t attr = (mode == 4) ? 0x0012 : 0x0011;
     int16_t sp;
-    if (!s_sp_source(sa, attr, &sp)) return;
+    if (chosen) sp = *chosen;
+    else if (!s_sp_source || !s_sp_source(sa, attr, &sp)) return false;
+    if (replace_pending(sa, ep, attr, sp)) return true;
     sp_resend_t *r = NULL;
     portENTER_CRITICAL(&s_sp_mux);
     for (int i = 0; i < SP_RESEND_SLOTS && !r; i++) {
         if (!s_sp[i].busy) { r = &s_sp[i]; r->busy = true; }
     }
     portEXIT_CRITICAL(&s_sp_mux);
-    if (!r) return;
+    if (!r) return false;
     r->sa = sa; r->ep = ep; r->attr = attr; r->sp = sp;
     if (!r->timer) {
         esp_timer_create_args_t a = {};
         a.callback = sp_resend_cb;
         a.arg = r;
         a.name = "hvac_sp";
-        if (esp_timer_create(&a, &r->timer) != ESP_OK) { r->busy = false; return; }
+        if (esp_timer_create(&a, &r->timer) != ESP_OK) { r->busy = false; return false; }
     }
-    if (esp_timer_start_once(r->timer, SP_RESEND_DELAY_US) != ESP_OK) r->busy = false;
+    if (esp_timer_start_once(r->timer, SP_RESEND_DELAY_US) != ESP_OK) { r->busy = false; return false; }
+    return true;
+}
+
+esp_err_t zigate_action_send_mode(uint16_t short_addr, uint8_t endpoint, int32_t mode, int16_t setpoint)
+{
+    zigate_note_user_command(short_addr);
+    esp_err_t err = write_u(short_addr, endpoint, 0x0201, 0x001C, 0x30, mode & 0xFF);
+    if (err != ESP_OK || schedule_setpoint(short_addr, endpoint, mode, &setpoint)) return err;
+    return write_u(short_addr, endpoint, 0x0201, mode == 4 ? 0x0012 : 0x0011, 0x29, setpoint);
 }
 
 esp_err_t zigate_action_send(int command, uint16_t short_addr, uint8_t endpoint,
@@ -262,6 +286,12 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
     if (zigate_cmd_out) *zigate_cmd_out = 0;
     zigate_note_user_command(short_addr);
     esp_err_t err;
+    // Consigne envoyee moins de 2 s apres un mode : le renvoi programme ne doit
+    // pas remettre l'ancienne
+    if (command == ZB_ACT_HVAC_HEAT_SETPOINT || command == ZB_ACT_HVAC_SETPOINT_BOTH)
+        replace_pending(short_addr, endpoint, 0x0012, (int16_t)value);
+    if (command == ZB_ACT_HVAC_COOL_SETPOINT || command == ZB_ACT_HVAC_SETPOINT_BOTH)
+        replace_pending(short_addr, endpoint, 0x0011, (int16_t)value);
     switch (command) {
     case ZB_ACT_ONOFF:
         if (value < 0 || value > 2) return ESP_ERR_INVALID_ARG;
@@ -307,7 +337,7 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
     case ZB_ACT_HVAC_SYSTEM_MODE:
         opcode = ZIGATE_CMD_WRITE_ATTRIBUTE;
         err = write_u(short_addr, endpoint, 0x0201, 0x001C, 0x30, value & 0xFF);
-        if (err == ESP_OK) schedule_setpoint(short_addr, endpoint, value);
+        if (err == ESP_OK) schedule_setpoint(short_addr, endpoint, value, NULL);
         break;
     case ZB_ACT_HVAC_FAN_MODE:      opcode = ZIGATE_CMD_WRITE_ATTRIBUTE; err = write_u(short_addr, endpoint, 0x0202, 0x0000, 0x30, value & 0xFF); break;
     case ZB_ACT_HVAC_LOUVER:        opcode = ZIGATE_CMD_WRITE_ATTRIBUTE; err = write_u(short_addr, endpoint, 0x0201, 0x0045, 0x30, value & 0xFF); break;   // ACLouverPosition (0x0042 dans la LiXee-Box : ACRefrigerantType)

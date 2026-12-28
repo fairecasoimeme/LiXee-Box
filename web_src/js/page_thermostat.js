@@ -323,12 +323,21 @@
     });
     return h || "<p style='color:var(--bs-secondary-color);font-size:12px;'>P&eacute;riodes tarifaires non encore d&eacute;tect&eacute;es.</p>";
   }
-  function actionOptions(names, cur) {
+  function actionOptions(acts, cur) {
     var h = "<option value=''>Marche/Arr&ecirc;t simple (on/off)</option>";
-    (names || []).forEach(function(n) {
+    (acts || []).forEach(function(a) {
+      var n = a.name;
       h += "<option value='" + esc(n) + "'" + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>';
     });
     return h;
+  }
+
+  // Liste d'actions et, a cote, la consigne envoyee a la clim (#193)
+  function actionRow(id, label) {
+    return "<div class='d-flex flex-wrap gap-2'><select class='form-select' id='a" + id + "' style='flex:1 1 150px;min-width:0;'>" + actionOptions([], '') + '</select>' +
+           "<div class='input-group d-none' id='g" + id + "' style='width:128px;flex:none;flex-wrap:nowrap;'>" +
+           "<input type='number' class='form-control' id='v" + id + "' aria-label='" + label + "' style='background-image:none;padding-right:.4rem;'>" +
+           "<span class='input-group-text'>&deg;C</span></div></div>";
   }
 
   // Plages "[jours/]HH:MM-HH:MM" separees par des virgules ; jours 1 (lundi)
@@ -448,12 +457,13 @@
          deviceChecks(opts.actuators, 'xact', t.actuatorsExtra, null, 'Aucune prise suppl&eacute;mentaire disponible.') + '</div>';
     h += "<div class='form-text mb-3'>Prises/relais pilot&eacute;s <b>en parall&egrave;le</b> du principal (m&ecirc;me marche/arr&ecirc;t). Utile pour chauffer une zone avec plusieurs appareils.</div>";
     h += "<div id='climWarn' class='alert alert-warning py-2 small mb-3' style='display:none;'>&#9888;&#65039; <b>Climatiseur / PAC air-air</b> : ne le pilotez pas comme une simple prise on/off. Couper l'alimentation d'un compresseur en marche (plut&ocirc;t que de lui envoyer sa commande Arr&ecirc;t) peut l'endommager et d&eacute;clencher ses s&eacute;curit&eacute;s. V&eacute;rifiez que l'action <b>Froid</b> ci-dessous pilote bien la t&eacute;l&eacute;commande/API de la clim, pas une coupure de courant.</div>";
-    h += "<label class='form-label'>" + IC_THERMO + "Action Chaud</label><select class='form-select' id='aHeat'>" + actionOptions([], '') + '</select>';
-    h += "<div class='form-text mb-2'>Action quand la zone doit <b>chauffer</b> (ex : <b>HEAT</b>, <b>CONFORT</b>). Laissez sur &laquo; Marche/Arr&ecirc;t simple &raquo; pour une prise on/off.</div>";
-    h += "<label class='form-label'>" + IC_SNOW + "Action Froid <span class='text-muted'>(clim r&eacute;versible)</span></label><select class='form-select' id='aCool'>" + actionOptions([], '') + '</select>';
-    h += "<div class='form-text mb-2'>Action quand la zone doit <b>refroidir</b> (ex : <b>COOL</b>). Renseignez <b>Chaud ET Froid</b> pour une clim r&eacute;versible (le mode sera choisissable sur la vignette).</div>";
-    h += "<label class='form-label'>" + IC_STOP + "Action Arr&ecirc;t</label><select class='form-select' id='aOff'>" + actionOptions([], '') + '</select>';
-    h += "<div class='form-text mb-3'>Action au repos (ex : <b>OFF</b>, <b>ARRET</b>, <b>ECO</b>).</div>";
+    h += "<label class='form-label'>" + IC_THERMO + "Action Chaud</label>" + actionRow('Heat', "Consigne de l'action Chaud (&deg;C)".replace(/'/g, '&#39;'));
+    h += "<div class='form-text mb-2'>Action quand la zone doit <b>chauffer</b> (ex : <b>HEAT</b>, <b>CONFORT</b>). Laissez sur &laquo; Marche/Arr&ecirc;t simple &raquo; pour une prise on/off. <span id='nHeat'>Consigne envoy&eacute;e juste apr&egrave;s, si elle est remplie.</span></div>";
+    h += "<label class='form-label'>" + IC_SNOW + "Action Froid <span class='text-muted'>(clim r&eacute;versible)</span></label>" + actionRow('Cool', "Consigne de l'action Froid (&deg;C)".replace(/'/g, '&#39;'));
+    h += "<div class='form-text mb-2'>Action quand la zone doit <b>refroidir</b> (ex : <b>COOL</b>). Renseignez <b>Chaud ET Froid</b> pour une clim r&eacute;versible (le mode sera choisissable sur la vignette). <span id='nCool'>Consigne envoy&eacute;e juste apr&egrave;s, si elle est remplie.</span></div>";
+    h += "<label class='form-label'>" + IC_STOP + "Action Arr&ecirc;t</label>" + actionRow('Off', "Consigne de l'action Arr&ecirc;t (&deg;C)".replace(/'/g, '&#39;'));
+    h += "<div class='form-text mb-3'>Action au repos (ex : <b>OFF</b>, <b>ARRET</b>, <b>ECO</b>). <span id='nOff'><b>La clim reste allum&eacute;e</b>, r&eacute;gl&eacute;e sur cette consigne, m&ecirc;me fen&ecirc;tre ouverte ou zone d&eacute;sactiv&eacute;e.</span></div>";
+    h += "<div id='offWarn' class='alert alert-warning py-2 small mb-3' style='display:none;'>&#9888;&#65039; L'action Arr&ecirc;t sert au chaud comme au froid : celle-ci ne convient pas quand la zone <span id='offWarnMode'></span>. Choisissez plut&ocirc;t <b>OFF</b>.</div>";
     h += "<label class='form-label'>" + IC_PERSON + "Capteur de pr&eacute;sence <span class='text-muted'>(optionnel)</span></label><select class='form-select' id='thPresence'>" + deviceOptions(opts.presence, t.presenceIEEE) + '</select>';
     h += "<div class='form-text mb-3'>Si configur&eacute; : la chauffe est coup&eacute;e en cas d'absence, sauf option ci-dessous.</div>";
     h += "<div id='presTimeoutRow' class='mb-3'>";
@@ -570,19 +580,57 @@
     // profil TPI "Clim" est choisi (cas d'une clim sur une simple prise, sans
     // action Froid configuree).
     function upClimWarn() { $('#climWarn').toggle(!!$('#aCool').val() || $('#thProfile').val() === 'clim'); }
+    // Consigne a cote de l'action : obligatoire pour une action « Consigne »,
+    // facultative apres HEAT ou COOL, absente pour les autres
+    var acts = [], SLOTS = ['Heat', 'Cool', 'Off'];
+    function actOf(s) {
+      var n = $('#a' + s).val();
+      for (var i = 0; n && i < acts.length; i++) if (acts[i].name === n) return acts[i];
+      return null;
+    }
+    function upValues(typing) {
+      SLOTS.forEach(function(s) {
+        var a = actOf(s), f = !!a && a.lo !== undefined, $v = $('#v' + s);
+        $('#g' + s).toggleClass('d-none', !f);
+        if (f) {
+          $v.attr({ min: a.lo, max: a.hi, step: a.st, placeholder: a.opt ? 'libre' : '' }).prop({ required: !a.opt, disabled: false });
+          if (!a.opt && $v.val() === '' && typing !== true) $v.val(a.df);
+        } else {
+          $v.prop({ required: false, disabled: true });   // hors validation du formulaire
+        }
+        if (s !== 'Off') $('#n' + s).toggle(f && !!a.opt);
+      });
+      var o = actOf('Off'), heat = $('#modeSel').val() === '1';
+      $('#nOff').toggle(!!o && !!o.k && (!o.opt || $('#vOff').val() !== ''));
+      var bad = !o || !o.k ? '' : o.k === 'h' && (!heat || $('#aCool').val()) ? 'refroidit'
+              : o.k === 'c' && (heat || $('#aHeat').val()) ? 'chauffe' : '';
+      $('#offWarnMode').text(bad);
+      $('#offWarn').toggle(!!bad);
+    }
+    function slotValue(s) {
+      var a = actOf(s), v = parseFloat($('#v' + s).val());
+      return a && a.lo !== undefined && isFinite(v) ? v : null;
+    }
+    SLOTS.forEach(function(s) { var v = t['value' + s]; $('#v' + s).val(v === undefined || v === null ? '' : v); });
+    $('#aHeat,#aCool,#aOff,#modeSel').on('change', upValues);
+    $('#vOff').on('input', function() { upValues(true); });
     function fillActions(ieee, keep) {
       var cur = keep || { h: $('#aHeat').val(), c: $('#aCool').val(), o: $('#aOff').val() };
       if (!ieee) {
+        acts = [];
         $('#aHeat').html(actionOptions([], ''));
         $('#aCool').html(actionOptions([], ''));
         $('#aOff').html(actionOptions([], ''));
+        upValues();
         upClimWarn();
         return;
       }
-      $.getJSON('/api/thermostats/actions?ieee=' + encodeURIComponent(ieee)).done(function(a) {
+      $.getJSON('/api/thermostats/actions?detail=1&ieee=' + encodeURIComponent(ieee)).done(function(a) {
+        acts = a;
         $('#aHeat').html(actionOptions(a, cur.h));
         $('#aCool').html(actionOptions(a, cur.c));
         $('#aOff').html(actionOptions(a, cur.o));
+        upValues();
         upClimWarn();
       });
     }
@@ -613,6 +661,9 @@
         actionHeat: $('#aHeat').val() || '',
         actionCool: $('#aCool').val() || '',
         actionOff: $('#aOff').val() || '',
+        valueHeat: slotValue('Heat'),
+        valueCool: slotValue('Cool'),
+        valueOff: slotValue('Off'),
         presenceIEEE: $('#thPresence').val(),
         openSensors: $('.th-open:checked').map(function() { return this.value; }).get().slice(0, 4),
         tpiCycleSec: parseInt($('#thCycle').val(), 10),

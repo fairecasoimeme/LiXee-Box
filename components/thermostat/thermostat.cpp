@@ -17,6 +17,7 @@
 #include "matter_device_manager.h"
 #include "ip_devices.h"
 #include "water_heater.h"
+#include "thermo_action.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -61,6 +62,7 @@ typedef struct {
     char  action_heat[40];               // action "chauffe" ("" : on/off 0006)
     char  action_cool[40];               // action "refroidit" (clim reversible)
     char  action_off[40];                // action au repos
+    float value_heat, value_cool, value_off;   // consigne envoyee a la clim avec l'action (NAN : aucune)
     char  presence[20];                  // capteur de presence 0406 (optionnel)
     int   presence_window_s;             // delai sans mouvement avant absence (PRESENCE_WINDOW_S par defaut)
     char  open[THERMO_MAX_OPEN][20];     // contacts d'ouverture IAS 0500 (optionnels)
@@ -208,6 +210,7 @@ static void zone_defaults(zone_t *t)
     t->enabled = true;
     t->heating = true;
     t->setpoint = 19.0f;
+    t->value_heat = t->value_cool = t->value_off = NAN;
     t->frost_temp = 7.0f;
     t->setpoint_saved = 19.0f;
     t->unoccupied_temp = 16.0f;
@@ -344,6 +347,33 @@ static bool zone_schedule_active(const zone_t *t)
     return false;
 }
 
+/** Envois d'une action nommee du modele de l'appareil (sans la casse), false si inconnue. */
+static bool action_plan(uint64_t ieee, const char *name, float value, const devdata_template_t **tpl, thermo_plan_t *p)
+{
+    const devdata_template_t *tp = ieee && name[0] ? device_data_get_template(ieee) : NULL;
+    for (int i = 0; tp && i < tp->action_count; i++) {
+        if (strcasecmp(tp->actions[i].name, name) != 0) continue;
+        thermo_plan(tp->actions, tp->action_count, i, value, ip_devices_is_ip(ieee), p);
+        *tpl = tp;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Consigne de repos : l'action Arret regle une temperature au lieu d'eteindre
+ * la clim. false si l'action Arret l'eteint. attr : consigne lue sur l'appareil.
+ */
+static bool idle_setpoint(const zone_t *t, float *deg, uint16_t *attr)
+{
+    const devdata_template_t *tp;
+    thermo_plan_t p;
+    if (!action_plan(parse_ieee(t->actuator), t->action_off, t->value_off, &tp, &p) || p.sp < 0) return false;
+    *deg = p.val[p.sp] / 100.0f;
+    *attr = tp->actions[p.idx[p.sp]].command == THERMO_CMD_SP_COOL ? 0x0011 : 0x0012;
+    return true;
+}
+
 /** Etat reel de l'appareil principal : 1 actif, 0 inactif, -1 inconnu. */
 static int read_actuator_state(const zone_t *t)
 {
@@ -351,7 +381,16 @@ static int read_actuator_state(const zone_t *t)
     if (!ieee || !(zigate_devices_find_by_ieee(ieee) || ip_devices_is_ip(ieee))) return -1;
     char v[DEVDATA_VALUE_LEN];
     // Clim / thermostat : System Mode reel (0201/0x001C), meme pilote par actions
-    if (get_hex(ieee, 0x0201, 0x001C, v, sizeof(v))) return strtol(v, NULL, 16) != 0 ? 1 : 0;
+    bool mode = get_hex(ieee, 0x0201, 0x001C, v, sizeof(v));
+    if (mode && strtol(v, NULL, 16) == 0) return 0;
+    // Clim allumee en permanence : au repos si elle est reglee sur la consigne de repos
+    float idle;
+    uint16_t attr;
+    if (idle_setpoint(t, &idle, &attr)) {
+        if (!get_hex(ieee, 0x0201, attr, v, sizeof(v))) return -1;
+        return fabsf((int16_t)strtol(v, NULL, 16) / 100.0f - idle) < 0.25f ? 0 : 1;
+    }
+    if (mode) return 1;
     // Pilote par actions sans System Mode lisible (fil pilote...) : inconnu
     if (action_based(t)) return -1;
     // Prise / relais : on/off 0006
@@ -412,6 +451,11 @@ static void refresh_sensors(zone_t *t)
     t->sched_active = zone_schedule_active(t);
     // Etat affiche : etat reel lu sur l'appareil, a defaut l'etat commande
     int act = read_actuator_state(t);
+    float idle;
+    uint16_t attr;
+    // Clim allumee en permanence : l'etat commande, sauf si elle a ete eteinte
+    // (consigne changee a la telecommande : ni marche ni arret en attente)
+    if (act > 0 && idle_setpoint(t, &idle, &attr)) act = -1;
     t->actual_on = act >= 0 ? act != 0 : t->output;
 }
 
@@ -419,8 +463,8 @@ static void refresh_sensors(zone_t *t)
 // Commandes
 // ----------------------------------------------------------------------------
 
-/** Action nommee du template de l'appareil (sans la casse). */
-static bool fire_device_action(uint64_t ieee, const char *name)
+/** Action nommee du template de l'appareil (sans la casse), avec sa consigne eventuelle. */
+static bool fire_device_action(uint64_t ieee, const char *name, float value)
 {
     if (!ieee || !name || !name[0]) return false;
     if (ip_devices_is_ip(ieee)) {
@@ -430,27 +474,26 @@ static bool fire_device_action(uint64_t ieee, const char *name)
         return err != ESP_ERR_NOT_FOUND;
     }
     const zigate_device_t *d = zigate_devices_find_by_ieee(ieee);
-    const devdata_template_t *tp = device_data_get_template(ieee);
-    if (!d || !tp) return false;
+    const devdata_template_t *tp;
+    thermo_plan_t p;
+    if (!d || !action_plan(ieee, name, value, &tp, &p)) return false;
     uint16_t sa = d->short_addr;
     uint8_t dep = d->endpoint ? d->endpoint : 1;
-    for (int i = 0; i < tp->action_count; i++) {
-        const devdata_template_action_t *a = &tp->actions[i];
-        if (strcasecmp(a->name, name) != 0) continue;
-        esp_err_t err = zigate_action_send(a->command, sa, a->endpoint ? a->endpoint : dep,
-                                           a->value, a->cluster, a->manufacturer_code);
-        if (err != ESP_OK) ESP_LOGW(TAG, "Action %s -> 0x%04X : %s", name, sa, esp_err_to_name(err));
-        return true;
-    }
-    return false;
+    const devdata_template_action_t *a = &tp->actions[p.idx[0]];
+    uint8_t ep = a->endpoint ? a->endpoint : dep;
+    // Mode et consigne : la consigne part 2 s apres (voir zigate_action_send_mode)
+    esp_err_t err = p.n == 2 ? zigate_action_send_mode(sa, ep, p.val[0], (int16_t)p.val[1])
+                             : zigate_action_send(a->command, sa, ep, p.val[0], a->cluster, a->manufacturer_code);
+    if (err != ESP_OK) ESP_LOGW(TAG, "Action %s -> 0x%04X : %s", name, sa, esp_err_to_name(err));
+    return true;
 }
 
 /** Commande d'UN appareil : action si configuree, sinon on/off 0006. */
-static void fire_actuator_one(const char *ieee_s, bool on, const char *name)
+static void fire_actuator_one(const char *ieee_s, bool on, const char *name, float value)
 {
     uint64_t ieee = parse_ieee(ieee_s);
     if (!ieee) return;
-    if (name[0] && fire_device_action(ieee, name)) return;
+    if (name[0] && fire_device_action(ieee, name, value)) return;
     if (ip_devices_is_ip(ieee)) {
         esp_err_t err = ip_devices_send_onoff(ieee, on);
         if (err != ESP_OK) ESP_LOGW(TAG, "On/off -> IP %016llX : %s", (unsigned long long)ieee, esp_err_to_name(err));
@@ -461,12 +504,23 @@ static void fire_actuator_one(const char *ieee_s, bool on, const char *name)
     zigate_send_onoff(d->short_addr, zigate_device_cluster_ep(d, 0x0006), on ? 1 : 0);
 }
 
+static const char *slot_action(const zone_t *t, bool on)
+{
+    return on ? (t->heating ? t->action_heat : t->action_cool) : t->action_off;
+}
+
+static float slot_value(const zone_t *t, bool on)
+{
+    return on ? (t->heating ? t->value_heat : t->value_cool) : t->value_off;
+}
+
 static void send_actuator(zone_t *t, bool on)
 {
-    const char *name = on ? (t->heating ? t->action_heat : t->action_cool) : t->action_off;
+    const char *name = slot_action(t, on);
+    const float value = slot_value(t, on);
     ESP_LOGI(TAG, "[Action] thermostat \"%s\" : %s -> %s (%d appareil(s))", t->name,
              on ? "marche" : "arret", name[0] ? name : "on/off", 1 + t->extra_count);
-    fire_actuator_one(t->actuator, on, name);
+    fire_actuator_one(t->actuator, on, name, value);
     // Un appareil declare deux fois ne recoit la commande qu'une fois (une
     // clim bipait deux fois)
     for (int k = 0; k < t->extra_count; k++) {
@@ -477,7 +531,7 @@ static void send_actuator(zone_t *t, bool on)
             ESP_LOGI(TAG, "zone \"%s\" : %s declare deux fois, commande envoyee une seule fois", t->name, ieee);
             continue;
         }
-        fire_actuator_one(ieee, on, name);
+        fire_actuator_one(ieee, on, name, value);
     }
 }
 
@@ -657,6 +711,21 @@ static int j_ieee_list(const cJSON *o, const char *k, char (*dst)[20], int max, 
 /** Reel simple precision sans decimales parasites (0.8 et non 0.800000011920929). */
 static double r3(float v) { return round((double)v * 1000.0) / 1000.0; }
 
+static void add_values(cJSON *o, const zone_t *t)
+{
+    if (isfinite(t->value_heat)) cJSON_AddNumberToObject(o, "valueHeat", r3(t->value_heat));
+    if (isfinite(t->value_cool)) cJSON_AddNumberToObject(o, "valueCool", r3(t->value_cool));
+    if (isfinite(t->value_off))  cJSON_AddNumberToObject(o, "valueOff", r3(t->value_off));
+}
+
+static void read_values(const cJSON *o, zone_t *t)
+{
+    t->value_heat = t->value_cool = t->value_off = NAN;
+    j_num(o, "valueHeat", &t->value_heat);
+    j_num(o, "valueCool", &t->value_cool);
+    j_num(o, "valueOff", &t->value_off);
+}
+
 static bool save_locked(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -674,6 +743,7 @@ static bool save_locked(void)
         cJSON_AddStringToObject(o, "actionHeat", t->action_heat);
         cJSON_AddStringToObject(o, "actionCool", t->action_cool);
         cJSON_AddStringToObject(o, "actionOff", t->action_off);
+        add_values(o, t);
         cJSON_AddStringToObject(o, "presenceIEEE", t->presence);
         cJSON *op = cJSON_AddArrayToObject(o, "openSensors");
         for (int k = 0; k < t->open_count; k++) cJSON_AddItemToArray(op, cJSON_CreateString(t->open[k]));
@@ -768,6 +838,7 @@ static void load_config(void)
         if (!t->action_heat[0]) j_str(o, "actionOn", t->action_heat, sizeof(t->action_heat));   // ancien nom
         j_str(o, "actionCool", t->action_cool, sizeof(t->action_cool));
         j_str(o, "actionOff", t->action_off, sizeof(t->action_off));
+        read_values(o, t);
         v[0] = '\0';
         j_str(o, "presenceIEEE", v, sizeof(v)); copy_ieee(t->presence, v);
         t->open_count = j_ieee_list(o, "openSensors", t->open, THERMO_MAX_OPEN, NULL);
@@ -884,6 +955,9 @@ char *thermostat_status_json(void)
         cJSON_AddStringToObject(o, "tariffNow", t->oper_mode == 2 ? tariff_now : "");
         cJSON_AddNumberToObject(o, "output", t->output ? 1 : 0);
         cJSON_AddNumberToObject(o, "actualOn", t->actual_on ? 1 : 0);
+        float idle;
+        uint16_t attr;
+        if (idle_setpoint(t, &idle, &attr)) cJSON_AddNumberToObject(o, "idleTemp", round1(idle));
         cJSON_AddNumberToObject(o, "forceMode", t->force_mode);
         cJSON_AddNumberToObject(o, "reversible", (t->action_heat[0] && t->action_cool[0]) ? 1 : 0);
         cJSON_AddNumberToObject(o, "frostMode", t->frost_mode ? 1 : 0);
@@ -926,6 +1000,7 @@ char *thermostat_config_json(void)
         cJSON_AddStringToObject(o, "actionHeat", t->action_heat);
         cJSON_AddStringToObject(o, "actionCool", t->action_cool);
         cJSON_AddStringToObject(o, "actionOff", t->action_off);
+        add_values(o, t);
         cJSON_AddStringToObject(o, "presenceIEEE", t->presence);
         device_label(t->presence, lbl, sizeof(lbl));
         cJSON_AddStringToObject(o, "presenceLabel", lbl);
@@ -1091,12 +1166,28 @@ char *thermostat_options_json(void)
     return json_out(root);
 }
 
-char *thermostat_device_actions_json(uint64_t ieee)
+char *thermostat_device_actions_json(uint64_t ieee, bool detail)
 {
     cJSON *arr = cJSON_CreateArray();
     const devdata_template_t *tp = ieee ? device_data_get_template(ieee) : NULL;
     for (int i = 0; tp && i < tp->action_count; i++) {
-        if (tp->actions[i].name[0]) cJSON_AddItemToArray(arr, cJSON_CreateString(tp->actions[i].name));
+        if (!tp->actions[i].name[0]) continue;
+        if (!detail) { cJSON_AddItemToArray(arr, cJSON_CreateString(tp->actions[i].name)); continue; }
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", tp->actions[i].name);
+        thermo_sp_t s;
+        if (thermo_setpoint(tp->actions, tp->action_count, i, ip_devices_is_ip(ieee), &s)) {
+            const char k[2] = { s.kind, 0 };
+            cJSON_AddStringToObject(o, "k", k);
+            if (s.optional) cJSON_AddNumberToObject(o, "opt", 1);
+            if (s.field) {
+                cJSON_AddNumberToObject(o, "lo", s.adj.lo);
+                cJSON_AddNumberToObject(o, "hi", s.adj.hi);
+                cJSON_AddNumberToObject(o, "st", s.adj.step);
+                if (!s.optional) cJSON_AddNumberToObject(o, "df", s.adj.def);
+            }
+        }
+        cJSON_AddItemToArray(arr, o);
     }
     return json_out(arr);
 }
@@ -1111,6 +1202,17 @@ int thermostat_save_zone(int id, const cJSON *j)
 {
     lock();
     zone_t *t;
+    // Commande en cours, avant modification : renvoyee si seule sa consigne change
+    const devdata_template_t *tp0 = NULL, *tp1 = NULL;
+    thermo_plan_t p0, p1;
+    bool had = false, heat0 = false;
+    uint64_t ieee0 = 0;
+    if (id >= 0 && id < s_count) {
+        t = &s_z[id];
+        heat0 = t->heating;
+        ieee0 = parse_ieee(t->actuator);
+        had = t->enabled && action_plan(ieee0, slot_action(t, t->output), slot_value(t, t->output), &tp0, &p0);
+    }
     if (id < 0 || id >= s_count) {
         if (s_count >= THERMO_MAX_ZONES) { unlock(); return -1; }
         uint32_t uid = next_uid();
@@ -1138,6 +1240,7 @@ int thermostat_save_zone(int id, const cJSON *j)
     j_str(j, "actionHeat", t->action_heat, sizeof(t->action_heat));
     j_str(j, "actionCool", t->action_cool, sizeof(t->action_cool));
     j_str(j, "actionOff", t->action_off, sizeof(t->action_off));
+    read_values(j, t);
     v[0] = '\0'; j_str(j, "presenceIEEE", v, sizeof(v)); copy_ieee(t->presence, v);
     t->open_count = j_ieee_list(j, "openSensors", t->open, THERMO_MAX_OPEN, NULL);
 
@@ -1176,6 +1279,11 @@ int thermostat_save_zone(int id, const cJSON *j)
     j_str(j, "schedule", t->schedule, sizeof(t->schedule));
     t->tariff_periods[0] = '\0';
     j_str(j, "tariffPeriods", t->tariff_periods, sizeof(t->tariff_periods));
+    if (had && t->enabled && t->heating == heat0 && parse_ieee(t->actuator) == ieee0 &&
+        action_plan(ieee0, slot_action(t, t->output), slot_value(t, t->output), &tp1, &p1) &&
+        p1.idx[0] == p0.idx[0] && p1.sp >= 0 && (p1.n != p0.n || p1.val[p1.sp] != p0.val[p1.sp])) {
+        send_actuator(t, t->output);
+    }
     save_locked();
     unlock();
     post_sync();                                 // thermostat Matter cree / mis a jour

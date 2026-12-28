@@ -2088,7 +2088,9 @@ static const mcp_tool_t TOOLS[] = {
       true, tool_control_ev_charger },
     { "get_heating", "Chauffage",
       "Thermostats virtuels de la box : zones, température mesurée, consigne, mode et état de chauffe. uid : "
-      "identifiant stable de la zone, à mettre dans l'action thermostat d'une règle ou d'une scène.",
+      "identifiant stable de la zone, à mettre dans l'action thermostat d'une règle ou d'une scène. idleTemp : au "
+      "repos, la clim n'est pas éteinte, elle reste allumée et réglée sur cette température (absent : l'action "
+      "Arrêt choisie s'applique, en général l'extinction).",
       NO_ARGS, false, tool_heating },
     { "list_rules", "Règles",
       "Règles d'automatisation définies sur la box et leur état.",

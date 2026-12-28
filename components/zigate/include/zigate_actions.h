@@ -57,6 +57,12 @@ extern "C" {
 typedef bool (*zigate_setpoint_source_t)(uint16_t short_addr, uint16_t attr, int16_t *out);
 void zigate_actions_set_setpoint_source(zigate_setpoint_source_t fn);
 
+/**
+ * Mode chauffage (4) ou froid (3), puis la consigne donnee (0,01 degC) a la
+ * place de la derniere connue, apres le meme delai.
+ */
+esp_err_t zigate_action_send_mode(uint16_t short_addr, uint8_t endpoint, int32_t mode, int16_t setpoint);
+
 /** true pour les consignes de climatisation (311, 314, 315) : action a parametre (0,01 degC). */
 bool zigate_action_is_setpoint(int command);
 

@@ -58,8 +58,11 @@ char *thermostat_config_json(void);
 /** Appareils proposables par role, periodes tarifaires (formulaire), a liberer par free(). */
 char *thermostat_options_json(void);
 
-/** Noms des actions du template d'un appareil (/deviceActions), a liberer par free(). */
-char *thermostat_device_actions_json(uint64_t ieee);
+/**
+ * Actions du template d'un appareil (/deviceActions), a liberer par free() : noms
+ * seuls, ou detail = objets {name, k, opt, lo, hi, st, df} (consigne reglable, #193).
+ */
+char *thermostat_device_actions_json(uint64_t ieee, bool detail);
 
 /**
  * Cree (id < 0) ou met a jour une zone depuis le formulaire (cles du fichier
