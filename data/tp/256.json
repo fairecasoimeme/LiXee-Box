@@ -1,4 +1,100 @@
 {
+  "lumi.curtain.acn002": [
+    {
+      "status": [
+        {
+          "name": "current_position",
+          "cluster": "0102",
+          "attribut": 8,
+          "type": "numeric",
+          "unit": "%",
+          "mqtt_icon": "roller-shade",
+          "visible": 1
+        },
+        {
+          "name": "motor_state",
+          "cluster": "0013",
+          "attribut": 85,
+          "type": "numeric",
+          "mqtt_icon": "engine",
+          "visible": 1
+        },
+        {
+          "name": "Batterie",
+          "cluster": "FCC0",
+          "attribut": 1034,
+          "manufacturerSpecific": "0x115F",
+          "type": "numeric",
+          "unit": "%",
+          "mqtt_device_class": "battery",
+          "mqtt_icon": "battery",
+          "visible": 1,
+          "poll": 60
+        },
+        {
+          "name": "En charge",
+          "cluster": "FCC0",
+          "attribut": 1033,
+          "manufacturerSpecific": "0x115F",
+          "type": "numeric",
+          "mqtt_icon": "battery-charging",
+          "visible": 1,
+          "poll": 60
+        },
+        {
+          "name": "motor_speed",
+          "cluster": "FCC0",
+          "attribut": 1032,
+          "manufacturerSpecific": "0x115F",
+          "type": "numeric",
+          "mqtt_icon": "speedometer",
+          "visible": 1,
+          "writable": true,
+          "typewritable": 32
+        },
+        {
+          "name": "reverse_direction",
+          "cluster": "FCC0",
+          "attribut": 1024,
+          "manufacturerSpecific": "0x115F",
+          "visible": 1,
+          "writable": true,
+          "typewritable": 16
+        }
+      ],
+      "bind": "258",
+      "action": [
+        {
+          "name": "UP",
+          "command": 250,
+          "endpoint": 1,
+          "value": 0,
+          "visible": 1
+        },
+        {
+          "name": "DOWN",
+          "command": 250,
+          "endpoint": 1,
+          "value": 1,
+          "visible": 1
+        },
+        {
+          "name": "STOP",
+          "command": 250,
+          "endpoint": 1,
+          "value": 2,
+          "visible": 1
+        },
+        {
+          "name": "Position",
+          "command": 252,
+          "endpoint": 1,
+          "value": 0,
+          "visible": 1
+        }
+      ]
+    }
+  ],
   "SIN-4-1-20": [
     {
       "status": [
