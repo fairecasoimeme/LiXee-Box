@@ -32,6 +32,10 @@
 - **Courant et circuit** (Régler, dans la page Bornes) : calibre du disjoncteur de la borne, courant min et max. Le curseur, les règles et les assistants IA restent entre le min et le max (6 et 32 A par défaut) ; 0 A (pause) reste possible
 - **Délestage pendant une pause** : un palier de délestage ne dépasse plus la limite réglée sur la borne. Avant, une charge en pause (0 A) reprenait au courant du palier (6 A par exemple), car le profil de délestage l'emporte sur la limite ; il est recalculé dès que la limite change
 
+### Règles et groupes d'actions
+- **Valeur d'une action (#191)** : la consigne des climatiseurs (NodOn IRB-4-1-00, en °C) et le niveau en % (ampoules WiZ, variateurs) se choisissent dans la règle ou le groupe d'actions, et le résumé de la règle les affiche. Avant, la valeur du modèle partait toujours (21 °C, 50 %…), même quand un niveau était saisi. Une règle enregistrée sans valeur garde celle du modèle
+- **Volets Shelly** : la position choisie dans une règle est bien envoyée ; la box envoyait toujours 0 %
+
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
 - **Configuration illisible** : si la lecture d'une configuration échoue (Config Énergie, générale, MQTT, Sécurité), Enregistrer reste désactivé et une alerte propose « Réessayer ». Avant, le formulaire restait vide et Enregistrer écrasait la vraie configuration par les valeurs par défaut

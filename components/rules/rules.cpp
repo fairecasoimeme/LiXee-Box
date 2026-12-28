@@ -2101,6 +2101,7 @@ static void rules_device_entry(sb_t *sb, uint64_t ieee_addr, const char *alias, 
         sb_kint(sb, "endpoint", a->endpoint);
         sb_kint(sb, "command", a->command);
         sb_kint(sb, "visible", a->visible ? 1 : 0);
+        rules_sb_action_adjust(sb, a, ip_devices_is_ip(ieee_addr));
         sb_close(sb, '}');
         sb_putc(sb, ',');
     }

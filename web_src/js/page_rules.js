@@ -839,10 +839,29 @@
         h += '<option value="' + esc(x.n) + '"' + (x.n === a.actionName ? ' selected' : '') + '>' + esc(x.n) + '</option>';
       });
       if (a.actionName && !knownA) h += '<option value="' + esc(a.actionName) + '" selected>' + esc(a.actionName) + '</option>';
-      h += '</select><button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
+      h += '</select>';
+      var adj = agAdj(a);
+      if (adj) {
+        // Valeur choisie : position, niveau ou consigne ; celle du modele par defaut
+        h += '<div class="input-group" style="width:130px"><input type="number" class="form-control ag-val" style="background-image:none;padding-right:.5rem" data-j="' + j + '" min="' + adj.lo + '" max="' + adj.hi +
+          '" step="' + adj.st + '" value="' + esc(agAdjVal(a, adj)) + '" title="De ' + adj.lo + ' à ' + adj.hi + ' ' + esc(adj.un) + '" aria-label="Valeur">' +
+          '<span class="input-group-text">' + esc(adj.un) + '</span></div>';
+      }
+      h += '<button type="button" class="btn btn-sm btn-outline-danger ag-rm" data-j="' + j + '">Retirer</button></div></div>';
     });
     if (!G.cur.actions.length) h = '<p class="ag-muted">Aucune action. Cliquez sur « Ajouter une action ».</p>';
     $('#ag-acts').html(h);
+  }
+
+  // Action dont la valeur se choisit (lo, hi, st, un, df), sinon null
+  function agAdj(a) {
+    if (a.type && a.type !== 'device') return null;
+    var d = devById(a.IEEE);
+    return (d ? d.a : []).filter(function(x) { return x.n === a.actionName && x.lo !== undefined; })[0] || null;
+  }
+  function agAdjVal(a, adj) {
+    if (a.value === '' || a.value === undefined || a.value === null) return adj.df === undefined ? '' : adj.df;
+    return adj.un === '°C' && parseFloat(a.value) > 100 ? parseFloat(a.value) / 100 : a.value;
   }
 
   function openIconPicker() {
@@ -884,6 +903,12 @@
     if (!g.name) { A.showAlert('Le nom est obligatoire', 'danger'); return; }
     if (g.actions.some(function(a) { return (!a.type || a.type === 'device') && (!a.IEEE || !a.actionName); })) {
       A.showAlert('Chaque action doit avoir un appareil et une action', 'danger');
+      return;
+    }
+    var badVal = $('#ag-acts .ag-val').filter(function() { return this.value === '' || !this.checkValidity(); }).first();
+    if (badVal.length) {
+      badVal.addClass('is-invalid').trigger('focus');
+      A.showAlert('Valeur invalide. ' + badVal.attr('title') + (badVal.attr('step') === '0.5' ? ', par pas de 0,5' : ''), 'danger');
       return;
     }
     if (g.actions.some(function(a) { return a.type === 'variable' && !a['var']; })) {
@@ -999,6 +1024,7 @@
       var a = G.cur.actions[parseInt($(this).attr('data-j'), 10)];
       a.IEEE = $(this).val();
       a.actionName = '';
+      a.value = '';
       var d = devById(a.IEEE);
       if (d && d.a.length) a.endpoint = d.a[0].e;
       renderActs();
@@ -1008,6 +1034,13 @@
       a.actionName = $(this).val();
       var d = devById(a.IEEE);
       if (d) d.a.forEach(function(x) { if (x.n === a.actionName) a.endpoint = x.e; });
+      var adj = agAdj(a);
+      a.value = adj && adj.df !== undefined ? String(adj.df) : '';
+      renderActs();
+    });
+    page.on('input change', '.ag-val', function() {
+      G.cur.actions[parseInt($(this).attr('data-j'), 10)].value = $(this).val();
+      $(this).toggleClass('is-invalid', this.value === '' || !this.checkValidity());
     });
     page.on('click', '#ag-save', saveGroup);
     page.on('click', '#ag-cancel', function() { $('#ag-editor').hide().empty(); });

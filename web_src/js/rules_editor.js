@@ -117,7 +117,6 @@
   var DAY_SHORT = ['', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
   var MONTHS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août',
                 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
-  var COVER_POSITION_CMDS = [251, 252, 253];   // 253 : niveau 0..100 %
 
   // --------------------------------------------------------------------------
   // Appareils et templates
@@ -143,6 +142,11 @@
 
   function statesOf(ieee) { var d = dev(ieee); return (d && d.status) || []; }
   function actionsOf(ieee) { var d = dev(ieee); return (d && d.action) || []; }
+  // Action dont la valeur se choisit (position, niveau, consigne) : lo, hi, st, un, df
+  function adjOf(ieee, name) {
+    return actionsOf(ieee).filter(function(a) { return a.name === name && a.lo !== undefined; })[0] || null;
+  }
+  function adjShown(j, v) { return j && j.un === '°C' && parseFloat(v) > 100 ? String(parseFloat(v) / 100) : String(v); }
   // Valeurs reglables d'un appareil (bouton "Ecrire" de sa fiche) : action "write"
   function writablesOf(ieee) { return statesOf(ieee).filter(function(s) { return s.w; }); }
   function writableKey(s) { return parseInt(s.cluster, 16) + ':' + parseInt(s.attribut, 10); }
@@ -646,7 +650,7 @@
       if (a.visible === 0 && a.name !== sel) return;
       if (a.name === sel) found = true;
       h += '<option value="' + esc(a.name) + '" data-endpoint="' + (parseInt(a.endpoint, 10) || 1) +
-        '" data-command="' + (parseInt(a.command, 10) || 0) + '"' + (a.name === sel ? ' selected' : '') + '>' + esc(a.name) + '</option>';
+        '"' + (a.name === sel ? ' selected' : '') + '>' + esc(a.name) + '</option>';
     });
     if (sel && !found) h += '<option value="' + esc(sel) + '" selected>' + esc(sel) + ' (absente)</option>';
     return h;
@@ -664,7 +668,9 @@
         deviceOptions(d.IEEE || '', function(i) { return actionsOf(i).length > 0; }) + '</select>') +
       col(4, lbl('Action') + '<select class="form-select form-select-sm a-name" required>' + actionNameOptions(d.IEEE, d.actionName || '') + '</select>') +
       col(2, lbl('Endpoint') + '<input type="number" class="form-control form-control-sm a-ep" min="1" value="' + esc(ep) + '">') +
-      col(2, lbl('Position') + '<input type="number" class="form-control form-control-sm a-pos" min="0" max="100" value="' + esc(d.value || '') + '" placeholder="0-100">', 'a-pos-col');
+      col(2, '<label class="form-label small a-pos-lbl">Position</label><div class="input-group input-group-sm">' +
+        '<input type="number" class="form-control a-pos" style="background-image:none;padding-right:.5rem" value="' + esc(adjShown(adjOf(d.IEEE, d.actionName), d.value || '')) + '">' +
+        '<span class="input-group-text a-pos-unit">%</span></div><div class="small text-danger a-pos-err" style="display:none"></div>', 'a-pos-col');
     switch (type) {
       case 'device':
         w.html(row(devFields));
@@ -767,14 +773,34 @@
     }
   }
 
-  // Selection d'une action : endpoint du template, champ position si volet
+  // Selection d'une action : endpoint du template, champ de valeur si elle se regle
   function onActionName(card, setEp) {
     var opt = card.find('.a-name option:selected');
-    var cmd = parseInt(opt.data('command'), 10);
+    var pos = card.find('.a-pos');
     if (setEp && opt.data('endpoint')) card.find('.a-ep').val(opt.data('endpoint'));
-    var isPos = card.find('.a-type').val() === 'device' && COVER_POSITION_CMDS.indexOf(cmd) >= 0;
-    card.find('.a-pos-col').toggle(isPos);
-    card.find('.a-pos').prop('required', isPos);
+    var j = card.find('.a-type').val() === 'device' ? adjOf(card.find('.a-dev').val(), opt.val()) : null;
+    card.find('.a-pos-col').toggle(!!j);
+    pos.prop('required', !!j);
+    if (j) {
+      card.find('.a-pos-lbl').text(j.un === '°C' ? 'Consigne' : (j.df === undefined ? 'Position' : 'Niveau'));
+      card.find('.a-pos-unit').text(j.un);
+      pos.attr({ min: j.lo, max: j.hi, step: j.st, placeholder: j.lo + '-' + j.hi, 'aria-label': card.find('.a-pos-lbl').text() });
+      // Valeur du modele proposee : nouvelle action, ou regle enregistree sans valeur
+      if (setEp || pos.val() === '') pos.val(j.df === undefined ? '' : j.df);
+    } else {
+      pos.val('').removeAttr('min max step');
+    }
+    checkPos(card, false);
+  }
+
+  // Valeur hors limites : signalee sous le champ (l'enregistrement est refuse)
+  function checkPos(card, touched) {
+    var pos = card.find('.a-pos'), el = pos[0];
+    if (!el) return;
+    var bad = card.find('.a-pos-col').is(':visible') && (touched || pos.val() !== '') && !el.checkValidity();
+    pos.toggleClass('is-invalid', bad);
+    card.find('.a-pos-err').toggle(bad).text(bad ? 'De ' + pos.attr('min') + ' à ' + pos.attr('max') + ' ' + card.find('.a-pos-unit').text() +
+      (el.validity.stepMismatch ? ', par pas de ' + String(pos.attr('step')).replace('.', ',') : '') : '');
   }
 
   function collectAction(card) {
@@ -950,10 +976,15 @@
     }
   }
 
+  function adjText(a) {
+    var j = adjOf(a.IEEE, a.actionName);
+    return adjShown(j, a.value).replace('.', ',') + ' ' + (j ? j.un : '%');
+  }
+
   function actText(a) {
     switch (a.type) {
       case 'device':
-        return 'exécuter <b>' + esc(a.actionName || '?') + '</b>' + (a.value ? ' (' + esc(a.value) + ' %)' : '') + ' sur <i>' + esc(devLabel(a.IEEE)) + '</i>';
+        return 'exécuter <b>' + esc(a.actionName || '?') + '</b>' + (a.value ? ' (' + esc(adjText(a)) + ')' : '') + ' sur <i>' + esc(devLabel(a.IEEE)) + '</i>';
       case 'dynamic': {
         var t = 'envoyer la valeur de <i>' + esc(devLabel(a.sourceIEEE)) + '</i>';
         if (a.coefficient !== 1) t += ' ×' + esc(a.coefficient);
@@ -1096,6 +1127,7 @@
       card.find('.a-ep').val(defaultEndpoint(ieee));
       onActionName(card, false);
     });
+    f.on('input change', '.a-pos', function() { checkPos($(this).closest('.action-item'), true); });
     f.on('change', '.a-name', function() { onActionName($(this).closest('.action-item'), true); });
     f.on('change', '.a-led-mode', function() { onLedMode($(this).closest('.action-item'), true); });
     f.on('change', '.a-wsel', function() { onWriteSel($(this).closest('.action-item')); });

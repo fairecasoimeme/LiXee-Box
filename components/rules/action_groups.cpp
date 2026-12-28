@@ -391,6 +391,7 @@ char *action_groups_devices_json(void)
             sb_putc(&sb, '{');
             sb_kstr(&sb, "n", a->name);
             sb_kint(&sb, "e", a->endpoint);
+            rules_sb_action_adjust(&sb, a, false);
             sb_close(&sb, '}');
             sb_putc(&sb, ',');
         }
@@ -420,6 +421,7 @@ char *action_groups_devices_json(void)
             sb_putc(&sb, '{');
             sb_kstr(&sb, "n", a->name);
             sb_kint(&sb, "e", a->endpoint);
+            rules_sb_action_adjust(&sb, a, true);
             sb_close(&sb, '}');
             sb_putc(&sb, ',');
         }

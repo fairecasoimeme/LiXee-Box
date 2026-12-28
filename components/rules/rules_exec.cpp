@@ -15,6 +15,7 @@
 
 #include "ip_devices.h"
 #include "rules_internal.h"
+#include "action_value.h"
 #include "action_groups.h"
 #include "zigate_driver.h"
 #include "zigate_devices.h"
@@ -497,6 +498,36 @@ static const devdata_template_action_t *find_tpl_action(uint64_t ieee, const cha
     return NULL;
 }
 
+void rules_sb_action_adjust(sb_t *sb, const devdata_template_action_t *a, bool ip)
+{
+    action_adj_t j;
+    if (!action_adjust(a->command, a->value, a->rmin, a->rmax, ip, &j)) return;
+    sb_knum(sb, "lo", j.lo);
+    sb_knum(sb, "hi", j.hi);
+    sb_knum(sb, "st", j.step);
+    sb_kstr(sb, "un", j.unit);
+    if (j.has_def) sb_knum(sb, "df", j.def);
+}
+
+/**
+ * Valeur a envoyer pour une action du template : celle choisie dans la regle ou
+ * le groupe si elle se regle (position, niveau, consigne), sinon celle du
+ * template. false : rien a envoyer (position absente, valeur illisible).
+ */
+static bool tpl_action_value(const rule_action_t *a, const devdata_template_action_t *ta, int command,
+                             bool ip, const char *org, long *out)
+{
+    *out = ta->value;
+    action_adj_t j;
+    if (command != ta->command || !action_adjust(command, ta->value, ta->rmin, ta->rmax, ip, &j)) return true;
+    int r = action_adjust_raw(&j, a->value, out);
+    if (r > 0 || (r == 0 && j.has_def)) return true;
+    // Volet : la valeur du template (0) le FERMERAIT par surprise
+    if (r == 0) ESP_LOGW(TAG, "[Action] %s : '%s' attend une position (0-100), aucune fournie", org, a->actionName);
+    else        ESP_LOGW(TAG, "[Action] %s : '%s', valeur '%s' illisible, rien n'est envoye", org, a->actionName, a->value);
+    return false;
+}
+
 static void origin_text(const char *origin, char *out, size_t len)
 {
     if (strncmp(origin, "groupe \"", 8) == 0) jcopy(out, len, origin);
@@ -526,7 +557,8 @@ static bool exec_radio_action(const rules_job_t *job, uint16_t *sa_out, uint16_t
         int command = a->command >= 0 ? a->command : (ta ? ta->command : -1);
         long v = ta ? ta->value : 0;
         if (strcmp(a->type, "onoff") == 0) { command = 146; v = strtol(a->value, NULL, 10); }
-        else if (a->value[0] && !ta) v = strtol(a->value, NULL, 10);
+        else if (!ta) { if (a->value[0]) v = strtol(a->value, NULL, 10); }
+        else if (!tpl_action_value(a, ta, command, true, org, &v)) return false;
         if (command < 0) {
             ESP_LOGE(TAG, "[Action] %s : action '%s' absente du template de %s", org, a->actionName, a->IEEE);
             return false;
@@ -610,16 +642,10 @@ static bool exec_radio_action(const rules_job_t *job, uint16_t *sa_out, uint16_t
             double cv = sv * a->coefficient + a->offset;
             snprintf(value, sizeof(value), "%ld", (long)lround(cv));
             ESP_LOGI(TAG, "[Action] dynamique : %.2f x %.2f + %.2f = %s", sv, a->coefficient, a->offset, value);
-        } else if (command == CMD_COVER_POSITION || command == CMD_COVER_POSITION_INV) {
-            // La position doit venir de l'action : la valeur du template (0)
-            // FERMERAIT le volet par surprise. Sans position, rien n'est envoye.
-            if (!a->value[0]) {
-                ESP_LOGW(TAG, "[Action] %s : '%s' attend une position (0-100), aucune fournie", org, a->actionName);
-                return false;
-            }
-            jcopy(value, sizeof(value), a->value);
         } else {
-            snprintf(value, sizeof(value), "%u", (unsigned)ta->value);
+            long v;
+            if (!tpl_action_value(a, ta, command, false, org, &v)) return false;
+            snprintf(value, sizeof(value), "%ld", v);
         }
     }
 

@@ -137,6 +137,9 @@ char *sb_take(sb_t *sb);
 
 void rule_action_to_json(sb_t *sb, const rule_action_t *a, act_style_t style);
 
+/** Champs lo, hi, st, un et df (valeur du modele) si la valeur de l'action se choisit. */
+void rules_sb_action_adjust(sb_t *sb, const devdata_template_action_t *a, bool ip);
+
 // ----------------------------------------------------------------------------
 // Lecture JSON
 // ----------------------------------------------------------------------------
