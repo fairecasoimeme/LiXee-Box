@@ -329,13 +329,6 @@ static LinkyTariffDelegate *s_tariff_delegates[MATTER_BRIDGE_MAX_ENDPOINTS] = {}
 static CommodityTariff::Instance *s_tariff_instances[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_tariff_ep_ids[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 static int s_tariff_count = 0;
-// Calendrier deja valide par CommitUpdate() : seule une telle Instance peut
-// etre resynchronisee. Le SDK n'initialise jamais mServerTariffAttrsCtx
-// (pointeur mTariffProvider) dans le constructeur d'Instance : avant le premier
-// TariffDataUpdatedCb, il contient ce que le tas avait a cet endroit, et
-// TariffTimeAttrsSync() le suivait (LoadStoreError dans FindDay, tache main,
-// vers 90 s apres le demarrage : premier tour de 60 s de la boucle).
-static bool s_tariff_committed[MATTER_BRIDGE_MAX_ENDPOINTS] = {};
 
 // Delegates pour les endpoints Water Heater (un par endpoint max). Borne par
 // WATERHEATER_MAX_ZONES (components/water_heater/include/water_heater.h),
@@ -1065,8 +1058,7 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p,
         uint32_t f = 0;
         if (p->heat) f |= cluster::thermostat::feature::heating::get_id();
         if (p->cool) f |= cluster::thermostat::feature::cooling::get_id();
-        // Presets volontairement absent d'ici : voir le contournement
-        // espressif/esp-matter#1928 juste apres endpoint::thermostat::add().
+        if (p->presets) f |= cluster::thermostat::feature::presets::get_id();
         // LTNE (issue #109) : zone virtuelle sans capteur de temperature assigne ->
         // LocalTemperature (mandatoryConform, nullable) ne sera jamais renseigne,
         // on le signale au controleur plutot que de laisser un null permanent
@@ -1093,28 +1085,6 @@ static esp_err_t add_profile_clusters(endpoint_t *ep, const matter_profile_t *p,
         }
         endpoint::thermostat::add(ep, &cfg);
         cluster_t *th = cluster::get(ep, Thermostat::Id);
-        if (p->presets && th) {
-            // Contournement espressif/esp-matter#1928 (revue PR #83) : sans
-            // feature presets dans feature_flags ci-dessus, endpoint::thermostat::add()
-            // n'a pas appele feature::presets::add(), qui aurait cree l'attribut
-            // Presets avec ATTRIBUTE_FLAG_MANAGED_INTERNALLY -- flag qui fait
-            // echouer emberAfLocateAttributeMetadata() (modele Ember legacy,
-            // jamais peuple par les endpoints dynamiques esp-matter) et donc
-            // la commande AtomicRequest (InvalidCommand systematique) pour
-            // Presets/Schedules sur tout endpoint dynamique de ce type.
-            // On cree nous-memes l'attribut Presets sans ce drapeau ;
-            // esp_matter::attribute::create() renvoie l'attribut existant sans
-            // toucher a ses flags s'il existe deja (esp_matter_data_model.cpp),
-            // donc feature::presets::add() juste en dessous reutilise le notre
-            // au lieu d'en creer un avec MANAGED_INTERNALLY. Lecture/ecriture
-            // restent servies par ThermostatPresetsDelegate (AttributeAccessInterface),
-            // ce drapeau ne changeait de toute facon rien a ce chemin.
-            attribute::create(th, Thermostat::Attributes::Presets::Id, ATTRIBUTE_FLAG_WRITABLE,
-                              esp_matter_array(nullptr, 0, 0));
-            cluster::thermostat::feature::presets::add(th);
-            cluster::thermostat::command::create_atomic_request(th);
-            cluster::thermostat::command::create_atomic_response(th);
-        }
         bool running = false;
         for (int i = 0; i < p->link_count; i++)
             if (p->links[i].target == ML_TH_RUNNING) running = true;
@@ -1686,20 +1656,11 @@ static void tariff_endpoint_init(uint16_t ep_id)
         delete delegate;
         return;
     }
-    // Le SDK laisse mServerTariffAttrsCtx.mTariffProvider non initialise
-    // jusqu'au premier CommitUpdate(), et GetDayEntry / GetTariffComponent
-    // le dereferencent des qu'il n'est pas nul (memoire non mise a zero :
-    // plantage sur commande d'un controleur tant que le calendrier n'est pas
-    // publie, soit toujours hors HC/HP). Un CommitUpdate vide passe par
-    // DeinitCurrentAttrs() (pointeur a nullptr) puis s'arrete : calendrier
-    // absent. Verrou de la pile tenu (voir l'appelant).
-    delegate->CommitUpdate(nullptr, 0);
 
     if (s_tariff_count < MATTER_BRIDGE_MAX_ENDPOINTS) {
         s_tariff_delegates[s_tariff_count] = delegate;
         s_tariff_instances[s_tariff_count] = inst;
         s_tariff_ep_ids[s_tariff_count] = ep_id;
-        s_tariff_committed[s_tariff_count] = false;
         s_tariff_count++;
     }
 }
@@ -1717,10 +1678,8 @@ static void tariff_release(int ep)
         s_tariff_instances[i] = s_tariff_instances[last];
         s_tariff_delegates[i] = s_tariff_delegates[last];
         s_tariff_ep_ids[i]    = s_tariff_ep_ids[last];
-        s_tariff_committed[i] = s_tariff_committed[last];
         s_tariff_instances[last] = nullptr;
         s_tariff_delegates[last] = nullptr;
-        s_tariff_committed[last] = false;
         return;
     }
 }
@@ -2489,11 +2448,6 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
             CommodityTariff::Attributes::TariffPeriods::Id,
         };
         delegate->CommitUpdate(ids, sizeof(ids) / sizeof(ids[0]));
-        // mServerTariffAttrsCtx est maintenant initialise (DeinitCurrentAttrs
-        // puis, si le calendrier est complet, InitCurrentAttrs)
-        for (int i = 0; i < s_tariff_count; i++) {
-            if (s_tariff_delegates[i] == delegate) s_tariff_committed[i] = true;
-        }
     }
 
 out:
@@ -2613,7 +2567,7 @@ void matter_bridge_tariff_time_sync_tick(void)
     bool held;
     if (!stack_lock(&held)) return;
     for (int i = 0; i < s_tariff_count; i++) {
-        if (s_tariff_instances[i] && s_tariff_committed[i]) s_tariff_instances[i]->TariffTimeAttrsSync();
+        if (s_tariff_instances[i]) s_tariff_instances[i]->TariffTimeAttrsSync();
     }
     stack_unlock(held);
 }
