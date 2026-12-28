@@ -135,6 +135,7 @@ void  sb_json_str(sb_t *sb, const char *s);                 // "texte echappe"
 void  sb_kstr(sb_t *sb, const char *key, const char *val);  // "key":"val",
 void  sb_kint(sb_t *sb, const char *key, long long v);      // "key":v,
 void  sb_knum(sb_t *sb, const char *key, double v);         // "key":v, (%g)
+void  sb_kflt(sb_t *sb, const char *key, float v);          // idem pour un float : 0.01, pas 0.009999999776
 void  sb_kbool(sb_t *sb, const char *key, bool v);
 void  sb_key(sb_t *sb, const char *key);                    // "key":
 /** Ferme un objet/tableau : remplace la virgule finale par c, sinon ajoute c. */

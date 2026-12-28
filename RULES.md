@@ -481,7 +481,7 @@ Envoie une notification interne avec un titre et un message. Les [variables dyna
 | **Titre** | Titre de la notification (supporte les variables) |
 | **Message** | Corps du message (supporte les variables) |
 
-Les valeurs actuelles des capteurs impliqués dans les conditions sont automatiquement ajoutées en pied de notification.
+Les valeurs actuelles des capteurs impliqués dans les conditions sont automatiquement ajoutées en pied de notification. Si plusieurs conditions portent sur la même donnée, sa valeur n'y figure qu'une fois (à partir de la v3.6).
 
 ---
 

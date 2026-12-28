@@ -192,6 +192,14 @@ void sb_knum(sb_t *sb, const char *key, double v)
     sb_printf(sb, "%.10g,", v);
 }
 
+/** Nombre stocke en float : 7 chiffres, pour rendre 0.01 et non 0.009999999776. */
+void sb_kflt(sb_t *sb, const char *key, float v)
+{
+    sb_key(sb, key);
+    if (!isfinite(v)) v = 0;
+    sb_printf(sb, "%.7g,", (double)v);
+}
+
 void sb_kbool(sb_t *sb, const char *key, bool v)
 {
     sb_key(sb, key);

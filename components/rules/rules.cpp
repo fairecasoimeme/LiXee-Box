@@ -30,6 +30,7 @@
 #include "zigate_devices.h"
 #include "variables.h"
 #include "cond_value.h"
+#include "text_lines.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -1395,6 +1396,9 @@ static void build_conditions_text(const rule_t *r, eval_ctx_t *x, char *out, siz
                 snprintf(line, sizeof(line), "%s: %s", dev, val);
             }
         }
+        // Plusieurs conditions sur la meme donnee (tarif = HC bleu OU HC blanc...) :
+        // une seule ligne (#197)
+        if (text_has_line(out, line)) continue;
         size_t l = strlen(line);
         if (o + l + 2 >= cap) break;
         if (o > 0) out[o++] = '\n';
@@ -2121,7 +2125,7 @@ static void rules_device_entry(sb_t *sb, uint64_t ieee_addr, const char *alias, 
         sb_kstr(sb, "cluster", cl);
         sb_kint(sb, "attribut", s->attribute);
         sb_kstr(sb, "unit", s->unit);
-        sb_knum(sb, "coefficient", s->coefficient);
+        sb_kflt(sb, "coefficient", s->coefficient);
         sb_kstr(sb, "type", s->type);
         if (s->writable) {
             // Valeur reglable (bouton "Ecrire" de la fiche) : action "write" des regles
