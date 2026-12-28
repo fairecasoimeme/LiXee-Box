@@ -36,6 +36,7 @@ extern "C" {
 #define ZB_ACT_HVAC_HEAT_SETPOINT   315
 #define ZB_ACT_TUYA_QUERY           320
 #define ZB_ACT_CLUSTER_CMD          400   // commande specifique (cluster + code fabricant)
+#define ZB_ACT_IAS_WARNING          410   // sirene : (warning info << 16) | duree en s, 0 = arret
 #define ZB_ACT_IR_LEARN             200   // telecommande IR : value 1 apprendre, 0 arreter
 #define ZB_ACT_IR_SEND              201   // telecommande IR : value = numero du code enregistre
 
