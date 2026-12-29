@@ -76,6 +76,7 @@ static const char *TAG = "PWR_STATS";
 #define PS_TR_FORGET_DAYS  7
 #define PS_TR_RECENT_DAYS  2            // confirmee : revue aussi dans les 2 derniers jours
 #define PS_TR_TOL_MIN      10           // meme bascule a +/- 10 min pres
+#define PS_TR_KEEP_MIN     2            // ecart de releve : l'heure deja apprise est gardee
 #define PS_OBSERVED_MIN    60           // un jour compte comme observe a partir d'1 h de mesures
 #define PS_BANDS           6
 #define PS_CH              4            // voie 0 = total, 1..3 = phases (triphase)
@@ -618,7 +619,10 @@ static void record_transition(int minute_of_day, uint32_t day)
         tr_cand_t *c = &s_trc[i];
         int d = abs(c->min - minute_of_day);
         if (d <= PS_TR_TOL_MIN || d >= 1440 - PS_TR_TOL_MIN) {
-            c->min = (int16_t)minute_of_day;
+            // Le changement est vu a une ou deux minutes pres selon le releve :
+            // garder l'heure apprise, sinon le calendrier Matter et ses
+            // identifiants (issue #180) changeraient presque chaque jour.
+            if (d > PS_TR_KEEP_MIN && d < 1440 - PS_TR_KEEP_MIN) c->min = (int16_t)minute_of_day;
             if (day && c->last != day) {
                 if (c->hits < 255) c->hits++;
                 c->last = day;
