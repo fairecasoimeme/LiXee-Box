@@ -192,12 +192,16 @@ esp_err_t matter_bridge_report_air_quality(int endpoint_id, int air_quality);
  * @param hc_price       Prix EUR/kWh en Heures Creuses
  * @param hp_price       Prix EUR/kWh en Heures Pleines
  * @param hc_now         Vrai si la periode en cours (a l'appel) est HC
+ * @param contact_min    Manoeuvres du contact sec, minutes locales depuis minuit
+ * @param contact_closed Etat apres chaque manoeuvre (true = ferme)
+ * @param contact_count  0 si le profil du jour est inconnu : AuxiliaryLoad omis
  * @return ESP_ERR_NOT_FOUND si l'EP n'a pas le cluster, ESP_ERR_INVALID_ARG
  *         si count est invalide
  */
 esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *transitions,
                                                int count, double hc_price, double hp_price,
-                                               bool hc_now);
+                                               bool hc_now, const int16_t *contact_min,
+                                               const bool *contact_closed, int contact_count);
 
 /**
  * Fait avancer CurrentDay/NextDay/CurrentDayEntry/NextDayEntry de chaque

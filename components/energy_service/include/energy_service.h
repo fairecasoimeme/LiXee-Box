@@ -14,6 +14,7 @@
 // preference) a liberer par free(), ou NULL en cas de memoire insuffisante.
 // ============================================================================
 
+#include "linky_contact.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -188,6 +189,9 @@ int energy_tariff_periods(uint16_t *out, int max);
 
 /** Vrai si l'abonnement est HC/HP (famille 1, pas Base/EJP/Tempo), pour le cluster Matter Commodity Tariff (issue #140). */
 bool energy_tariff_is_hchp(void);
+
+/** Contact sec du Linky aujourd'hui, prevu par le compteur ; false si inconnu (#179). */
+bool energy_tariff_contact_today(linky_contact_day_t *out);
 
 /** Prix au kWh d'un index tarifaire (256 HC, 258 HP...), 0 si non saisi. */
 double energy_tariff_price_for_index(uint16_t attr);

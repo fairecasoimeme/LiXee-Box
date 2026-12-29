@@ -16,6 +16,7 @@
 #include "energy_service.h"
 #include "energy_archive.h"
 #include "power_stats.h"
+#include "linky_contact.h"
 #include "energy_internal.h"
 #include "energy_history.h"
 #include "device_data.h"
@@ -2486,6 +2487,8 @@ void energy_service_minute_tick(void)
     if (!s_pw || !ntp_sync_is_synced()) return;
     roles_t r = get_roles();
     if (!r.zl) return;
+    // Contact sec : PJOURF+1 n'existe qu'en TIC standard (#179)
+    if (!mode_is_histo(linky_mode(r.zl)) && tariff_family(r.zl) == 1) linky_contact_minute_tick(r.zl);
     if (!s_pw_ieee) {
         // Pas de pw24.bin (premiere mise en route, LiXee-Box mise a jour) : reprise unique
         s_pw_ieee = r.zl;
@@ -2893,6 +2896,12 @@ int energy_tariff_periods(uint16_t *out, int max)
     int k = 0;
     for (; k < n && k < max; k++) out[k] = src[k];
     return k;
+}
+
+bool energy_tariff_contact_today(linky_contact_day_t *out)
+{
+    roles_t r = get_roles();
+    return r.zl && !mode_is_histo(linky_mode(r.zl)) && linky_contact_today(r.zl, out);
 }
 
 bool energy_tariff_is_hchp(void)

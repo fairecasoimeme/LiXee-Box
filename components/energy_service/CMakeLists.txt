@@ -7,6 +7,7 @@ idf_component_register(
         "onoff_history.cpp"
         "energy_bill.cpp"
         "energy_dju.cpp"
+        "linky_contact.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
