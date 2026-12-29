@@ -1999,11 +1999,18 @@ static const mcp_tool_t TOOLS[] = {
       false, tool_get_device },
     { "get_energy_now", "Électricité en ce moment",
       "Compteur Linky (ZLinky) en temps reel : puissance apparente, tension, tarif et prix en cours, "
-      "couleur Tempo, et consommation / coût d'aujourd'hui, d'hier, du mois et de l'année.",
+      "couleur Tempo, et consommation / coût d'aujourd'hui, d'hier, du mois (thisMonth : cycle de "
+      "facturation si un jour de relevé est réglé, sinon mois civil) et de l'année. wh : total compté par "
+      "le Linky, sous-compteurs déjà compris (ne pas les ajouter) ; eur : coût de ce total, abonnement et "
+      "taxes compris.",
       NO_ARGS, false, tool_energy_now },
     { "get_energy_history", "Historique d'énergie",
       "Consommation électrique archivée par heure, jour, semaine, mois ou année (index par tarif, "
       "sous-compteurs, production, gaz, eau, température et présence quand ils existent). Valeurs en Wh. "
+      "Les séries de type index (HC, HP, Base...) sont données HORS sous-compteurs : leur consommation en "
+      "est déjà retirée, au prorata des index, et figure à part (type submeter). Total du Linky = somme des "
+      "séries index et submeter, comme dans get_energy_now : ce n'est pas un double comptage. La "
+      "répartition HC / HP est donc approchée quand il y a des sous-compteurs. "
       "Les clés des périodes : 'AAAA-MM-JJ HH' (heure), 'AAAA-MM-JJ' (jour, et lundi de la semaine), "
       "'AAAA-MM' (mois), 'AAAA' (année). Limites : 31 jours en heures, 400 jours en jours ; "
       "la période renvoyée (from, to) peut donc être plus courte que celle demandée.",

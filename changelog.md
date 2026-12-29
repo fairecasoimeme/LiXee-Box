@@ -45,6 +45,9 @@
 - **Conditions sur une valeur décimale** : une valeur exactement égale au seuil (21,5 °C par exemple) est bien vue comme égale ; avant, l'arrondi du coefficient pouvait rendre fausses les conditions =, ≥ et ≤
 - **Volets Shelly** : la position choisie dans une règle est bien envoyée ; la box envoyait toujours 0 %
 
+### Assistants IA
+- **Sous-compteurs et totaux** : les descriptions de `get_energy_now` et `get_energy_history` précisent que les HC et HP de l'historique sont donnés hors sous-compteurs, et que les totaux du jour, du mois et de l'année les comprennent déjà ; avant, un assistant pouvait croire à un double comptage
+
 ### Interface
 - **Messages en bas à droite** : la confirmation après Enregistrer (et les erreurs) s'affiche dans un cadre fixe en bas à droite, fermable, 5 s (10 s pour une erreur) ; avant, elle s'affichait en haut de la page, hors écran après Enregistrer en bas d'une longue page
 - **Tableau de bord en triphasé (#198)** : la puissance estimée en W est celle de toute l'installation ; elle s'affiche maintenant au-dessus des jauges, « Total des 3 phases (estimé) », et non plus sous la jauge de la phase 1. L'aide de la carte l'explique. Rien ne change en monophasé
