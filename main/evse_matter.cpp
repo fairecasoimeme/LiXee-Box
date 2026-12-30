@@ -15,6 +15,8 @@
 //
 // Session Matter : du branchement au debranchement du vehicule (SessionID
 // augmente a chaque branchement, garde dans evse_matter.json avec l'endpoint).
+//
+// La tache n'est creee qu'a la premiere borne a publier (#203), puis reste.
 // ============================================================================
 
 #include "evse_matter.h"
@@ -27,6 +29,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include <stdio.h>
@@ -70,6 +73,8 @@ static em_t          s_e[OCPP_MAX_CP];
 static int           s_n;
 static volatile int  s_eps[OCPP_MAX_CP];         // copie lue par la tache CHIP
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_start_mx;             // creation de la tache (plusieurs taches appelantes)
+static TaskHandle_t volatile s_task;             // NULL : aucune borne publiee jusqu'ici
 static bool          s_loaded;
 
 static uint64_t uid_of(const char *id)
@@ -409,9 +414,36 @@ static void on_change(const char *id, void *ctx)
     evse_matter_refresh();
 }
 
+/** Au moins une borne approuvee a publier en Energy EVSE. */
+static bool needed(void)
+{
+    ocpp_evse_t *l = (ocpp_evse_t *)calloc(OCPP_MAX_CP, sizeof(*l));   // tas : pile de l'appelant inconnue
+    if (!l) return false;
+    int n = ocpp_evse_list(l, OCPP_MAX_CP);
+    bool yes = false;
+    for (int i = 0; i < n && !yes; i++) yes = l[i].matter_evse;
+    free(l);
+    return yes;
+}
+
+/** Cree la tache a la premiere borne a publier (5 Ko de RAM interne). Echec : nouvel essai au prochain changement. */
+static bool task_ready(void)
+{
+    if (s_task) return true;
+    if (!needed()) return false;
+    xSemaphoreTake(s_start_mx, portMAX_DELAY);
+    if (!s_task) {
+        TaskHandle_t t = NULL;
+        if (xTaskCreate(task, "evse_matter", 4608, NULL, 4, &t) == pdPASS) s_task = t;
+        else ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
+    }
+    xSemaphoreGive(s_start_mx);
+    return s_task != NULL;
+}
+
 void evse_matter_refresh(void)
 {
-    if (!s_q) return;
+    if (!s_q || !task_ready()) return;
     em_msg_t m = { 0, 0, 0, 0 };
     xQueueSend(s_q, &m, 0);                       // file pleine : le tour de 15 s rattrape
 }
@@ -419,9 +451,10 @@ void evse_matter_refresh(void)
 void evse_matter_start(void)
 {
     if (s_q) return;
-    s_q = xQueueCreate(16, sizeof(em_msg_t));
-    if (!s_q || xTaskCreate(task, "evse_matter", 4608, NULL, 4, NULL) != pdPASS) {
-        ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
+    if (!s_start_mx) s_start_mx = xSemaphoreCreateMutex();
+    if (s_start_mx) s_q = xQueueCreate(16, sizeof(em_msg_t));
+    if (!s_q) {
+        ESP_LOGE(TAG, "File non creee (RAM interne insuffisante)");
         return;
     }
     matter_bridge_set_virtual_command_cb(command_cb);
