@@ -17,6 +17,7 @@
 #include "ocpp.h"
 
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "lwip/sockets.h"
@@ -30,6 +31,13 @@
 static const char *TAG = "WEB_OCPP";
 
 #define FRAME_MAX 8192
+
+// ESP-IDF 5.5.5 n'appelle plus le handler a l'ouverture d'un WebSocket : sans
+// ws_post_handshake_cb, aucune borne ne s'enregistre (#205)
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 5) && ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0) && \
+    !defined(CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT)
+#error "ESP-IDF 5.5.5 : CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y est necessaire aux bornes OCPP (#205)"
+#endif
 
 // ----------------------------------------------------------------------------
 // WebSocket des bornes
@@ -76,27 +84,31 @@ static void peer_ip(int fd, char *out, size_t len)
     }
 }
 
-static esp_err_t ocpp_ws_handler(httpd_req_t *req)
+/** Poignee de main WebSocket faite : borne connue, approuvee ou nouvelle. ESP_FAIL : connexion fermee. */
+static esp_err_t ocpp_ws_opened(httpd_req_t *req)
 {
     int fd = httpd_req_to_sockfd(req);
-    if (req->method == HTTP_GET) {
-        // Poignee de main WebSocket faite : borne connue, approuvee ou nouvelle
-        char cpid[40] = "", auth[128] = "", ip[48], why[64] = "";
-        const char *p = req->uri + strlen("/ocpp/");
-        size_t n = strcspn(p, "/?");
-        if (n < sizeof(cpid)) { memcpy(cpid, p, n); cpid[n] = '\0'; }
-        if (web_tunnel_req_is_tunnel(req)) {
-            ESP_LOGW(TAG, "%s : connexion par le tunnel refusee", cpid);
-            return ESP_FAIL;
-        }
-        if (httpd_req_get_hdr_value_str(req, "Authorization", auth, sizeof(auth)) != ESP_OK) auth[0] = '\0';
-        peer_ip(fd, ip, sizeof(ip));
-        if (!ocpp_ws_open(req->handle, fd, cpid, ip, auth[0] ? auth : NULL, why, sizeof(why))) {
-            ESP_LOGW(TAG, "Borne %s (%s) refusee : %s", cpid, ip, why);
-            return ESP_FAIL;                         // connexion fermee
-        }
-        return ESP_OK;
+    char cpid[40] = "", auth[128] = "", ip[48], why[64] = "";
+    const char *p = req->uri + strlen("/ocpp/");
+    size_t n = strcspn(p, "/?");
+    if (n < sizeof(cpid)) { memcpy(cpid, p, n); cpid[n] = '\0'; }
+    if (web_tunnel_req_is_tunnel(req)) {
+        ESP_LOGW(TAG, "%s : connexion par le tunnel refusee", cpid);
+        return ESP_FAIL;
     }
+    if (httpd_req_get_hdr_value_str(req, "Authorization", auth, sizeof(auth)) != ESP_OK) auth[0] = '\0';
+    peer_ip(fd, ip, sizeof(ip));
+    if (!ocpp_ws_open(req->handle, fd, cpid, ip, auth[0] ? auth : NULL, why, sizeof(why))) {
+        ESP_LOGW(TAG, "Borne %s (%s) refusee : %s", cpid, ip, why);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t ocpp_ws_handler(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET) return ocpp_ws_opened(req);   // ouverture, jusqu'a ESP-IDF 5.5.4
+    int fd = httpd_req_to_sockfd(req);
     httpd_ws_frame_t f = {};
     esp_err_t e = httpd_ws_recv_frame(req, &f, 0);
     if (e != ESP_OK) return e;
@@ -208,6 +220,9 @@ void web_ocpp_register(httpd_handle_t server)
     ws.handler = ocpp_ws_handler;
     ws.is_websocket = true;
     ws.supported_subprotocol = "ocpp1.6";
+#ifdef CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+    ws.ws_post_handshake_cb = ocpp_ws_opened;                  // ouverture, depuis ESP-IDF 5.5.5
+#endif
     if (httpd_register_uri_handler(server, &ws) != ESP_OK) ESP_LOGE(TAG, "Point d'acces /ocpp/ non enregistre");
 
     httpd_uri_t g = {};
