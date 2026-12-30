@@ -1,0 +1,84 @@
+{
+  "default": [
+    {
+      "status": [
+        {
+          "name": "Batterie",
+          "cluster": "0001",
+          "attribut": 33,
+          "type": "numeric",
+          "coefficient": 0.5,
+          "unit": "%",
+          "mqtt_device_class": "battery",
+          "mqtt_state_class": "measurement",
+          "mqtt_icon": "battery",
+          "visible": 1,
+          "jauge": "battery",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "Tension batterie",
+          "cluster": "0001",
+          "attribut": 32,
+          "type": "numeric",
+          "coefficient": 0.1,
+          "unit": "V",
+          "mqtt_device_class": "voltage",
+          "mqtt_state_class": "measurement",
+          "mqtt_icon": "battery",
+          "visible": 1
+        }
+      ],
+      "bind": "1",
+      "report": [
+        {
+          "cluster": "0001",
+          "attribut": 33,
+          "type": 32,
+          "min": 3600,
+          "max": 43200,
+          "change": 1
+        },
+        {
+          "cluster": "0001",
+          "attribut": 32,
+          "type": 32,
+          "min": 3600,
+          "max": 43200,
+          "change": 1
+        }
+      ],
+      "action": [
+        {
+          "name": "Alarme",
+          "command": 410,
+          "endpoint": 1,
+          "value": 1507358,
+          "visible": 1
+        },
+        {
+          "name": "Alarme courte",
+          "command": 410,
+          "endpoint": 1,
+          "value": 1507333,
+          "visible": 1
+        },
+        {
+          "name": "Flash",
+          "command": 410,
+          "endpoint": 1,
+          "value": 262174,
+          "visible": 1
+        },
+        {
+          "name": "Arret",
+          "command": 410,
+          "endpoint": 1,
+          "value": 0,
+          "visible": 1
+        }
+      ]
+    }
+  ]
+}

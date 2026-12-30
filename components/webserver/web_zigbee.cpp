@@ -541,6 +541,7 @@ static void write_actions(jw_t *w, uint64_t ieee, const devdata_template_t *t)
         jw_kint(w, "v", a->value);
         if (a->cluster) jw_kint(w, "cl", a->cluster);
         if (a->manufacturer_code) jw_kint(w, "m", a->manufacturer_code);
+        if (zigate_action_needs_confirm(a->command, a->value)) jw_kbool(w, "confirm", true);
         if (zigate_action_is_cover_position(a->command)) jw_kbool(w, "cover", true);
         if (zigate_action_is_level(a->command)) {
             jw_kbool(w, "level", true);

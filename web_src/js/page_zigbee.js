@@ -385,7 +385,8 @@
           '<span class="input-group-text">&deg;C</span>' +
           '<button type="button" class="btn btn-primary zb-temp-send" data-ieee="' + esc(d.ieee) + '" data-i="' + a.i + '">Envoyer</button></div>';
       } else {
-        h += '<button type="button" class="btn btn-sm btn-primary zb-act" data-ieee="' + esc(d.ieee) + '" data-i="' + a.i + '">' + esc(a.n) + '</button>';
+        h += '<button type="button" class="btn btn-sm btn-primary zb-act" data-ieee="' + esc(d.ieee) + '" data-i="' + a.i + '"' +
+          (a.confirm ? ' data-confirm="1"' : '') + '>' + esc(a.n) + '</button>';
       }
     });
     return h + (temps ? '<div class="zb-temps">' + temps + '</div>' : '');
@@ -397,6 +398,8 @@
     $root.off('.zbact');
     $root.on('click.zbact', '.zb-act', function() {
       var $b = $(this);
+      // Sirene : elle sonne pour de bon
+      if ($b.attr('data-confirm') && !confirm('Déclencher « ' + $b.text() + ' » ? La sirène va sonner.')) return;
       $b.prop('disabled', true);
       post('/api/zigbee/action', { ieee: $b.attr('data-ieee'), index: Number($b.data('i')) })
         .done(function() { $b.removeClass('btn-primary').addClass('btn-success'); })
