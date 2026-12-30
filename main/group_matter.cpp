@@ -271,7 +271,10 @@ static bool needed(void)
     return false;
 }
 
-/** Cree la tache au premier element a publier (5 Ko de RAM interne). Echec : nouvel essai au prochain changement. */
+/**
+ * Cree la tache au premier element a publier (6,5 Ko de RAM interne). Echec : nouvel essai au prochain changement.
+ * Pile de 6 Ko : 4,1 Ko utilises par un groupe qui change une variable (mesure du 30/12/2026).
+ */
 static bool task_ready(void)
 {
     if (s_task) return true;
@@ -279,7 +282,7 @@ static bool task_ready(void)
     xSemaphoreTake(s_start_mx, portMAX_DELAY);
     if (!s_task) {
         TaskHandle_t t = NULL;
-        if (xTaskCreate(task, "group_matter", 4608, NULL, 4, &t) == pdPASS) s_task = t;
+        if (xTaskCreate(task, "group_matter", 6144, NULL, 4, &t) == pdPASS) s_task = t;
         else ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
     }
     xSemaphoreGive(s_start_mx);
