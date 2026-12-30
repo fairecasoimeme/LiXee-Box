@@ -28,6 +28,7 @@
 ### Zigbee
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
 - **Puissance divisée par 256 en MQTT (#182)** : la puissance instantanée (0702/0x0400) des NodOn SIN-4-FP-21, et de tout appareil qui l'envoie sur 24 bits, est juste en MQTT. L'interface, l'API, l'historique et Matter n'étaient pas touchés
+- **Moteur de store Aqara E1 (#199)** : le lumi.curtain.acn002 (ZNJLBL01LM, RSD-M01) est reconnu comme un volet et non plus comme une ampoule : ouvrir, fermer, stop, position, batterie et charge, dans la fiche, les règles, MQTT et Matter
 
 ### Bornes OCPP
 - **Borne refusée** : refuser une borne en attente coupe aussitôt sa connexion. Avant, elle restait ouverte sans réponse jusqu'à ce que la borne se déconnecte

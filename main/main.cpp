@@ -858,6 +858,46 @@ static bool lumi_fcc0_report(const zigate_attribute_report_t *report)
 }
 
 /**
+ * Moteur de store Aqara E1 lumi.curtain.acn002 (issue #199) : 0102/0008 vaut
+ * toujours 0, la position reelle est dans 000D/0055 (flottant, 0 a 100, 100 =
+ * ouvert), envoyee a l'arret du moteur. Elle est remontee en 0102/0008, que la
+ * fiche, les regles, MQTT et Matter reconnaissent ; le 0102/0008 natif est ignore.
+ * Le moteur envoie parfois une position fausse en s'arretant : elle est relue a
+ * chaque arret (0013/0055 : 2 arrete, 3 bloque), et seulement la, comme
+ * Zigbee2MQTT (lumiReadPositionOnReport). Une lecture periodique est a eviter :
+ * position remise a 0 sans mouvement chez un utilisateur (zigbee2mqtt #23056).
+ * Renvoie true si le rapport doit etre ignore.
+ */
+static bool lumi_curtain_report(const zigate_attribute_report_t *report)
+{
+    static bool s_inside;
+    if (s_inside) return false;                  // rapport derive : a traiter
+    const bool native = report->cluster_id == 0x0102 && report->attr_id == 0x0008;
+    const bool position = report->cluster_id == 0x000D && report->attr_id == 0x0055 &&
+                          report->attr_type == 0x39 && report->data_len >= 4;
+    const bool stopped = report->cluster_id == 0x0013 && report->attr_id == 0x0055 &&
+                         report->data_len >= 1 && report->data[report->data_len - 1] >= 2;
+    if (!native && !position && !stopped) return false;
+    const zigate_device_t *d = zigate_devices_find_by_short(report->short_addr);
+    if (!d || strcmp(d->model, "lumi.curtain.acn002") != 0) return false;
+    if (native) return true;
+    if (stopped) {
+        zigate_read_attribute(report->short_addr, report->endpoint ? report->endpoint : 1, 0x000D, 0x0055);
+        return false;
+    }
+
+    const uint32_t bits = ((uint32_t)report->data[0] << 24) | ((uint32_t)report->data[1] << 16) |
+                          ((uint32_t)report->data[2] << 8) | report->data[3];
+    float f;
+    memcpy(&f, &bits, sizeof(f));
+    if (!(f >= 0.0f && f <= 100.0f)) return false;   // hors plage ou NaN
+    s_inside = true;
+    lumi_emit(report, 0x0102, 0x0008, 0x20, lroundf(f));
+    s_inside = false;
+    return false;
+}
+
+/**
  * Codes IR enregistres d'une telecommande : une action par code (commande 201,
  * valeur = numero du code), apres les actions du template. Ils apparaissent
  * ainsi sur la fiche de l'appareil, dans les regles, les groupes d'actions,
@@ -897,6 +937,7 @@ static void on_zigbee_attribute_report(const zigate_attribute_report_t *report)
     sonoff_pm_report(report);
     tuya_meter_energy_report(report);
     if (lumi_fcc0_report(report)) return;
+    if (lumi_curtain_report(report)) return;
 
     // Contacteur Legrand en mode heures creuses : 0006/0 est remplace par
     // l'etat de la sortie (FC41/1), et suit chaque rapport de celle-ci

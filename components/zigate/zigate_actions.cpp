@@ -268,6 +268,30 @@ esp_err_t zigate_action_send_mode(uint16_t short_addr, uint8_t endpoint, int32_t
     return write_u(short_addr, endpoint, 0x0201, mode == 4 ? 0x0012 : 0x0011, 0x29, setpoint);
 }
 
+esp_err_t zigate_cover_send(uint16_t short_addr, uint8_t endpoint, uint8_t cmd, uint8_t lift,
+                            uint16_t *zigate_cmd_out)
+{
+    const zigate_device_t *d = zigate_devices_find_by_short(short_addr);
+    if (!d || strcmp(d->model, "lumi.curtain.acn002") != 0) {
+        if (zigate_cmd_out) *zigate_cmd_out = ZIGATE_CMD_WINDOW_COVERING;
+        return cmd == 0x05 ? zigate_send_window_covering(short_addr, endpoint, cmd, &lift, 1)
+                           : zigate_send_window_covering(short_addr, endpoint, cmd, NULL, 0);
+    }
+
+    // Moteur de store Aqara E1 (issue #199)
+    if (zigate_cmd_out) *zigate_cmd_out = ZIGATE_CMD_WRITE_ATTRIBUTE;
+    if (cmd == 0x02) return write_u(short_addr, endpoint, 0x0013, 0x0055, 0x21, 2);
+    if (cmd == 0x00) lift = 100;
+    else if (cmd == 0x01) lift = 0;
+    else if (cmd != 0x05 || lift > 100) return ESP_ERR_INVALID_ARG;
+    char text[8];
+    uint8_t buf[4];
+    snprintf(text, sizeof(text), "%u", lift);
+    const int n = zigate_zcl_encode(0x39, text, buf, sizeof(buf));
+    if (n <= 0) return ESP_ERR_INVALID_ARG;
+    return zigate_write_attribute(short_addr, endpoint, 0x000D, 0x0055, 0x39, buf, (uint16_t)n);
+}
+
 esp_err_t zigate_action_send(int command, uint16_t short_addr, uint8_t endpoint,
                              int32_t value, uint16_t cluster, uint16_t manufacturer_code)
 {
@@ -309,8 +333,7 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
 
     case ZB_ACT_COVER: {
         if (value < 0 || value > 2) return ESP_ERR_INVALID_ARG;
-        opcode = ZIGATE_CMD_WINDOW_COVERING;
-        err = zigate_send_window_covering(short_addr, endpoint, (uint8_t)value, NULL, 0);
+        err = zigate_cover_send(short_addr, endpoint, (uint8_t)value, 0, &opcode);
         break;
     }
 
@@ -320,8 +343,7 @@ esp_err_t zigate_action_send_ex(int command, uint16_t short_addr, uint8_t endpoi
         // position de levage mesure la FERMETURE, sauf appareils inverses.
         int open = value < 0 ? 0 : (value > 100 ? 100 : (int)value);
         uint8_t lift = (command == ZB_ACT_COVER_POSITION_INV) ? (uint8_t)open : (uint8_t)(100 - open);
-        opcode = ZIGATE_CMD_WINDOW_COVERING;
-        err = zigate_send_window_covering(short_addr, endpoint, 0x05, &lift, 1);   // Go To Lift Percentage
+        err = zigate_cover_send(short_addr, endpoint, 0x05, lift, &opcode);   // Go To Lift Percentage
         break;
     }
 

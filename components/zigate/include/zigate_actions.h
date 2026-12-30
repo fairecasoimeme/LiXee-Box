@@ -63,6 +63,16 @@ void zigate_actions_set_setpoint_source(zigate_setpoint_source_t fn);
  */
 esp_err_t zigate_action_send_mode(uint16_t short_addr, uint8_t endpoint, int32_t mode, int16_t setpoint);
 
+/**
+ * Commande de volet : cmd ZCL 0 monter, 1 descendre, 2 stop, 5 aller a 'lift' %.
+ * Passe par le cluster 0x0102, sauf pour le moteur Aqara E1 (lumi.curtain.acn002,
+ * issue #199) : il acquitte ces commandes sans les executer et se pilote par
+ * ecriture de 0x000D/0x0055 (position, 100 = ouvert) et 0x0013/0x0055 (2 = stop).
+ * @param zigate_cmd_out (peut etre NULL) commande ZiGate emise
+ */
+esp_err_t zigate_cover_send(uint16_t short_addr, uint8_t endpoint, uint8_t cmd, uint8_t lift,
+                            uint16_t *zigate_cmd_out);
+
 /** true pour les consignes de climatisation (311, 314, 315) : action a parametre (0,01 degC). */
 bool zigate_action_is_setpoint(int command);
 

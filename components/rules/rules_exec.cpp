@@ -412,9 +412,7 @@ esp_err_t rules_default_command_executor(uint64_t ieee, uint16_t sa, uint8_t ep,
         break;
     }
     case CMD_COVER: {
-        uint8_t d[6] = { 0x02, (uint8_t)(sa >> 8), (uint8_t)sa, 0x01, ep, (uint8_t)v };
-        zcmd = ZIGATE_CMD_WINDOW_COVERING;
-        err = zigate_send_command(zcmd, d, sizeof(d));
+        err = zigate_cover_send(sa, ep, (uint8_t)v, 0, &zcmd);
         break;
     }
     case CMD_COVER_POSITION:
@@ -423,9 +421,7 @@ esp_err_t rules_default_command_executor(uint64_t ieee, uint16_t sa, uint8_t ep,
         // position de levage mesure la fermeture, sauf appareils inverses (252).
         long pos = v < 0 ? 0 : (v > 100 ? 100 : v);
         uint8_t lift = (command == CMD_COVER_POSITION_INV) ? (uint8_t)pos : (uint8_t)(100 - pos);
-        uint8_t d[7] = { 0x02, (uint8_t)(sa >> 8), (uint8_t)sa, 0x01, ep, 0x05, lift };
-        zcmd = ZIGATE_CMD_WINDOW_COVERING;
-        err = zigate_send_command(zcmd, d, sizeof(d));
+        err = zigate_cover_send(sa, ep, 0x05, lift, &zcmd);
         break;
     }
     case CMD_TUYA_BOOL:  zcmd = ZIGATE_CMD_RAW_APS; err = tuya_set(sa, ep, 1, (uint32_t)v); break;
