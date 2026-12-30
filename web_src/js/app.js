@@ -3158,15 +3158,21 @@
 
   function loadMatterFabrics() {
     $.getJSON('/api/matter/fabrics', function(d) {
-      if (!d.started) { $('#matter-fabrics-card').hide(); return; }
       var list = d.fabrics || [];
+      // Matter arrete : liste lue dans la NVS, rien a montrer si elle est vide
+      if (!d.started && !list.length) { $('#matter-fabrics-card').hide(); return; }
       $('#matter-fabrics-card').show();
       $('#matter-fabrics-count').text('(' + list.length + ' sur ' + d.max + ')');
       var h = '';
+      if (!d.started) {
+        h = '<div class="alert alert-warning small py-2">' +
+            (d.enabled ? 'Matter arrêté : le retrait prendra effet au redémarrage.'
+                       : 'Matter désactivé : le retrait prendra effet quand vous le réactiverez.') + '</div>';
+      }
       if (!list.length) {
         h = '<p class="text-muted mb-2">Aucun contrôleur associé : la passerelle attend son appairage.</p>';
       } else {
-        h = '<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr>' +
+        h += '<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr>' +
             '<th>Contrôleur</th><th>Nom donné</th><th class="text-end">Mémoire</th><th></th></tr></thead><tbody>';
         list.forEach(function(f) {
           h += '<tr><td><strong>' + escHtml(matterVendorName(f)) + '</strong>' +
@@ -3182,9 +3188,11 @@
         var full = list.length >= d.max;
         h += '<div class="small text-muted">Place pour un nouveau contrôleur : environ ' + d.neededEntries +
              ' entrées nécessaires, ' + d.nvsAvailable + ' libres</div>' +
-             '<div class="progress my-1" style="height:8px;"><div class="progress-bar ' + (d.room ? 'bg-primary' : 'bg-danger') +
+             '<div class="progress my-1" style="height:8px;"><div class="progress-bar ' + ((d.started ? d.room : d.nvsAvailable >= d.neededEntries) ? 'bg-primary' : 'bg-danger') +
              '" style="width:' + pct + '%;"></div></div>';
-        if (d.room) {
+        if (!d.started) {
+          // Place jugee seulement quand Matter tourne
+        } else if (d.room) {
           h += '<div class="small text-success">Un nouveau contrôleur peut être ajouté.</div>';
         } else {
           h += '<div class="alert alert-warning small py-2 mt-2 mb-0">' +
@@ -3197,12 +3205,12 @@
       $('#matter-fabrics [data-fabric]').on('click', function() {
         var idx = parseInt($(this).attr('data-fabric'), 10);
         var f = list.filter(function(x) { return x.index === idx; })[0];
-        if (f) confirmFabricRemoval(f, list.length === 1);
+        if (f) confirmFabricRemoval(f, list.length === 1, d);
       });
     }).fail(function() { $('#matter-fabrics-card').hide(); });
   }
 
-  function confirmFabricRemoval(f, last) {
+  function confirmFabricRemoval(f, last, d) {
     var name = matterVendorName(f);
     $('#fabric-modal-title').text('Retirer ' + name + ' ?');
     var body;
@@ -3217,14 +3225,19 @@
              '<li>La passerelle restera affichée dans l’application de ce contrôleur : supprimez-la aussi de son côté.</li>' +
              '</ul><div class="small text-muted">Pour la réassocier plus tard, ouvrez la fenêtre d’appairage depuis cette page.</div>';
     }
+    if (!d.started) {
+      body += '<div class="small text-muted mt-2">' +
+              (d.enabled ? 'Matter est arrêté : le retrait prendra effet au redémarrage de la box.'
+                         : 'Matter est désactivé : le retrait prendra effet quand vous le réactiverez.') + '</div>';
+    }
     $('#fabric-modal-body').html(body);
     var el = document.getElementById('fabric-modal');
     var modal = (el && window.bootstrap && bootstrap.Modal) ? bootstrap.Modal.getOrCreateInstance(el) : null;
     $('#fabric-modal-ok').prop('disabled', false).off('click').on('click', function() {
       $(this).prop('disabled', true);
-      postJSON('/api/matter/fabrics/remove', { index: f.index }).then(function() {
+      postJSON('/api/matter/fabrics/remove', { index: f.index }).then(function(r) {
         if (modal) modal.hide();
-        showAlert(escHtml(name) + ' retiré de la passerelle.');
+        showAlert(r && r.offline ? escHtml(r.message) : escHtml(name) + ' retiré de la passerelle.');
         // Le retrait se fait dans la tache Matter, juste apres la reponse ;
         // la fenetre d'appairage se rouvre 2 s plus tard s'il n'en reste aucun
         setTimeout(function() { if ($('#matter-fabrics-card').length) pageMatter(); }, 3000);
@@ -3438,7 +3451,9 @@
         loadMatterDevices();
       } else {
         $('#matter-details').hide();
-        $('#matter-disabled').show();
+        // Le retrait d'un controleur reste possible Matter desactive
+        $('#matter-disabled').append($('#matter-fabrics-card')).show();
+        loadMatterFabrics();
       }
     }).fail(function() {
       $('#matter-toggle-label').text('Erreur');

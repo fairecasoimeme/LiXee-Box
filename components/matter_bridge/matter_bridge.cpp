@@ -66,6 +66,8 @@
 #include <lib/support/Base64.h>
 #include <lib/support/DefaultStorageKeyAllocator.h>
 #include <platform/KeyValueStoreManager.h>
+#include <platform/KvsPersistentStorageDelegate.h>
+#include <protocols/secure_channel/SimpleSessionResumptionStorage.h>
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_random.h"
@@ -3063,6 +3065,8 @@ esp_err_t matter_bridge_remove_fabric(uint8_t index)
 // (certificats, cle d'operateur, metadonnees, droits d'acces, groupes et
 // jeux de cles), le numero dans la liste des fabrics (g/fidx) et le maillon
 // de la liste chainee des groupes (g/gfl, puis f/<x>/g de chaque fabric).
+// Les reprises de session (f/<n>/s/<noeud>, g/s/<id>) sont rangees sous un
+// hash (cle de plus de 15 caracteres) : la classe du SDK les retrouve par g/sri.
 
 #define KVS_NS          "CHIP_KVS"
 #define KVS_TLV_MAX     128
@@ -3168,6 +3172,37 @@ static esp_err_t kvs_unlink_group_fabric(nvs_handle_t h, uint8_t index, uint16_t
     return ESP_ERR_NOT_FOUND;
 }
 
+/** Nombre de cles dans CHIP_KVS. */
+static int kvs_key_count(void)
+{
+    int n = 0;
+    nvs_iterator_t it = NULL;
+    esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, KVS_NS, NVS_TYPE_ANY, &it);
+    while (res == ESP_OK) {
+        n++;
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+    return n;
+}
+
+/** Efface les reprises de session de index et les retire de g/sri ; rend le nombre de cles effacees. */
+static int kvs_erase_sessions(uint8_t index)
+{
+    // N'utilise que la NVS : la pile Matter n'a pas besoin d'etre demarree
+    chip::KvsPersistentStorageDelegate kvs;
+    chip::SimpleSessionResumptionStorage sessions;
+    if (kvs.Init(&chip::DeviceLayer::PersistedStorage::KeyValueStoreMgr()) != CHIP_NO_ERROR ||
+        sessions.Init(&kvs) != CHIP_NO_ERROR) return 0;
+    int before = kvs_key_count();
+    CHIP_ERROR err = sessions.DeleteAll(index);
+    if (err != CHIP_NO_ERROR)
+        ESP_LOGW(TAG, "Reprises de session du controleur %u : effacement incomplet (%" CHIP_ERROR_FORMAT ")",
+                 (unsigned)index, err.Format());
+    int n = before - kvs_key_count();
+    return n > 0 ? n : 0;
+}
+
 esp_err_t matter_bridge_remove_fabric_offline(uint8_t index, int *erased)
 {
     if (erased) *erased = 0;
@@ -3216,6 +3251,8 @@ esp_err_t matter_bridge_remove_fabric_offline(uint8_t index, int *erased)
     }
     nvs_commit(h);
     nvs_close(h);
+    int ns = kvs_erase_sessions(index);
+    if (erased) *erased += ns;
     ESP_LOGW(TAG, "Controleur %u retire de la NVS, Matter arrete (%d cles)", (unsigned)index, erased ? *erased : -1);
     if (nk == 0) return ESP_ERR_NOT_FOUND;
     return e == ESP_OK || e == ESP_ERR_NOT_FOUND ? ESP_OK : e;

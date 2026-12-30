@@ -693,6 +693,7 @@ static esp_err_t api_matter_fabrics_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"M\u00e9moire insuffisante\"}");
     }
     int n = matter_bridge_list_fabrics(fl, max);
+    bool started = n >= 0;
 
     // Entrees NVS par fabric (cles "f/<n>/..." de CHIP_KVS)
     cks->next_index = -1;
@@ -709,8 +710,20 @@ static esp_err_t api_matter_fabrics_handler(httpd_req_t *req)
     nvs_release_iterator(it);
     if (h) nvs_close(h);
 
+    // Matter arrete : liste lue dans la NVS, pour pouvoir retirer un controleur
+    if (!started) {
+        n = 0;
+        for (int k = 0; k < cks->n_fabrics && n < max; k++) {
+            fl[n].index = cks->fabrics[k].index;
+            fl[n].vendor_id = cks->fabrics[k].vendor;
+            strlcpy(fl[n].label, cks->fabrics[k].label, sizeof(fl[n].label));
+            n++;
+        }
+    }
+
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddBoolToObject(root, "started", n >= 0);
+    cJSON_AddBoolToObject(root, "started", started);
+    cJSON_AddBoolToObject(root, "enabled", main_is_matter_enabled());
     cJSON_AddNumberToObject(root, "max", max);
     cJSON *arr = cJSON_AddArrayToObject(root, "fabrics");
     for (int i = 0; i < n; i++) {
@@ -729,7 +742,7 @@ static esp_err_t api_matter_fabrics_handler(httpd_req_t *req)
     nvs_stats_t st = {};
     if (nvs_get_stats("nvs", &st) == ESP_OK) cJSON_AddNumberToObject(root, "nvsAvailable", st.available_entries);
     cJSON_AddNumberToObject(root, "neededEntries", MATTER_FABRIC_NEED_ENTRIES);
-    cJSON_AddBoolToObject(root, "room", n >= 0 && matter_bridge_room_for_fabric());
+    cJSON_AddBoolToObject(root, "room", started && matter_bridge_room_for_fabric());
     free(fl);
     free(cks);
 
@@ -756,15 +769,18 @@ static esp_err_t api_matter_fabric_remove_handler(httpd_req_t *req)
     }
     esp_err_t e = matter_bridge_remove_fabric((uint8_t)index);
     if (e == ESP_ERR_INVALID_STATE) {
-        // Matter arrete (NVS pleine : la pile ne demarre plus) : retrait
-        // direct dans la NVS, effectif au prochain demarrage
+        // Matter arrete (NVS pleine : la pile ne demarre plus, ou Matter
+        // desactive) : retrait direct dans la NVS, effectif au prochain demarrage
         int erased = 0;
         e = matter_bridge_remove_fabric_offline((uint8_t)index, &erased);
         if (e == ESP_OK) {
-            char msg[200];
+            char msg[320];
             snprintf(msg, sizeof(msg),
                      "{\"status\":\"ok\",\"offline\":true,\"erased\":%d,\"message\":\"Contr\u00f4leur retir\u00e9 de la m\u00e9moire"
-                     " (%d cl\u00e9s). Red\u00e9marrez la box pour relancer Matter.\"}", erased, erased);
+                     " (%d cl\u00e9s). %s\"}", erased, erased,
+                     main_is_matter_enabled()
+                         ? "Matter est arr\u00eat\u00e9 : red\u00e9marrez la box pour le relancer."
+                         : "Matter est d\u00e9sactiv\u00e9 : le retrait prendra effet quand vous le r\u00e9activerez.");
             return httpd_resp_sendstr(req, msg);
         }
     }
