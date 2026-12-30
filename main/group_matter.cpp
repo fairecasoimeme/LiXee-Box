@@ -14,7 +14,8 @@
 // Comme les thermostats virtuels : UniqueID stable, endpoint memorise,
 // retirable / remettable depuis la page Matter (liste d'exclusion).
 // Creation des endpoints, lancement des groupes et changements de variables
-// dans une tache dediee (pile en RAM interne : ecriture des fichiers).
+// dans une tache dediee (pile en RAM interne : ecriture des fichiers), creee
+// au premier groupe ou a la premiere variable a publier (#203), puis gardee.
 // ============================================================================
 
 #include "group_matter.h"
@@ -27,6 +28,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include <stdlib.h>
@@ -67,6 +69,8 @@ static int            s_vn;
 #define EPS_MAX (ACTION_GROUPS_MAX + VARS_MAX)
 static volatile int   s_eps[EPS_MAX];           // copie lue par la tache CHIP
 static QueueHandle_t  s_q;
+static SemaphoreHandle_t s_start_mx;            // creation de la tache (plusieurs taches appelantes)
+static TaskHandle_t volatile s_task;            // NULL : rien a publier jusqu'ici
 
 static void eps_rebuild(void)
 {
@@ -256,9 +260,35 @@ static void task(void *arg)
     }
 }
 
+/** Au moins un groupe, un interrupteur ou un bouton a publier. */
+static bool needed(void)
+{
+    action_group_matter_t g;
+    if (action_groups_matter_list(&g, 1) > 0) return true;
+    variable_t v;
+    for (int k = 0; variables_get(k, &v); k++)
+        if (v.matter && (v.type == VAR_SWITCH || v.type == VAR_BUTTON)) return true;
+    return false;
+}
+
+/** Cree la tache au premier element a publier (5 Ko de RAM interne). Echec : nouvel essai au prochain changement. */
+static bool task_ready(void)
+{
+    if (s_task) return true;
+    if (!needed()) return false;
+    xSemaphoreTake(s_start_mx, portMAX_DELAY);
+    if (!s_task) {
+        TaskHandle_t t = NULL;
+        if (xTaskCreate(task, "group_matter", 4608, NULL, 4, &t) == pdPASS) s_task = t;
+        else ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
+    }
+    xSemaphoreGive(s_start_mx);
+    return s_task != NULL;
+}
+
 void group_matter_refresh(void)
 {
-    if (!s_q) return;
+    if (!s_q || !task_ready()) return;
     gm_msg_t m = { 0, 0, 0, 0 };
     xQueueSend(s_q, &m, 0);
 }
@@ -266,7 +296,7 @@ void group_matter_refresh(void)
 /** Changement d'une variable (toute tache) : etat d'un interrupteur publie vers Matter. */
 static void on_variable(const variable_t *v, const char *origin)
 {
-    if (!s_q || !v->matter || v->type != VAR_SWITCH || !strcmp(origin, VM_ORIGIN)) return;
+    if (!s_task || !v->matter || v->type != VAR_SWITCH || !strcmp(origin, VM_ORIGIN)) return;
     gm_msg_t m = { 2, 0, !strcmp(v->value, "1") ? 1 : 0, v->uid };
     xQueueSend(s_q, &m, 0);
 }
@@ -274,9 +304,10 @@ static void on_variable(const variable_t *v, const char *origin)
 void group_matter_start(void)
 {
     if (s_q) return;
-    s_q = xQueueCreate(12, sizeof(gm_msg_t));
-    if (!s_q || xTaskCreate(task, "group_matter", 4608, NULL, 4, NULL) != pdPASS) {
-        ESP_LOGE(TAG, "Tache non creee (RAM interne insuffisante)");
+    if (!s_start_mx) s_start_mx = xSemaphoreCreateMutex();
+    if (s_start_mx) s_q = xQueueCreate(12, sizeof(gm_msg_t));
+    if (!s_q) {
+        ESP_LOGE(TAG, "File non creee (RAM interne insuffisante)");
         return;
     }
     matter_bridge_set_virtual_write_cb(write_cb);
