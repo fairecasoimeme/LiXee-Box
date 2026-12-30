@@ -270,6 +270,7 @@ static bool mode_is_histo(int mode)     { return mode == 0 || mode == 2; }
 
 #define NTARF_ZL_MAX       4
 #define NTARF_READ_MS      2000
+#define STGE_READ_MS       4000
 #define NTARF_RETRY_MS     3000
 
 typedef struct {
@@ -316,7 +317,11 @@ void energy_tariff_label_received(uint64_t ieee)
         changed = true;
     }
     portEXIT_CRITICAL(&s_nt_mux);
-    if (changed) poll_engine_read_later(ieee, 0xFF66, 513, NTARF_READ_MS);
+    if (changed) {
+        poll_engine_read_later(ieee, 0xFF66, 513, NTARF_READ_MS);
+        // STGE, lu toutes les 10 min sinon : debut ou fin d'une pointe mobile (#179)
+        poll_engine_read_later(ieee, 0xFF66, 0x0217, STGE_READ_MS);
+    }
 }
 
 void energy_tariff_ntarf_received(uint64_t ieee, int ntarf)
@@ -2901,7 +2906,12 @@ int energy_tariff_periods(uint16_t *out, int max)
 bool energy_tariff_contact_today(linky_contact_day_t *out)
 {
     roles_t r = get_roles();
-    return r.zl && !mode_is_histo(linky_mode(r.zl)) && linky_contact_today(r.zl, out);
+    if (!r.zl || mode_is_histo(linky_mode(r.zl))) return false;
+    // Une pointe mobile remplace le profil du jour, que PJOURF+1 ignore : le
+    // contact peut alors etre ferme quand le profil le dit ouvert
+    int64_t stge;
+    if (!dd_stge(r.zl, &stge) || linky_contact_peak_active((uint32_t)stge)) return false;
+    return linky_contact_today(r.zl, out);
 }
 
 bool energy_tariff_is_hchp(void)

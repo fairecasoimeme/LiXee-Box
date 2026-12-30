@@ -22,6 +22,9 @@ typedef struct {
     bool    closed[LINKY_CONTACT_MAX];     // true : ferme
 } linky_contact_day_t;
 
+/** Pointe mobile en cours (bits 30-31 de STGE) : elle remplace le profil du jour. */
+static inline bool linky_contact_peak_active(uint32_t stge) { return (stge >> 30) != 0; }
+
 /** Relit les profils sauvegardes. Au demarrage. */
 void linky_contact_init(void);
 
