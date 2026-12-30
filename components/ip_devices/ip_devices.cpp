@@ -2234,6 +2234,8 @@ esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary
         if (sb && (!cJSON_IsString(sb) || strlen(sb->valuestring) >= PATH_LEN)) { bad = "status.json_sub : chemin texte de 63 caract\u00e8res au plus"; break; }
         const cJSON *st = cJSON_GetObjectItem(e, "set");
         if (st && (!cJSON_IsString(st) || strlen(st->valuestring) >= URL_LEN)) { bad = "status.set : URL trop longue (111 au plus)"; break; }
+        // L'ecriture part d'une seule valeur : une difference ne se renvoie pas a l'appareil
+        if (sb && sb->valuestring[0] && st && st->valuestring[0]) { bad = "status : json_sub et set incompatibles (une diff\u00e9rence n'est pas r\u00e9glable)"; break; }
         if (strlen(nm->valuestring) >= DEVDATA_NAME_LEN) sum_add(warn, sizeof(warn), "Nom tronqu\u00e9 : %.20s...", nm->valuestring);
         nst++;
     }
