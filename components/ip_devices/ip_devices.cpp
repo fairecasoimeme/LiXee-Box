@@ -130,6 +130,7 @@ typedef struct {
     uint16_t cluster, attr;
     int8_t   src;               // index de l'URL de releve ("src"), -1 : n'importe laquelle
     char     path[PATH_LEN];
+    char     path_sub[PATH_LEN]; // "json_sub" : valeur soustraite, lue dans la meme reponse ("" : aucune)
     double   scale;
     double   offset;            // ajoute a la valeur lue avant scale (ex. -2731 : dixiemes de kelvin -> de degre)
     bool     has_def;           // "default" : valeur de l'appareil quand le chemin manque (reponse lue)
@@ -355,6 +356,7 @@ static void add_models(const char *path, const char *pkg)
             s->cluster = (uint16_t)strtoul(cl->valuestring, NULL, 16);
             s->attr = (uint16_t)jnum(p, "attribut", 0);
             strlcpy(s->path, path->valuestring, sizeof(s->path));
+            jstr(p, "json_sub", s->path_sub, sizeof(s->path_sub));
             s->scale = jnum(p, "scale", 1);
             s->offset = jnum(p, "offset", 0);
             const cJSON *df = cJSON_GetObjectItem(p, "default");
@@ -1189,6 +1191,17 @@ static void poll_device(uint64_t ieee)
             char pth[PATH_LEN + 24];
             expand_vars_enc(m, m->st[s].path, pth, sizeof(pth), false);   // {date+1}, {hour}...
             const cJSON *v = jpath(root, pth);
+            if (m->st[s].path_sub[0]) {
+                // Difference de deux nombres (ex. puissance nette = charge - sortie) :
+                // sans l'un des deux, la mesure garde sa derniere valeur
+                expand_vars_enc(m, m->st[s].path_sub, pth, sizeof(pth), false);
+                const cJSON *w = jpath(root, pth);
+                if (!cJSON_IsNumber(v) || !cJSON_IsNumber(w)) continue;
+                cJSON *n = cJSON_CreateNumber(v->valuedouble - w->valuedouble);
+                if (n && status_value(&m->st[s], n, &vals[s])) got[s] = true;
+                cJSON_Delete(n);
+                continue;
+            }
             if (v && status_value(&m->st[s], v, &vals[s])) got[s] = true;
         }
         cJSON_Delete(root);
@@ -2217,8 +2230,12 @@ esp_err_t ip_devices_save_model(const char *key, const char *json, char *summary
         const cJSON *js = cJSON_GetObjectItem(e, "json"), *cl = cJSON_GetObjectItem(e, "cluster"), *nm = cJSON_GetObjectItem(e, "name");
         if (!cJSON_IsString(js) || !cJSON_IsString(cl) || !cJSON_IsString(nm)) { bad = "status : name, cluster (hexa, ex. \"0B04\") et json requis"; break; }
         if (strlen(js->valuestring) >= PATH_LEN) { bad = "status.json : chemin trop long (63 au plus)"; break; }
+        const cJSON *sb = cJSON_GetObjectItem(e, "json_sub");
+        if (sb && (!cJSON_IsString(sb) || strlen(sb->valuestring) >= PATH_LEN)) { bad = "status.json_sub : chemin texte de 63 caract\u00e8res au plus"; break; }
         const cJSON *st = cJSON_GetObjectItem(e, "set");
         if (st && (!cJSON_IsString(st) || strlen(st->valuestring) >= URL_LEN)) { bad = "status.set : URL trop longue (111 au plus)"; break; }
+        // L'ecriture part d'une seule valeur : une difference ne se renvoie pas a l'appareil
+        if (sb && sb->valuestring[0] && st && st->valuestring[0]) { bad = "status : json_sub et set incompatibles (une diff\u00e9rence n'est pas r\u00e9glable)"; break; }
         if (strlen(nm->valuestring) >= DEVDATA_NAME_LEN) sum_add(warn, sizeof(warn), "Nom tronqu\u00e9 : %.20s...", nm->valuestring);
         nst++;
     }

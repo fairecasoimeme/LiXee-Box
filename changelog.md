@@ -25,6 +25,9 @@
 - **Identifiants du calendrier tarifaire (#180)** : TariffComponentID, DayEntryID et DayPatternID dépendent maintenant du contenu (prix, horaires) et changent avec lui ; avant, les mêmes numéros étaient réutilisés et un contrôleur pouvait garder un ancien prix. En HC/HP, Commodity Metering reprend les mêmes identifiants pour les index HC et HP
 - **Heures HC/HP apprises plus stables** : une bascule vue une ou deux minutes plus tôt ou plus tard ne déplace plus l'heure apprise ; avant, le calendrier tarifaire et ses identifiants pouvaient changer presque chaque jour. Un écart de 3 minutes ou plus est toujours pris en compte
 
+### Appareils IP
+- **Différence de deux valeurs (#160)** : `"json_sub"` dans un modèle soustrait une seconde valeur de la même réponse. Sert à la puissance nette d'une batterie (charge depuis le réseau moins sortie vers la maison), positive en charge et négative quand elle alimente la maison, comme l'attend Matter
+
 ### Zigbee
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
 - **Puissance divisée par 256 en MQTT (#182)** : la puissance instantanée (0702/0x0400) des NodOn SIN-4-FP-21, et de tout appareil qui l'envoie sur 24 bits, est juste en MQTT. L'interface, l'API, l'historique et Matter n'étaient pas touchés
