@@ -29,7 +29,7 @@
                 'septembre', 'octobre', 'novembre', 'décembre'];
   var MONTHS_S = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
   var DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-  var TEMP_COLORS = ['#c0392b', '#8e44ad', '#16a085', '#b7950b'];
+  var TEMP_COLORS = ['#af7ac5', '#16a085', '#b7950b', '#c0392b'];
   var SEP = '────────────────────';
 
   // ---------------------------------------------------------------- outils

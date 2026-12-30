@@ -832,8 +832,8 @@
   }
 
   // --- Mise en forme ---
-  var ENERGY_COLORS = ['#d35400','#27ae60','#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#c0392b','#f5b041','#145a32'];
-  var DONUT_COLORS  = ['#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#c0392b','#f5b041','#145a32'];
+  var ENERGY_COLORS = ['#d35400','#27ae60','#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#922b21','#f5b041','#145a32'];
+  var DONUT_COLORS  = ['#2980b9','#154360','#7f8c8d','#495057','#e74c3c','#922b21','#f5b041','#145a32'];
   // Part de l'abonnement mensuel imputee a un creneau (repli si costs.periodFactor absent)
   var PERIOD_FACTORS = { hour: 1 / 720, day: 1 / 30, month: 1, year: 12 };
   var TREND_NAMES = {
@@ -1962,7 +1962,7 @@
   // Courbes de temperature (Config Energie > Graphiques) : une par sonde,
   // moyenne horaire (vue heure) ou journaliere (vue jour)
   var tempState = { period: '', sensors: [] };
-  var TEMP_COLORS = ['#c0392b', '#8e44ad', '#16a085', '#b7950b'];   // sans l'orange du gaz (comme l'historique)
+  var TEMP_COLORS = ['#af7ac5', '#16a085', '#b7950b', '#c0392b'];   // sans l'orange du gaz (comme l'historique)
   function tempDatasets(labels) {
     var p = tempState.period, out = [];
     if (p !== 'hour' && p !== 'day') return out;
