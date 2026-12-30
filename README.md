@@ -1657,8 +1657,8 @@ Les routes de l'API sont servies par la box : `http://<HOST>/api/...` en local, 
 | `/api/matter/excluded` | GET | Appareils retirés de Matter | v3.0 |
 | `/api/matter/expose` | POST | Publier ou retirer un appareil (`{"ieee":"...","expose":true}`) | v3.0 |
 | `/api/matter/open-window` | POST | Ouvrir la fenêtre d'appairage (`{"seconds":900}`) | v3.0 |
-| `/api/matter/fabrics` | GET | Contrôleurs associés : numéro, fournisseur, libellé, entrées NVS, place pour un de plus | v3.5 |
-| `/api/matter/fabrics/remove` | POST | Retirer un contrôleur (`{"index":2}`) | v3.5 |
+| `/api/matter/fabrics` | GET | Contrôleurs associés : numéro, fournisseur, libellé, entrées NVS, place pour un de plus. Matter arrêté ou désactivé (`"started":false`) : liste lue dans la NVS | v3.5 |
+| `/api/matter/fabrics/remove` | POST | Retirer un contrôleur (`{"index":2}`). Matter arrêté ou désactivé : retrait direct dans la NVS (`"offline":true`), effectif au prochain démarrage de Matter | v3.5 |
 | `/api/matter/factory_reset` | POST | Supprimer tous les appairages Matter | v3.0 |
 
 ### Méthodes
