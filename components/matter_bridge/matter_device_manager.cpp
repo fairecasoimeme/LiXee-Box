@@ -986,6 +986,7 @@ typedef struct {
     double hc_price, hp_price;
     int utc_offset_min;
     bool first_is_hc;          // periode a 00:00 locale (true = HC)
+    linky_contact_day_t contact;   // contact sec publie, count = 0 si inconnu
 } tariff_sig_t;
 static tariff_sig_t s_tariff_sig[MATTER_BRIDGE_MAX_ENDPOINTS];
 
@@ -1026,16 +1027,17 @@ static int current_utc_offset_min(void)
 }
 
 static bool tariff_sig_matches(int idx, const int16_t *tr, int count, double hc_price, double hp_price,
-                               int utc_offset_min)
+                               int utc_offset_min, const linky_contact_day_t &contact)
 {
     const tariff_sig_t &sig = s_tariff_sig[idx];
     return sig.valid && sig.count == count && sig.hc_price == hc_price && sig.hp_price == hp_price &&
            sig.utc_offset_min == utc_offset_min &&
-           memcmp(sig.transitions, tr, (size_t)count * sizeof(int16_t)) == 0;
+           memcmp(sig.transitions, tr, (size_t)count * sizeof(int16_t)) == 0 &&
+           memcmp(&sig.contact, &contact, sizeof(contact)) == 0;
 }
 
 static void tariff_sig_store(int idx, const int16_t *tr, int count, double hc_price, double hp_price,
-                             int utc_offset_min, bool first_is_hc)
+                             int utc_offset_min, bool first_is_hc, const linky_contact_day_t &contact)
 {
     tariff_sig_t &sig = s_tariff_sig[idx];
     sig.valid = true;
@@ -1045,6 +1047,7 @@ static void tariff_sig_store(int idx, const int16_t *tr, int count, double hc_pr
     sig.hp_price = hp_price;
     sig.utc_offset_min = utc_offset_min;
     sig.first_is_hc = first_is_hc;
+    sig.contact = contact;
 }
 
 static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping_t *m)
@@ -1074,7 +1077,11 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
     double hc_price = energy_tariff_price_for_index(256);
     double hp_price = energy_tariff_price_for_index(258);
     int utc_offset_min = current_utc_offset_min();
-    if (tariff_sig_matches(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min)) return;
+    // Contact sec prevu par le compteur : change de profil a minuit
+    linky_contact_day_t contact;
+    memset(&contact, 0, sizeof(contact));
+    if (!energy_tariff_contact_today(&contact)) contact.count = 0;
+    if (tariff_sig_matches(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min, contact)) return;
 
     // L'alternance HC/HP est deduite de la periode en cours. Avec des horaires
     // gardes, le compteur peut etre dans une plage qui n'existe plus : toute la
@@ -1084,12 +1091,13 @@ static void publish_tariff_calendar(int mapping_idx, const bridge_device_mapping
                             : (energy_tariff_current_index() == 256) != flipped;
     bool hc_now = first_is_hc != flipped;
     esp_err_t err = matter_bridge_report_tariff_calendar(m->matter_endpoint, transitions, count,
-                                                          hc_price, hp_price, hc_now);
+                                                          hc_price, hp_price, hc_now,
+                                                          contact.minute, contact.closed, contact.count);
     // Ne memorise la signature que si la publication a reussi : sinon (heure
     // pas encore synchronisee, endpoint pas pret...) rien ne serait republie
     // avant la prochaine bascule, cf. revue PR #140.
     if (err == ESP_OK) {
-        tariff_sig_store(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min, first_is_hc);
+        tariff_sig_store(mapping_idx, transitions, count, hc_price, hp_price, utc_offset_min, first_is_hc, contact);
     }
 }
 

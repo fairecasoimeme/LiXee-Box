@@ -22,6 +22,7 @@
 #include "linky_price_delegate.h"
 #include "linky_tariff_delegate.h"
 #include "tariff_ids.h"
+#include "tariff_day.h"
 #include "water_heater_delegate.h"
 #include "evse_delegate.h"
 #include "zigate_devices.h"
@@ -36,6 +37,8 @@
 #include <time.h>
 #include <math.h>
 #include <algorithm>
+#include <memory>
+#include <new>
 
 // esp-matter SDK
 #include <esp_matter.h>
@@ -949,7 +952,8 @@ static void add_tariff_clusters(endpoint_t *ep, uint32_t caps)
         // une fois l'endpoint actif, pour pouvoir la retrouver et la nourrir
         // depuis matter_bridge_report_tariff_calendar().
         cluster::commodity_tariff::config_t ctariff_cfg;
-        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id();
+        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id() |
+                                    cluster::commodity_tariff::feature::auxiliary_load::get_id();
         cluster::commodity_tariff::create(ep, &ctariff_cfg, CLUSTER_FLAG_SERVER);
     }
     if (caps & MCAP_GRID_CONDITIONS) {
@@ -1648,7 +1652,8 @@ static void tariff_endpoint_init(uint16_t ep_id)
 
     LinkyTariffDelegate *delegate = new LinkyTariffDelegate();
     chip::BitMask<CommodityTariff::Feature, uint32_t> features(
-        static_cast<uint32_t>(CommodityTariff::Feature::kPricing));
+        static_cast<uint32_t>(CommodityTariff::Feature::kPricing) |
+        static_cast<uint32_t>(CommodityTariff::Feature::kAuxiliaryLoad));
     CommodityTariff::Instance *inst = new CommodityTariff::Instance(
         (chip::EndpointId)ep_id, *delegate, features);
     if (inst->Init() != CHIP_NO_ERROR) {
@@ -1755,7 +1760,8 @@ typedef struct {
     CommodityMetering::Instance   *cm;
     uint16_t cm_mask;                       // index publies (bit = tarif)
     int64_t  cm_kwh[ENERGY_TIER_COUNT];
-    uint32_t tier_ids[ENERGY_TIER_COUNT];   // composante tarifaire de chaque index
+    uint32_t tier_ids[ENERGY_TIER_COUNT][2];  // composantes tarifaires de chaque index
+    uint8_t  tier_id_count[ENERGY_TIER_COUNT];
 } linky_state_t;
 
 static linky_state_t s_linky[MATTER_BRIDGE_MAX_ENDPOINTS];
@@ -1800,7 +1806,10 @@ static void linky_endpoint_init(uint16_t ep_id, uint64_t ieee)
         ls = &s_linky[s_linky_count];
         memset(ls, 0, sizeof(*ls));
         ls->endpoint_id = ep_id;
-        memcpy(ls->tier_ids, k_tier_component_ids, sizeof(ls->tier_ids));
+        for (int t = 0; t < ENERGY_TIER_COUNT; t++) {
+            ls->tier_ids[t][0]   = k_tier_component_ids[t];
+            ls->tier_id_count[t] = 1;
+        }
 
         ls->mi = new MeterIdentification::Instance(ep_id,
             chip::BitMask<MeterIdentification::Feature>(MeterIdentification::Feature::kPowerThreshold));
@@ -1898,7 +1907,7 @@ static bool linky_set_metered_quantity(linky_state_t *ls, uint16_t mask, const i
     size_t n = 0;
     for (int t = 0; t < ENERGY_TIER_COUNT; t++) {
         if (!(mask & (1u << t))) continue;
-        q[n].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(&ls->tier_ids[t], 1);
+        q[n].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(ls->tier_ids[t], ls->tier_id_count[t]);
         q[n].quantity           = kwh[t];
         n++;
     }
@@ -1911,12 +1920,25 @@ static bool linky_set_metered_quantity(linky_state_t *ls, uint16_t mask, const i
 // tarifaire (issue #180). Les index deja publies le sont a nouveau sous les
 // nouveaux identifiants ; l'horodatage reste celui de leur releve.
 // Verrou de la pile tenu.
-static void linky_set_tariff_ids(int endpoint_id, uint32_t hc_id, uint32_t hp_id)
+// Un tarif a deux composantes quand le contact sec change d'etat pendant ses
+// plages (issue #179) : son index cite alors les deux.
+static void linky_set_tariff_ids(int endpoint_id, const uint32_t *hc_ids, int hc_count,
+                                 const uint32_t *hp_ids, int hp_count)
 {
     linky_state_t *ls = linky_state_for(endpoint_id);
-    if (!ls || (ls->tier_ids[0] == hc_id && ls->tier_ids[1] == hp_id)) return;
-    ls->tier_ids[0] = hc_id;
-    ls->tier_ids[1] = hp_id;
+    if (!ls) return;
+    const uint32_t *ids[2] = { hc_ids, hp_ids };
+    const int count[2] = { hc_count, hp_count };
+    bool changed = false;
+    for (int t = 0; t < 2; t++) {
+        if (count[t] < 1 || count[t] > 2) continue;
+        if (ls->tier_id_count[t] == count[t] &&
+            memcmp(ls->tier_ids[t], ids[t], (size_t)count[t] * sizeof(uint32_t)) == 0) continue;
+        memcpy(ls->tier_ids[t], ids[t], (size_t)count[t] * sizeof(uint32_t));
+        ls->tier_id_count[t] = (uint8_t)count[t];
+        changed = true;
+    }
+    if (!changed) return;
     if (!ls->cm || !ls->cm_mask) return;     // au prochain rapport d'index
     if (!linky_set_metered_quantity(ls, ls->cm_mask, ls->cm_kwh)) ls->cm_mask = 0;
 }
@@ -2285,12 +2307,28 @@ static uint32_t tariff_component_content_id(const CommodityTariff::Structs::Tari
 
 esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *transitions,
                                                int count, double hc_price, double hp_price,
-                                               bool hc_now)
+                                               bool hc_now, const int16_t *contact_min,
+                                               const bool *contact_closed, int contact_count)
 {
     if (!s_matter_started) return ESP_ERR_INVALID_STATE;
-    if (count < 2 || (count & 1) || count > 8) {       // tableaux locaux fixes a 9 (= PS_MAX_TRANSITIONS + 1)
+    if (count < 2 || (count & 1) || count > TARIFF_MAX_TRANSITIONS) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (contact_count < 0 || contact_count > TARIFF_MAX_CONTACT) return ESP_ERR_INVALID_ARG;
+
+    // Sur le tas : la mise a jour du SDK prend deja ~7 Ko de pile
+    struct work_t {
+        tariff_piece_t pieces[TARIFF_MAX_PIECES];
+        CommodityTariff::Structs::DayEntryStruct::Type entries[TARIFF_MAX_PIECES];
+        uint32_t allEntryIDs[TARIFF_MAX_PIECES];
+        uint32_t entryIDs[4][TARIFF_MAX_PIECES];      // par composante
+        size_t   entryCount[4];
+        CommodityTariff::Structs::TariffComponentStruct::Type components[4];
+        CommodityTariff::Structs::TariffPeriodStruct::Type periods[4];
+        uint32_t componentIDs[4];
+    };
+    std::unique_ptr<work_t> w(new (std::nothrow) work_t());
+    if (!w) return ESP_ERR_NO_MEM;
 
     bool held;
     if (!stack_lock(&held)) return ESP_FAIL;
@@ -2348,36 +2386,27 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         }
         bool piece0_is_hc = hc_now ^ ((k % 2) == 1);
 
-        // n+1 DayEntries (n = count bascules), alternant HC/HP a partir du
-        // morceau 0. IDs tires du contenu (tariff_ids.h), croissants avec
-        // l'heure ; ceux des morceaux HC et HP collectes a part pour les 2
-        // TariffPeriods.
-        const int n = count + 1;
-        DayEntryStruct::Type entries[9];
-        uint32_t allEntryIDs[9];
-        uint32_t hcEntryIDs[9], hpEntryIDs[9];
-        int hcCount = 0, hpCount = 0;
-        int outCount = 0;
-        for (int i = 0; i < n; i++) {
-            uint16_t start = (i == 0) ? 0 : (uint16_t)utc_transitions[i - 1];
-            uint16_t end = (i < count) ? (uint16_t)utc_transitions[i] : 1440;
-            // Morceau de duree nulle (bascule tombant exactement sur minuit
-            // UTC, ex. HC a 1h locale l'hiver) : le SDK l'ignore deja pour
-            // CurrentDayEntry, mais le publier donnerait une plage [t, t)
-            // vide a un controleur qui affiche le calendrier (revue PR #142).
-            // On le saute sans toucher a la parite i/2, qui reste basee sur
-            // la position dans la journee et garde donc l'alternance HC/HP
-            // correcte pour les morceaux suivants.
-            if (end == start) continue;
-            entries[outCount].dayEntryID = tariff_day_entry_id(start, end - start,
-                                                               CommodityTariffConsts::kFullWeekMask);
-            entries[outCount].startTime = start;
-            entries[outCount].duration = chip::MakeOptional<uint16_t>(end - start);
-            allEntryIDs[outCount] = entries[outCount].dayEntryID;
-            bool is_hc = piece0_is_hc ^ ((i % 2) == 1);
-            if (is_hc) hcEntryIDs[hcCount++] = entries[outCount].dayEntryID;
-            else hpEntryIDs[hpCount++] = entries[outCount].dayEntryID;
-            outCount++;
+        // Manoeuvres du contact sec, dans le meme repere UTC
+        int16_t utc_contact[TARIFF_MAX_CONTACT];
+        for (int i = 0; i < contact_count; i++) {
+            long t = ((long)contact_min[i] - utc_offset_min) % 1440;
+            if (t < 0) t += 1440;
+            utc_contact[i] = (int16_t)t;
+        }
+
+        // Creneaux HC/HP, coupes aussi aux manoeuvres du contact : le contact
+        // peut ne se fermer que pendant une partie des heures creuses. Une
+        // DayEntry par creneau, IDs tires du contenu (tariff_ids.h), croissants
+        // avec l'heure.
+        const int outCount = tariff_cut_day(utc_transitions, count, piece0_is_hc,
+                                            utc_contact, contact_closed, contact_count, w->pieces);
+        for (int i = 0; i < outCount; i++) {
+            w->entries[i].dayEntryID = tariff_day_entry_id(w->pieces[i].start,
+                                                           w->pieces[i].end - w->pieces[i].start,
+                                                           CommodityTariffConsts::kFullWeekMask);
+            w->entries[i].startTime = w->pieces[i].start;
+            w->entries[i].duration = chip::MakeOptional<uint16_t>(w->pieces[i].end - w->pieces[i].start);
+            w->allEntryIDs[i] = w->entries[i].dayEntryID;
         }
 
         // 2 TariffComponents (prix HC/HP, feature Pricing uniquement).
@@ -2399,37 +2428,65 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         if (hc_price > 0) hcPriceVal.SetNonNull(hcPriceStruct); else hcPriceVal.SetNull();
         if (hp_price > 0) hpPriceVal.SetNonNull(hpPriceStruct); else hpPriceVal.SetNull();
 
-        TariffComponentStruct::Type components[2];
-        components[0].price = chip::MakeOptional(hcPriceVal);
-        components[0].threshold.SetNull();
-        components[0].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
-            chip::CharSpan::fromCharString("Heures Creuses")));
-        components[1].price = chip::MakeOptional(hpPriceVal);
-        components[1].threshold.SetNull();
-        components[1].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
-            chip::CharSpan::fromCharString("Heures Pleines")));
-
-        // 2 TariffPeriods (lien DayEntries <-> TariffComponent).
-        // Identifiants calcules une fois les composantes remplies.
-        uint32_t hcComponentId = tariff_component_content_id(components[0], hcEntryIDs, (size_t)hcCount, false);
-        uint32_t hpComponentId = tariff_component_content_id(components[1], hpEntryIDs, (size_t)hpCount, true);
-        components[0].tariffComponentID = hcComponentId;
-        components[1].tariffComponentID = hpComponentId;
-        TariffPeriodStruct::Type periods[2];
-        periods[0].label.SetNonNull(chip::CharSpan::fromCharString("Heures Creuses"));
-        periods[0].dayEntryIDs = chip::app::DataModel::List<const uint32_t>(hcEntryIDs, (size_t)hcCount);
-        periods[0].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(&hcComponentId, 1);
-        periods[1].label.SetNonNull(chip::CharSpan::fromCharString("Heures Pleines"));
-        periods[1].dayEntryIDs = chip::app::DataModel::List<const uint32_t>(hpEntryIDs, (size_t)hpCount);
-        periods[1].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(&hpComponentId, 1);
+        // Une composante et une TariffPeriod par combinaison presente : HC ou HP,
+        // contact sec ouvert ou ferme (AuxiliaryLoad, issue #179). Etat prevu
+        // par le compteur (PJOURF+1) ; inconnu, le champ est omis (None
+        // voudrait dire "aucun etat requis"). IDs tires du contenu (#180), HC
+        // avant HP. Deux composantes du meme tarif sont rangees par ID :
+        // GetListEntryById() du SDK s'arrete au premier ID plus grand.
+        int nComp = 0;
+        int tariffComps[2] = { 0, 0 };                // HC, HP
+        for (int t = 0; t < 2; t++) {
+            const bool hc = (t == 0);
+            const int base = nComp;
+            for (int8_t state = -1; state <= 1; state++) {
+                size_t nIds = 0;
+                for (int i = 0; i < outCount; i++) {
+                    if (w->pieces[i].hc == hc && w->pieces[i].contact == state)
+                        w->entryIDs[nComp][nIds++] = w->entries[i].dayEntryID;
+                }
+                if (nIds == 0) continue;
+                w->entryCount[nComp] = nIds;
+                auto &c = w->components[nComp];
+                c.price = chip::MakeOptional(hc ? hcPriceVal : hpPriceVal);
+                c.threshold.SetNull();
+                c.label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
+                    chip::CharSpan::fromCharString(hc ? "Heures Creuses" : "Heures Pleines")));
+                if (state >= 0) {
+                    AuxiliaryLoadSwitchSettingsStruct::Type aux;
+                    aux.number = 1;
+                    aux.requiredState = state ? CommodityTariff::AuxiliaryLoadSettingEnum::kOn
+                                              : CommodityTariff::AuxiliaryLoadSettingEnum::kOff;
+                    c.auxiliaryLoad = chip::MakeOptional(aux);
+                }
+                c.tariffComponentID = tariff_component_content_id(c, w->entryIDs[nComp], nIds, !hc);
+                nComp++;
+            }
+            tariffComps[t] = nComp - base;            // 2 au plus : l'inconnu exclut les deux autres
+            if (tariffComps[t] == 2) {
+                auto &a = w->components[base], &b = w->components[base + 1];
+                if (a.tariffComponentID == b.tariffComponentID) b.tariffComponentID ^= 1;    // collision
+                if (a.tariffComponentID > b.tariffComponentID) {
+                    std::swap(a, b);
+                    std::swap(w->entryIDs[base], w->entryIDs[base + 1]);
+                    std::swap(w->entryCount[base], w->entryCount[base + 1]);
+                }
+            }
+        }
+        for (int i = 0; i < nComp; i++) {
+            w->componentIDs[i] = w->components[i].tariffComponentID;
+            w->periods[i].label = w->components[i].label.Value();
+            w->periods[i].dayEntryIDs = chip::app::DataModel::List<const uint32_t>(w->entryIDs[i], w->entryCount[i]);
+            w->periods[i].tariffComponentIDs = chip::app::DataModel::List<const uint32_t>(&w->componentIDs[i], 1);
+        }
 
         // 1 DayPattern (tous les jours), 1 CalendarPeriod (sans date de debut).
         uint32_t patternId = tariff_day_pattern_id(CommodityTariffConsts::kFullWeekMask,
-                                                   allEntryIDs, (size_t)outCount);
+                                                   w->allEntryIDs, (size_t)outCount);
         DayPatternStruct::Type pattern;
         pattern.dayPatternID = patternId;
         pattern.daysOfWeek = chip::BitMask<CommodityTariff::DayPatternDayOfWeekBitmap>(CommodityTariffConsts::kFullWeekMask);
-        pattern.dayEntryIDs = chip::app::DataModel::List<const uint32_t>(allEntryIDs, (size_t)outCount);
+        pattern.dayEntryIDs = chip::app::DataModel::List<const uint32_t>(w->allEntryIDs, (size_t)outCount);
 
         if (now < 1577836800 /* 2020-01-01 */) {     // heure pas encore synchronisee
             ret = ESP_ERR_INVALID_STATE;
@@ -2475,7 +2532,7 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         note_err(commit_tariff_attr(*delegate, Delegate::kStartDate, startDateVal));
 
         chip::app::DataModel::Nullable<chip::app::DataModel::List<DayEntryStruct::Type>> entriesVal;
-        entriesVal.SetNonNull(chip::app::DataModel::List<DayEntryStruct::Type>(entries, (size_t)outCount));
+        entriesVal.SetNonNull(chip::app::DataModel::List<DayEntryStruct::Type>(w->entries, (size_t)outCount));
         note_err(commit_tariff_attr(*delegate, Delegate::kDayEntries, entriesVal));
 
         chip::app::DataModel::Nullable<chip::app::DataModel::List<DayPatternStruct::Type>> patternsVal;
@@ -2487,11 +2544,11 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         note_err(commit_tariff_attr(*delegate, Delegate::kCalendarPeriods, periodsCalVal));
 
         chip::app::DataModel::Nullable<chip::app::DataModel::List<TariffComponentStruct::Type>> componentsVal;
-        componentsVal.SetNonNull(chip::app::DataModel::List<TariffComponentStruct::Type>(components, 2));
+        componentsVal.SetNonNull(chip::app::DataModel::List<TariffComponentStruct::Type>(w->components, (size_t)nComp));
         note_err(commit_tariff_attr(*delegate, Delegate::kTariffComponents, componentsVal));
 
         chip::app::DataModel::Nullable<chip::app::DataModel::List<TariffPeriodStruct::Type>> tariffPeriodsVal;
-        tariffPeriodsVal.SetNonNull(chip::app::DataModel::List<TariffPeriodStruct::Type>(periods, 2));
+        tariffPeriodsVal.SetNonNull(chip::app::DataModel::List<TariffPeriodStruct::Type>(w->periods, (size_t)nComp));
         note_err(commit_tariff_attr(*delegate, Delegate::kTariffPeriods, tariffPeriodsVal));
 
         if (tariff_err != CHIP_NO_ERROR) ret = ESP_FAIL;
@@ -2508,7 +2565,10 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         };
         delegate->CommitUpdate(ids, sizeof(ids) / sizeof(ids[0]));
         // Commodity Metering designe les memes composantes
-        if (ret == ESP_OK) linky_set_tariff_ids(endpoint_id, hcComponentId, hpComponentId);
+        if (ret == ESP_OK) {
+            linky_set_tariff_ids(endpoint_id, w->componentIDs, tariffComps[0],
+                                 w->componentIDs + tariffComps[0], tariffComps[1]);
+        }
     }
 
 out:

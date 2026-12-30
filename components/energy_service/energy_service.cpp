@@ -16,6 +16,7 @@
 #include "energy_service.h"
 #include "energy_archive.h"
 #include "power_stats.h"
+#include "linky_contact.h"
 #include "energy_internal.h"
 #include "energy_history.h"
 #include "device_data.h"
@@ -269,6 +270,7 @@ static bool mode_is_histo(int mode)     { return mode == 0 || mode == 2; }
 
 #define NTARF_ZL_MAX       4
 #define NTARF_READ_MS      2000
+#define STGE_READ_MS       4000
 #define NTARF_RETRY_MS     3000
 
 typedef struct {
@@ -315,7 +317,11 @@ void energy_tariff_label_received(uint64_t ieee)
         changed = true;
     }
     portEXIT_CRITICAL(&s_nt_mux);
-    if (changed) poll_engine_read_later(ieee, 0xFF66, 513, NTARF_READ_MS);
+    if (changed) {
+        poll_engine_read_later(ieee, 0xFF66, 513, NTARF_READ_MS);
+        // STGE, lu toutes les 10 min sinon : debut ou fin d'une pointe mobile (#179)
+        poll_engine_read_later(ieee, 0xFF66, 0x0217, STGE_READ_MS);
+    }
 }
 
 void energy_tariff_ntarf_received(uint64_t ieee, int ntarf)
@@ -2486,6 +2492,8 @@ void energy_service_minute_tick(void)
     if (!s_pw || !ntp_sync_is_synced()) return;
     roles_t r = get_roles();
     if (!r.zl) return;
+    // Contact sec : PJOURF+1 n'existe qu'en TIC standard (#179)
+    if (!mode_is_histo(linky_mode(r.zl)) && tariff_family(r.zl) == 1) linky_contact_minute_tick(r.zl);
     if (!s_pw_ieee) {
         // Pas de pw24.bin (premiere mise en route, LiXee-Box mise a jour) : reprise unique
         s_pw_ieee = r.zl;
@@ -2893,6 +2901,17 @@ int energy_tariff_periods(uint16_t *out, int max)
     int k = 0;
     for (; k < n && k < max; k++) out[k] = src[k];
     return k;
+}
+
+bool energy_tariff_contact_today(linky_contact_day_t *out)
+{
+    roles_t r = get_roles();
+    if (!r.zl || mode_is_histo(linky_mode(r.zl))) return false;
+    // Une pointe mobile remplace le profil du jour, que PJOURF+1 ignore : le
+    // contact peut alors etre ferme quand le profil le dit ouvert
+    int64_t stge;
+    if (!dd_stge(r.zl, &stge) || linky_contact_peak_active((uint32_t)stge)) return false;
+    return linky_contact_today(r.zl, out);
 }
 
 bool energy_tariff_is_hchp(void)
