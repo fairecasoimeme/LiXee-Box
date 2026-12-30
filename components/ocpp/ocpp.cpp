@@ -1165,7 +1165,11 @@ esp_err_t ocpp_do(const char *action, const char *id, const char *name, const ch
         for (int i = 0; i < MAX_BLOCKED; i++) {
             if (!s_blocked[i][0]) { strlcpy(s_blocked[i], c->id, sizeof(s_blocked[0])); break; }
         }
-        if (!c->approved) c->used = false;
+        if (!c->approved) {
+            // Deja connectee : liaison coupee, sinon elle restait ouverte, sans reponse
+            if (c->fd >= 0) drop_locked(c, "borne refusee");
+            c->used = false;
+        }
         save_locked();
         unlock();
         strlcpy(msg, "Borne refusée", len);

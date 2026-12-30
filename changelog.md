@@ -30,6 +30,7 @@
 - **Puissance divisée par 256 en MQTT (#182)** : la puissance instantanée (0702/0x0400) des NodOn SIN-4-FP-21, et de tout appareil qui l'envoie sur 24 bits, est juste en MQTT. L'interface, l'API, l'historique et Matter n'étaient pas touchés
 
 ### Bornes OCPP
+- **Borne refusée** : refuser une borne en attente coupe aussitôt sa connexion. Avant, elle restait ouverte sans réponse jusqu'à ce que la borne se déconnecte
 - **Courant et circuit** (Régler, dans la page Bornes) : calibre du disjoncteur de la borne, courant min et max. Le curseur, les règles et les assistants IA restent entre le min et le max (6 et 32 A par défaut) ; 0 A (pause) reste possible
 - **Délestage pendant une pause** : un palier de délestage ne dépasse plus la limite réglée sur la borne. Avant, une charge en pause (0 A) reprenait au courant du palier (6 A par exemple), car le profil de délestage l'emporte sur la limite ; il est recalculé dès que la limite change
 - **Compilation avec ESP-IDF 5.5.5 (#205)** : les bornes s'enregistrent de nouveau dans un firmware compilé avec cette version (le projet reste en 5.5.2)
