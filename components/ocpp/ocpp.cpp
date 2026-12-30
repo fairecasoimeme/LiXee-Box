@@ -567,6 +567,17 @@ static bool active(void)
     return s_enabled && ip_devices_enabled();
 }
 
+// Connexion terminee : etat remis a zero, borne non approuvee oubliee
+static void lost_locked(cp_t *c, const char *why)
+{
+    ESP_LOGW(TAG, "%s : %s", c->id, why);
+    c->fd = -1;
+    c->status_code = ST_DISCONNECTED;
+    c->has_power = false;
+    mark(c);
+    if (!c->approved) c->used = false;
+}
+
 // Connexion de la borne coupee par la box
 static void drop_locked(cp_t *c, const char *why)
 {
@@ -596,7 +607,16 @@ static bool auth_ok(const cp_t *c, const char *auth)
 
 bool ocpp_ws_open(void *hd, int fd, const char *cpid, const char *ip, const char *auth, char *why, size_t len)
 {
-    if (!s_mx || !active()) { strlcpy(why, "module OCPP arrete", len); return false; }
+    if (!s_mx) { strlcpy(why, "module OCPP arrete", len); return false; }
+    // Numero de socket reutilise : l'ancienne liaison est finie, meme si la
+    // tache ne l'a pas encore vue. A faire avant tout controle : sinon by_fd()
+    // rendrait l'ancienne borne pour les trames de la nouvelle, qui heriterait
+    // de son approbation. Pas de s_close() ici : il fermerait la nouvelle.
+    lock();
+    cp_t *old = by_fd(fd);
+    if (old) lost_locked(old, "liaison perdue (socket reutilise)");
+    unlock();
+    if (!active()) { strlcpy(why, "module OCPP arrete", len); return false; }
     if (!valid_id(cpid)) { strlcpy(why, "identifiant invalide", len); return false; }
     lock();
     bool ok = false;
@@ -681,15 +701,7 @@ void ocpp_ws_closed(int fd)
     if (!s_mx) return;
     lock();
     cp_t *c = by_fd(fd);
-    if (c) {
-        c->fd = -1;
-        c->status_code = ST_DISCONNECTED;
-        c->has_power = false;
-        mark(c);
-        ESP_LOGW(TAG, "%s deconnectee", c->id);
-        // Borne non approuvee et partie : oubliee
-        if (!c->approved) c->used = false;
-    }
+    if (c) lost_locked(c, "deconnectee");
     unlock();
 }
 
@@ -811,12 +823,7 @@ static void ocpp_task(void *arg)
                 continue;
             }
             if (s_alive && !s_alive(c->hd, c->fd)) {
-                ESP_LOGW(TAG, "%s : liaison perdue", c->id);
-                c->fd = -1;
-                c->status_code = ST_DISCONNECTED;
-                c->has_power = false;
-                mark(c);
-                if (!c->approved) c->used = false;
+                lost_locked(c, "liaison perdue");
                 continue;
             }
             // Borne approuvee connectee : cadence des mesures, etat demande
