@@ -702,6 +702,12 @@ esp_err_t matter_bridge_update_bridged_identity(int endpoint_id, const char *ven
 // Metering (index par tarif). Valeurs : linky_apply().
 static void add_linky_clusters(endpoint_t *ep)
 {
+    // Identify : obligatoire (Electrical Utility Meter herite de Meter Reference
+    // Point), mais electrical_utility_meter::add() ne le cree pas (issue #170).
+    // IdentifyType None par defaut : le ZLinky n'a rien pour se signaler.
+    cluster::identify::config_t id_cfg;
+    cluster::identify::create(ep, &id_cfg, CLUSTER_FLAG_SERVER);
+
     endpoint::electrical_utility_meter::config_t um_cfg;
     endpoint::electrical_utility_meter::add(ep, &um_cfg);
     cluster_t *mi = cluster::get(ep, MeterIdentification::Id);
