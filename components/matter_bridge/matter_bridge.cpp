@@ -949,7 +949,8 @@ static void add_tariff_clusters(endpoint_t *ep, uint32_t caps)
         // une fois l'endpoint actif, pour pouvoir la retrouver et la nourrir
         // depuis matter_bridge_report_tariff_calendar().
         cluster::commodity_tariff::config_t ctariff_cfg;
-        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id();
+        ctariff_cfg.feature_flags = cluster::commodity_tariff::feature::pricing::get_id() |
+                                    cluster::commodity_tariff::feature::power_threshold::get_id();
         cluster::commodity_tariff::create(ep, &ctariff_cfg, CLUSTER_FLAG_SERVER);
     }
     if (caps & MCAP_GRID_CONDITIONS) {
@@ -1634,8 +1635,8 @@ bool matter_bridge_evse_take_expired(int endpoint_id)
 // ============================================================================
 
 // Meme regle que price_endpoint_init ci-dessus (verrou tenu, endpoint deja
-// actif). Seule la feature Pricing est activee (prix HC/HP saisis par
-// l'utilisateur, comme pour CommodityPrice) ; le FeatureMap de l'Instance
+// actif). Features : Pricing (prix HC/HP saisis par l'utilisateur, comme pour
+// CommodityPrice) et PowerThreshold (puissance souscrite) ; le FeatureMap de l'Instance
 // doit correspondre a celui donne a cluster::commodity_tariff::create()
 // (ctariff_cfg.feature_flags, voir add_profile_clusters).
 static void tariff_endpoint_init(uint16_t ep_id)
@@ -1648,7 +1649,8 @@ static void tariff_endpoint_init(uint16_t ep_id)
 
     LinkyTariffDelegate *delegate = new LinkyTariffDelegate();
     chip::BitMask<CommodityTariff::Feature, uint32_t> features(
-        static_cast<uint32_t>(CommodityTariff::Feature::kPricing));
+        static_cast<uint32_t>(CommodityTariff::Feature::kPricing) |
+        static_cast<uint32_t>(CommodityTariff::Feature::kPowerThreshold));
     CommodityTariff::Instance *inst = new CommodityTariff::Instance(
         (chip::EndpointId)ep_id, *delegate, features);
     if (inst->Init() != CHIP_NO_ERROR) {
@@ -1850,6 +1852,24 @@ static bool dd_hex_num(uint64_t ieee, uint16_t cl, uint16_t at, int64_t *out)
     return true;
 }
 
+// Puissance souscrite, comme energy_service : ISOUSC x 200 VA par phase
+// (historique), PREF en kVA (standard, a defaut 0B01/13)
+static bool linky_is_histo(int64_t mode) { return mode == 0 || mode == 2; }
+
+int64_t matter_bridge_linky_subscribed_va(uint64_t ieee)
+{
+    int64_t mode = -1, v = 0;
+    dd_hex_num(ieee, 0xFF66, 0x0300, &mode);
+    bool tri = (mode == 2 || mode == 3 || mode == 7);
+    if (linky_is_histo(mode)) {
+        return dd_hex_num(ieee, 0x0B01, 13, &v) && v > 0 ? v * 200 * (tri ? 3 : 1) : 0;
+    }
+    if ((dd_hex_num(ieee, 0x0B01, 14, &v) && v > 0) || (dd_hex_num(ieee, 0x0B01, 13, &v) && v > 0)) {
+        return v * 1000;
+    }
+    return 0;
+}
+
 // Lu hors du verrou de la pile : device_data a son propre verrou.
 static void linky_read_info(uint64_t ieee, linky_info_t *li)
 {
@@ -1873,21 +1893,11 @@ static void linky_read_info(uint64_t ieee, linky_info_t *li)
         li->has_serial = li->serial[0] != '\0';
     }
 
-    // Puissance souscrite, comme energy_service : ISOUSC x 200 VA par phase
-    // (historique), PREF en kVA (standard, a defaut 0B01/13)
-    int64_t mode = -1, v = 0;
+    int64_t mode = -1;
     dd_hex_num(ieee, 0xFF66, 0x0300, &mode);
-    li->histo = (mode == 0 || mode == 2);
-    bool tri  = (mode == 2 || mode == 3 || mode == 7);
-    if (li->histo) {
-        if (dd_hex_num(ieee, 0x0B01, 13, &v) && v > 0) {
-            li->has_power = true;
-            li->power_va  = v * 200 * (tri ? 3 : 1);
-        }
-    } else if ((dd_hex_num(ieee, 0x0B01, 14, &v) && v > 0) || (dd_hex_num(ieee, 0x0B01, 13, &v) && v > 0)) {
-        li->has_power = true;
-        li->power_va  = v * 1000;
-    }
+    li->histo     = linky_is_histo(mode);
+    li->power_va  = matter_bridge_linky_subscribed_va(ieee);
+    li->has_power = li->power_va > 0;
 }
 
 // MeteredQuantity : index connus, sous les identifiants de ls->tier_ids.
@@ -2280,12 +2290,17 @@ static uint32_t tariff_component_content_id(const CommodityTariff::Structs::Tari
         h = tariff_hash_u32(h, c.auxiliaryLoad.Value().number);
         h = tariff_hash_u32(h, (uint32_t)c.auxiliaryLoad.Value().requiredState);
     }
+    if (c.powerThreshold.HasValue()) {
+        // Source toujours Contract : seule la valeur (mVA) distingue
+        h = tariff_hash_u32(h, 4);
+        h = add64(h, c.powerThreshold.Value().apparentPowerThreshold.ValueOr(0));
+    }
     return tariff_component_id(tariff_hash_ids(h, entry_ids, count), is_hp);
 }
 
 esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *transitions,
                                                int count, double hc_price, double hp_price,
-                                               bool hc_now)
+                                               bool hc_now, int64_t subscribed_va)
 {
     if (!s_matter_started) return ESP_ERR_INVALID_STATE;
     if (count < 2 || (count & 1) || count > 8) {       // tableaux locaux fixes a 9 (= PS_MAX_TRANSITIONS + 1)
@@ -2380,7 +2395,7 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
             outCount++;
         }
 
-        // 2 TariffComponents (prix HC/HP, feature Pricing uniquement).
+        // 2 TariffComponents (HC et HP).
         Globals::Structs::CurrencyStruct::Type eur;
         eur.currency = 978;      // EUR (ISO 4217), meme regle que CommodityPrice
         eur.decimalPoints = 4;
@@ -2408,6 +2423,15 @@ esp_err_t matter_bridge_report_tariff_calendar(int endpoint_id, const int16_t *t
         components[1].threshold.SetNull();
         components[1].label = chip::MakeOptional(chip::app::DataModel::MakeNullable(
             chip::CharSpan::fromCharString("Heures Pleines")));
+
+        // Puissance souscrite (feature PowerThreshold) : la meme en HC et en
+        // HP. Inconnue : champ omis, le SDK refuse un seuil nul.
+        if (subscribed_va > 0) {
+            Globals::Structs::PowerThresholdStruct::Type threshold;
+            threshold.apparentPowerThreshold.SetValue(subscribed_va * 1000);   // VA -> mVA
+            threshold.powerThresholdSource.SetNonNull(Globals::PowerThresholdSourceEnum::kContract);
+            for (auto &c : components) c.powerThreshold = chip::MakeOptional(threshold);
+        }
 
         // 2 TariffPeriods (lien DayEntries <-> TariffComponent).
         // Identifiants calcules une fois les composantes remplies.
