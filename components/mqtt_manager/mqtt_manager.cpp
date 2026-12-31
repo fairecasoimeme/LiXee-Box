@@ -542,6 +542,9 @@ static void add_ha_device(cJSON *root, const zigate_device_t *dev, const char *i
     cJSON_AddStringToObject(d, "name", dev->alias[0] ? dev->alias : name);
     cJSON_AddStringToObject(d, "model", dev->model[0] ? dev->model : "Zigbee");
     cJSON_AddStringToObject(d, "manufacturer", dev->manufacturer[0] ? dev->manufacturer : "LiXee");
+    // Piece choisie sur la box : Home Assistant y range l'appareil a sa creation
+    const device_data_t *dd = device_data_find(dev->ieee_addr);
+    if (dd && dd->info.room[0]) cJSON_AddStringToObject(d, "suggested_area", dd->info.room);
     cJSON *ids = cJSON_AddArrayToObject(d, "identifiers");
     if (ids) cJSON_AddItemToArray(ids, cJSON_CreateString(ident));
 }

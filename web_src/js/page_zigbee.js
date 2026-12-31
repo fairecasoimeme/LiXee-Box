@@ -222,6 +222,17 @@
     return fmtAgo(d.ago);
   }
 
+  // Champ Piece, avec les pieces deja saisies en suggestion
+  function roomInput(id, value) {
+    return '<input type="text" class="form-control" id="' + id + '" maxlength="32" list="' + id + '-list" autocomplete="off" ' +
+      'placeholder="ex. Salon" value="' + esc(value || '') + '"><datalist id="' + id + '-list"></datalist>';
+  }
+  function roomSuggest(id) {
+    $.getJSON('/api/zigbee/rooms').done(function(rooms) {
+      $('#' + id + '-list').html((rooms || []).map(function(r) { return '<option value="' + esc(r) + '"></option>'; }).join(''));
+    });
+  }
+
   function devName(d) { return d.alias || d.model || d.ieee; }
 
   // Fiche de l'appareil, Zigbee ou LoRa (configDevice?id= de la LiXee-Box)
@@ -712,7 +723,9 @@
             '<div class="zb-head p-0" style="flex:1;min-width:240px;">' + devIcon(d) +
               '<div><div id="zb-title" class="h4 mb-0">' + title +
                 ' <button class="btn btn-sm btn-link text-muted" id="zb-edit" title="Modifier le nom">&#9998;</button></div>' +
-              '<div class="text-muted small">' + (d.ip ? 'Identifiant' : 'MAC') + ' : ' + esc(d.ieee) + '</div></div>' +
+              '<div class="text-muted small">' + (d.ip ? 'Identifiant' : 'MAC') + ' : ' + esc(d.ieee) + '</div>' +
+              '<div id="zb-room" class="text-muted small">Pi\u00e8ce : ' + (esc(d.room || '') || 'aucune') +
+                ' <button class="btn btn-sm btn-link text-muted p-0" id="zb-room-edit" title="Modifier la pi\u00e8ce">&#9998;</button></div></div>' +
               '<span class="zb-radio ms-2" id="zb-radio">' + radioIcon(d.radio, d) + '</span></div>' +
             '<div class="d-flex flex-wrap gap-2">' +
               // Appareil IP ou LoRa : ni lecture Basic, ni bind/reporting, ni
@@ -878,6 +891,25 @@
         cur.alias = alias;
         render(cur);
         A.showAlert('Nom enregistr\u00e9');
+      }).fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); });
+    });
+    $c.on('click.zbdev', '#zb-room-edit', function() {
+      $('#zb-room').html('<div class="input-group input-group-sm mt-1" style="max-width:320px;">' + roomInput('zb-room-in', cur && cur.room) +
+        '<button class="btn btn-success" id="zb-room-save">&#10003;</button><button class="btn btn-secondary" id="zb-room-cancel">&#10005;</button></div>');
+      roomSuggest('zb-room-in');
+      $('#zb-room-in').focus().select();
+    });
+    $c.on('keydown.zbdev', '#zb-room-in', function(e) {
+      if (e.key === 'Enter') { e.preventDefault(); $('#zb-room-save').click(); }
+      if (e.key === 'Escape') { e.preventDefault(); $('#zb-room-cancel').click(); }
+    });
+    $c.on('click.zbdev', '#zb-room-cancel', function() { render(cur); });
+    $c.on('click.zbdev', '#zb-room-save', function() {
+      var room = $.trim($('#zb-room-in').val());
+      post('/api/zigbee/room', { ieee: ieee, room: room }).done(function() {
+        cur.room = room;
+        render(cur);
+        A.showAlert('Pi\u00e8ce enregistr\u00e9e');
       }).fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); });
     });
     $c.on('click.zbdev', '#zb-refresh', function() {
@@ -1945,8 +1977,10 @@
           '</div></div>' +
         '<div class="mb-3"><label class="form-label" for="zb-as-alias">Nom de l\'appareil</label>' +
           '<input type="text" class="form-control" id="zb-as-alias" maxlength="32" placeholder="ex. Prise salon" value="' + esc(j.alias || '') + '"></div>' +
+        '<div class="mb-3"><label class="form-label" for="zb-as-room">Pi\u00e8ce (facultatif)</label>' + roomInput('zb-as-room', '') + '</div>' +
         '<button class="btn btn-primary" id="zb-as-save">Enregistrer</button> ' +
         '<button class="btn btn-outline-primary" id="zb-as-again">Ajouter un autre appareil</button>');
+      roomSuggest('zb-as-room');
       // Le modele et le template arrivent quelques secondes apres l'annonce
       if (!known || (!j.tmpl && elapsed <= 15)) startTimer(waitModel); else stopTimer();
     }
@@ -1956,9 +1990,10 @@
         var j = c.lastJoin || {};
         if (!joined || j.ieee !== joined.ieee) return;
         if (j.model !== joined.model || j.tmpl !== joined.tmpl || (Date.now() - waitStart) / 1000 > 15) {
-          var typed = $('#zb-as-alias').val();
+          var typed = $('#zb-as-alias').val(), room = $('#zb-as-room').val();
           step3(c);
           if (typed) $('#zb-as-alias').val(typed);
+          if (room) $('#zb-as-room').val(room);
         }
       });
     }
@@ -1998,8 +2033,13 @@
       var ieee = joined && joined.ieee;
       if (!ieee) return;
       var go = function() { window.location.hash = '#device?ieee=' + ieee; };
-      if (!alias) { go(); return; }
-      post('/api/zigbee/alias', { ieee: ieee, alias: alias }).done(function() {
+      var room = $.trim($('#zb-as-room').val());
+      if (!alias && !room) { go(); return; }
+      // L'un apres l'autre : le nom, puis la piece
+      var named = alias ? post('/api/zigbee/alias', { ieee: ieee, alias: alias }) : $.Deferred().resolve().promise();
+      named.then(function() {
+        return room ? post('/api/zigbee/room', { ieee: ieee, room: room }) : null;
+      }).done(function() {
         A.showAlert('Appareil enregistr\u00e9');
         go();
       }).fail(function(xhr) { A.showAlert(esc(errMsg(xhr)), 'danger'); });

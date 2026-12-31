@@ -12,6 +12,7 @@
 // GET  /api/zigbee/cards                   fiches : etats visibles formates, actions
 // GET  /api/zigbee/values?since=S          valeurs formatees modifiees depuis S
 // GET  /api/zigbee/device?ieee=X           fiche detaillee (tous les etats, valeurs brutes)
+// GET  /api/zigbee/rooms                   pieces deja saisies, sans doublon
 // GET  /api/zigbee/read_value?ieee=X&cluster=C&attr=A   valeur stockee d'un attribut
 // GET  /api/zigbee/coordinator             etat de la ZiGate, appairage en cours
 // GET  /api/zigbee/console?since=N&max=M   lignes de la console des trames
@@ -23,6 +24,7 @@
 // POST /api/zigbee/configure   {ieee}  renvoie bind et reporting du template
 // POST /api/zigbee/rediscover  {ieee}  relit endpoints et descripteurs (DeviceId, profil, clusters)
 // POST /api/zigbee/alias       {ieee, alias}
+// POST /api/zigbee/room        {ieee, room}   piece de l'appareil ("" : aucune)
 // POST /api/zigbee/delete      {ieee}  (alias historique : /api/zigbee/remove)
 // POST /api/zigbee/discover    {ieee}  decouverte Home Assistant
 // POST /api/zigbee/permit_join {duration}
@@ -505,6 +507,8 @@ static void write_device_header(jw_t *w, const zigate_device_t *d)
     jw_kstr(w, "manufacturer", d->manufacturer);
     jw_kstr(w, "model", d->model);
     jw_kstr(w, "alias", d->alias);
+    const device_data_t *rd = device_data_find(d->ieee_addr);
+    jw_kstr(w, "room", rd ? rd->info.room : "");
     jw_kbool(w, "active", d->active);
     jw_kint(w, "lqi", d->lqi);
     jw_kint(w, "matterEndpoint", d->matter_endpoint);
@@ -726,6 +730,7 @@ static esp_err_t get_cards(httpd_req_t *req)
         jw_obj(&w);
         jw_kieee(&w, "ieee", dd->ieee_addr);
         jw_kstr(&w, "alias", dd->info.alias);
+        jw_kstr(&w, "room", dd->info.room);
         jw_kstr(&w, "model", ip ? ipi.model : le.model);
         jw_kint(&w, "deviceId", ip ? 0 : atoi(le.device_id));
         jw_kbool(&w, "lora", !ip);
@@ -751,6 +756,25 @@ static esp_err_t get_cards(httpd_req_t *req)
     }
     jw_arr_end(&w);
     jw_obj_end(&w);
+    return jw_send(req, &w);
+}
+
+/** Pieces deja saisies, sans doublon : suggestions du champ Piece. */
+static esp_err_t get_rooms(httpd_req_t *req)
+{
+    jw_t w = {};
+    jw_arr(&w);
+    for (int i = 0; i < DEVDATA_MAX_DEVICES && !w.err; i++) {
+        const device_data_t *dd = device_data_get_by_index(i);
+        if (!dd || !dd->ieee_addr || !dd->info.room[0]) continue;
+        bool seen = false;
+        for (int k = 0; k < i && !seen; k++) {
+            const device_data_t *o = device_data_get_by_index(k);
+            seen = o && o->ieee_addr && !strcmp(o->info.room, dd->info.room);
+        }
+        if (!seen) jw_vstr(&w, dd->info.room);
+    }
+    jw_arr_end(&w);
     return jw_send(req, &w);
 }
 
@@ -932,6 +956,7 @@ static esp_err_t get_lora_device(httpd_req_t *req, uint64_t ieee, int slot)
     jw_kbool(&w, "lora", true);
     jw_kint(&w, "slot", slot);
     jw_kstr(&w, "alias", dd ? dd->info.alias : "");
+    jw_kstr(&w, "room", dd ? dd->info.room : "");
     jw_kstr(&w, "manufacturer", "LiXee");
     jw_kstr(&w, "model", e.model);
     jw_kint(&w, "deviceId", atoi(e.device_id));
@@ -998,6 +1023,7 @@ static esp_err_t get_ip_device(httpd_req_t *req, uint64_t ieee)
     jw_kieee(&w, "ieee", ieee);
     jw_kbool(&w, "ip", true);
     jw_kstr(&w, "alias", dd ? dd->info.alias : "");
+    jw_kstr(&w, "room", dd ? dd->info.room : "");
     jw_kstr(&w, "manufacturer", vendor);
     jw_kstr(&w, "model", model[0] ? model : ipi.model);
     jw_kstr(&w, "template", ipi.model);
@@ -1569,6 +1595,27 @@ static esp_err_t post_rediscover(httpd_req_t *req, cJSON *j)
 }
 
 /**
+ * Copie d'un texte saisi (nom, piece) sans caracteres de controle : il est
+ * affiche dans les pages et publie en MQTT. Un caractere UTF-8 n'est jamais
+ * coupe en fin de chaine.
+ */
+static void clean_label(const char *in, char *clean, size_t len)
+{
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && o + 1 < len; p++) {
+        if (*p >= 0x20) clean[o++] = (char)*p;
+    }
+    clean[o] = '\0';
+    while (o > 0 && ((unsigned char)clean[o - 1] & 0xC0) == 0x80) o--;
+    if (o > 0 && ((unsigned char)clean[o - 1] & 0x80)) {
+        unsigned char lead = (unsigned char)clean[o - 1];
+        size_t need = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : 2;
+        size_t have = strlen(clean) - (o - 1);
+        if (have < need) clean[o - 1] = '\0';
+    }
+}
+
+/**
  * Alias (portage de /setAlias). Accepte aussi un appareil connu de
  * device_data seulement (emetteurs LoRa, page_lora.js), comme l'ancienne
  * route de web_api.
@@ -1584,21 +1631,8 @@ static esp_err_t post_alias(httpd_req_t *req, cJSON *j)
     if (!d && !dd) return send_not_found(req, "Appareil inconnu");
     if (!alias) return send_bad(req, "alias requis");
 
-    // Copie sans caracteres de controle (affiche dans les pages et en MQTT)
     char clean[DEVDATA_ALIAS_LEN];
-    size_t o = 0;
-    for (const unsigned char *p = (const unsigned char *)alias; *p && o + 1 < sizeof(clean); p++) {
-        if (*p >= 0x20) clean[o++] = (char)*p;
-    }
-    clean[o] = '\0';
-    // Ne pas couper un caractere UTF-8 multi-octets en fin de chaine
-    while (o > 0 && ((unsigned char)clean[o - 1] & 0xC0) == 0x80) o--;
-    if (o > 0 && ((unsigned char)clean[o - 1] & 0x80)) {
-        unsigned char lead = (unsigned char)clean[o - 1];
-        size_t need = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : 2;
-        size_t have = strlen(clean) - (o - 1);
-        if (have < need) clean[o - 1] = '\0';
-    }
+    clean_label(alias, clean, sizeof(clean));
 
     esp_err_t err = ESP_OK;
     if (d) {
@@ -1612,6 +1646,36 @@ static esp_err_t post_alias(httpd_req_t *req, cJSON *j)
         if (!d) err = e2;
     }
     if (err != ESP_OK) return send_status(req, "500 Internal Server Error", "Echec d'enregistrement");
+    return send_ok(req);
+}
+
+/**
+ * Piece d'un appareil (Zigbee, LoRa ou IP), "" pour l'effacer. Suggeree a Home
+ * Assistant (MQTT, integration), qui n'en tient compte qu'a l'ajout de
+ * l'appareil. Rangee dans la fiche device_data, commune aux trois familles.
+ */
+static esp_err_t post_room(httpd_req_t *req, cJSON *j)
+{
+    uint64_t ieee = 0;
+    parse_ieee(json_str(j, "ieee"), &ieee);
+    device_data_t *dd = ieee ? device_data_find(ieee) : NULL;
+    // Appareil Zigbee tout juste appaire : la fiche peut ne pas exister encore
+    if (!dd && ieee && zigate_devices_find_by_ieee(ieee)) dd = device_data_get_or_create(ieee);
+    const char *room = json_str(j, "room");
+    if (!dd) return send_not_found(req, "Appareil inconnu");
+    if (!room) return send_bad(req, "room requis");
+
+    while (*room == ' ') room++;
+    char clean[sizeof(dd->info.room)];
+    clean_label(room, clean, sizeof(clean));
+    for (size_t n = strlen(clean); n > 0 && clean[n - 1] == ' '; n--) clean[n - 1] = '\0';
+
+    if (strcmp(dd->info.room, clean) != 0) {
+        strlcpy(dd->info.room, clean, sizeof(dd->info.room));
+        dd->dirty = true;
+        if (device_data_save(ieee) != ESP_OK)
+            return send_status(req, "500 Internal Server Error", "Echec d'enregistrement");
+    }
     return send_ok(req);
 }
 
@@ -2141,6 +2205,7 @@ static esp_err_t zigbee_get_handler(httpd_req_t *req)
     if (!strcmp(r, "devices/full")) return get_devices(req, true);
     if (!strcmp(r, "cards"))        return get_cards(req);
     if (!strcmp(r, "values"))       return get_values(req);
+    if (!strcmp(r, "rooms"))        return get_rooms(req);
     if (!strcmp(r, "device"))       return get_device(req);
     if (!strcmp(r, "read_value"))   return get_read_value(req);
     if (!strcmp(r, "coordinator"))  return get_coordinator(req);
@@ -2166,6 +2231,7 @@ static esp_err_t zigbee_post_handler(httpd_req_t *req)
         { "configure",   post_configure },
         { "rediscover",  post_rediscover },
         { "alias",       post_alias },
+        { "room",        post_room },
         { "delete",      post_delete },
         { "remove",      post_delete },          // nom historique (web_api)
         { "discover",    post_discover },

@@ -180,6 +180,7 @@ typedef struct {
     char     linky_mode[8];
     char     power_socket[8];
     char     alias[DEVDATA_ALIAS_LEN];
+    char     room[DEVDATA_ALIAS_LEN];   // piece choisie par l'utilisateur, "" si aucune
     char     status[16];
 } devdata_info_t;
 

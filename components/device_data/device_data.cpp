@@ -399,6 +399,7 @@ static cJSON* device_to_json(device_data_t *dd)
     cJSON_AddStringToObject(info, "linkyMode", dd->info.linky_mode);
     cJSON_AddStringToObject(info, "powerSocket", dd->info.power_socket);
     cJSON_AddStringToObject(info, "alias", dd->info.alias);
+    if (dd->info.room[0]) cJSON_AddStringToObject(info, "room", dd->info.room);
     cJSON_AddStringToObject(info, "status", dd->info.status);
     cJSON_AddItemToObject(root, "INFO", info);
 
@@ -488,6 +489,9 @@ static esp_err_t json_to_device(device_data_t *dd, const char *json_str)
 
         v = cJSON_GetObjectItem(info, "alias");
         if (v && v->valuestring) strncpy(dd->info.alias, v->valuestring, sizeof(dd->info.alias) - 1);
+
+        v = cJSON_GetObjectItem(info, "room");
+        if (v && v->valuestring) strncpy(dd->info.room, v->valuestring, sizeof(dd->info.room) - 1);
 
         v = cJSON_GetObjectItem(info, "status");
         if (v && v->valuestring) strncpy(dd->info.status, v->valuestring, sizeof(dd->info.status) - 1);

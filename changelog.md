@@ -26,6 +26,7 @@
 - **Heures HC/HP apprises plus stables** : une bascule vue une ou deux minutes plus tôt ou plus tard ne déplace plus l'heure apprise ; avant, le calendrier tarifaire et ses identifiants pouvaient changer presque chaque jour. Un écart de 3 minutes ou plus est toujours pris en compte
 
 ### Zigbee
+- **Pièce d'un appareil (#82)** : la fiche d'un appareil (Zigbee, LoRa ou IP) et l'assistant d'appairage ont un champ Pièce, avec les pièces déjà saisies en suggestion. Elle est donnée par l'API (`room`) et par la découverte MQTT (`suggested_area`) : Home Assistant y range l'appareil à son ajout, sans déplacer ceux qu'il connaît déjà. Pas encore transmise par Matter
 - **NodOn SEM-4-1-00 (#34)** : le modèle livré lit l'index d'énergie (0702) avec le bon coefficient (×10, en Wh) ; la consommation n'est plus 10 fois trop faible. Un modèle personnalisé du même nom (tpu/) reste prioritaire : le supprimer pour revenir au modèle livré
 - **Puissance divisée par 256 en MQTT (#182)** : la puissance instantanée (0702/0x0400) des NodOn SIN-4-FP-21, et de tout appareil qui l'envoie sur 24 bits, est juste en MQTT. L'interface, l'API, l'historique et Matter n'étaient pas touchés
 
