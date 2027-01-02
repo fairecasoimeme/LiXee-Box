@@ -399,6 +399,7 @@ static cJSON* device_to_json(device_data_t *dd)
     cJSON_AddStringToObject(info, "linkyMode", dd->info.linky_mode);
     cJSON_AddStringToObject(info, "powerSocket", dd->info.power_socket);
     cJSON_AddStringToObject(info, "alias", dd->info.alias);
+    if (dd->info.room[0]) cJSON_AddStringToObject(info, "room", dd->info.room);
     cJSON_AddStringToObject(info, "status", dd->info.status);
     cJSON_AddItemToObject(root, "INFO", info);
 
@@ -488,6 +489,9 @@ static esp_err_t json_to_device(device_data_t *dd, const char *json_str)
 
         v = cJSON_GetObjectItem(info, "alias");
         if (v && v->valuestring) strncpy(dd->info.alias, v->valuestring, sizeof(dd->info.alias) - 1);
+
+        v = cJSON_GetObjectItem(info, "room");
+        if (v && v->valuestring) strncpy(dd->info.room, v->valuestring, sizeof(dd->info.room) - 1);
 
         v = cJSON_GetObjectItem(info, "status");
         if (v && v->valuestring) strncpy(dd->info.status, v->valuestring, sizeof(dd->info.status) - 1);
@@ -1136,6 +1140,37 @@ device_data_t* device_data_get_or_create(uint64_t ieee_addr)
              (unsigned long long)ieee_addr, s_device_count);
     dd_unlock();
     return dd;
+}
+
+static char s_next_room[DEVDATA_ALIAS_LEN];
+static TickType_t s_next_room_from, s_next_room_ticks;
+
+void device_data_set_next_room(const char *room, uint32_t valid_s)
+{
+    dd_lock();
+    strlcpy(s_next_room, room ? room : "", sizeof(s_next_room));
+    s_next_room_from = xTaskGetTickCount();
+    s_next_room_ticks = pdMS_TO_TICKS(valid_s * 1000);
+    dd_unlock();
+}
+
+bool device_data_take_next_room(uint64_t ieee_addr)
+{
+    char room[DEVDATA_ALIAS_LEN] = "";
+    dd_lock();
+    if (s_next_room[0] && xTaskGetTickCount() - s_next_room_from < s_next_room_ticks)
+        strlcpy(room, s_next_room, sizeof(room));
+    dd_unlock();
+    if (!room[0]) return false;
+
+    device_data_t *dd = device_data_get_or_create(ieee_addr);
+    if (!dd || dd->info.room[0]) return false;
+    dd_lock();
+    s_next_room[0] = '\0';
+    strlcpy(dd->info.room, room, sizeof(dd->info.room));
+    dd->dirty = true;                            // ecrite par la sauvegarde periodique
+    dd_unlock();
+    return true;
 }
 
 device_data_t* device_data_find(uint64_t ieee_addr)
