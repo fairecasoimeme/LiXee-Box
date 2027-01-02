@@ -592,7 +592,8 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
             continue;
         }
 
-        if (way && !p->way_name[0]) {
+        // Endpoint principal : nom de la voie 1 d'un interrupteur Tuya (EF00)
+        if (!p->way_name[0] && (way || (c.target == ML_ONOFF && s->cluster == 0xEF00))) {
             strlcpy(p->way_name, s->name, sizeof(p->way_name));
             // "Voie 2 (0 Off 1 On)" : la legende n'a pas sa place dans un nom
             char *legend = s->cluster == 0xEF00 ? strstr(p->way_name, " (") : NULL;

@@ -344,6 +344,21 @@ int matter_device_manager_map_device(const zigate_device_t *zigbee_dev)
     return ep;
 }
 
+/**
+ * Voies composees sous un parent (issue #189) plutot que pontees a plat.
+ * Interrupteurs Tuya seulement (EF00), jamais exposes jusqu'ici : composer un
+ * appareil deja expose a plat ferait recreer ses entites par les controleurs.
+ */
+static bool compose_ways(const zigate_device_t *zd, const matter_profile_t *p)
+{
+    if (!p || !(p->caps & MCAP_ONOFF)) return false;
+    bool tuya = false;
+    for (int i = 0; i < p->link_count; i++)
+        if (p->links[i].target == ML_ONOFF && p->links[i].cluster == 0xEF00) tuya = true;
+    return tuya && matter_profile_ways(device_data_get_template(zd->ieee_addr), zd->model,
+                                       meter_role(zd->ieee_addr)) != 0;
+}
+
 static int map_device_locked(const zigate_device_t *zigbee_dev)
 {
     if (matter_device_manager_is_excluded(zigbee_dev->ieee_addr)) return -1;   // retire par l'utilisateur
@@ -413,7 +428,14 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
     const char *label = zigbee_dev->alias[0] ? zigbee_dev->alias : zigbee_dev->model;
     // matter_endpoint : numero attribue lors d'un demarrage precedent,
     // persiste dans la base Zigbee (-1 pour un appareil nouveau).
-    int ep_id = profile
+    int parent = 0;
+    int ep_id = -1;
+    if (compose_ways(zigbee_dev, profile)) {
+        ep_id = matter_bridge_add_composed_profile(zigbee_dev->ieee_addr, profile, label,
+                                                   zigbee_dev->matter_endpoint, &parent);
+        if (ep_id < 0) ESP_LOGW(TAG, "Composition impossible, voies exposees a plat");
+    }
+    if (ep_id < 0) ep_id = profile
         ? matter_bridge_add_endpoint_profile(zigbee_dev->ieee_addr, profile, label,
                                              zigbee_dev->matter_endpoint)
         : matter_bridge_add_endpoint(zigbee_dev->ieee_addr, mtype, label,
@@ -429,6 +451,7 @@ static int map_device_locked(const zigate_device_t *zigbee_dev)
     bridge_device_mapping_t *m = &s_mappings[slot];
     memset(m, 0, sizeof(*m));
     m->matter_endpoint = ep_id;
+    m->matter_parent = parent;
     m->zigbee_ieee = zigbee_dev->ieee_addr;
     m->zigbee_short_addr = zigbee_dev->short_addr;
     m->zb_ep = 0;
@@ -483,6 +506,11 @@ static void map_ways_locked(const zigate_device_t *zd, const char *label, matter
     const matter_meter_role_t role = meter_role(zd->ieee_addr);
     const uint16_t ways = matter_profile_ways(tmpl, zd->model, role);
     if (ways) zigate_devices_prune_matter_ways(zd->ieee_addr, ways);
+    int parent = 0;                 // appareil compose : endpoint parent des voies
+    for (int i = 0; i < s_mapping_count; i++) {
+        const bridge_device_mapping_t *x = &s_mappings[i];
+        if (x->active && x->zigbee_ieee == zd->ieee_addr && !x->zb_ep) parent = x->matter_parent;
+    }
     int exposed = 0;
     for (uint8_t zep = 2; zep <= 15; zep++) {
         if (!(ways & (1u << zep))) continue;
@@ -526,7 +554,10 @@ static void map_ways_locked(const zigate_device_t *zd, const char *label, matter
             name[len] = '\0';
         }
         const int pref = zigate_devices_get_matter_way(zd->ieee_addr, zep);
-        int ep_id = matter_bridge_add_endpoint_profile(zd->ieee_addr, wp, name, pref);
+        // Une voie qui porte autre chose que On/Off reste pontee a plat
+        int ep_id = (parent && wp->caps == MCAP_ONOFF)
+            ? matter_bridge_add_way_endpoint(parent, wp->light, wn[0] ? wn : name, zep, pref)
+            : matter_bridge_add_endpoint_profile(zd->ieee_addr, wp, name, pref);
         if (ep_id < 0) {
             ESP_LOGE(TAG, "Endpoint Matter impossible pour la voie %u de 0x%016llX",
                      (unsigned)zep, (unsigned long long)zd->ieee_addr);
@@ -621,9 +652,11 @@ void matter_device_manager_map_ways(const zigate_device_t *zd)
 esp_err_t matter_device_manager_unmap_device(uint64_t ieee_addr)
 {
     esp_err_t ret = ESP_ERR_NOT_FOUND;
+    int parent = 0;
     map_lock();
     for (int i = 0; i < s_mapping_count; i++) {
         if (s_mappings[i].zigbee_ieee == ieee_addr && s_mappings[i].active) {
+            if (s_mappings[i].matter_parent) parent = s_mappings[i].matter_parent;
             matter_bridge_remove_endpoint(s_mappings[i].matter_endpoint);
             // Le profil n'est pas libere : un rapport en cours de traitement
             // par une autre tache peut encore le lire (quelques centaines
@@ -634,6 +667,7 @@ esp_err_t matter_device_manager_unmap_device(uint64_t ieee_addr)
             ret = ESP_OK;               // pas de break : voies exposees a part aussi
         }
     }
+    if (parent) matter_bridge_remove_endpoint(parent);      // apres ses voies
     map_unlock();
     return ret;
 }
@@ -784,7 +818,8 @@ static int64_t clamp64(double v, int64_t lo, int64_t hi)
 
 static void apply_link(bridge_device_mapping_t *m, const matter_link_t *l, double raw)
 {
-    const int ep = m->matter_endpoint;
+    // Appareil compose : seul On/Off est sur la voie, le reste sur le parent
+    const int ep = (m->matter_parent && l->target != ML_ONOFF) ? m->matter_parent : m->matter_endpoint;
     if (l->cluster == 0x0500) raw = (double)((uint64_t)raw & 1);   // zone IAS : alarme 1
     // Valeur physique dans l'unite de base de la cible (V, A, W, Wh, degC, %...)
     const double v = raw * (double)l->scale * (double)l->unit_mul;
@@ -1269,10 +1304,11 @@ static esp_err_t apply_report(const bridge_device_mapping_t *mapping, const char
         size_t n = report->data_len > 32 ? 32 : report->data_len;
         memcpy(str, report->data, n);
         str[n] = '\0';
+        const int id_ep = mapping->matter_parent ? mapping->matter_parent : mapping->matter_endpoint;
         if (report->attr_id == 0x0004) {  // Manufacturer Name
-            matter_bridge_update_bridged_identity(mapping->matter_endpoint, str, NULL);
+            matter_bridge_update_bridged_identity(id_ep, str, NULL);
         } else {  // Model Identifier
-            matter_bridge_update_bridged_identity(mapping->matter_endpoint, NULL, str);
+            matter_bridge_update_bridged_identity(id_ep, NULL, str);
         }
     }
 
@@ -1643,7 +1679,8 @@ esp_err_t matter_device_manager_handle_matter_command(int matter_endpoint,
 const bridge_device_mapping_t* matter_device_manager_get_mapping(int matter_endpoint)
 {
     for (int i = 0; i < s_mapping_count; i++) {
-        if (s_mappings[i].matter_endpoint == matter_endpoint && s_mappings[i].active) {
+        if (s_mappings[i].active && (s_mappings[i].matter_endpoint == matter_endpoint ||
+            (s_mappings[i].matter_parent && s_mappings[i].matter_parent == matter_endpoint))) {
             return &s_mappings[i];
         }
     }

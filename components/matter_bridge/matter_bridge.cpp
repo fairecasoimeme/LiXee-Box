@@ -1329,12 +1329,14 @@ static void tag_label_release(uint16_t ep_id)
 }
 
 // Appele a la creation de chaque endpoint ponte, avant enable()
-static void set_descriptor_tag(endpoint_t *ep, const char *label)
+// forced : numero impose (voie d'un appareil compose, distincte de ses seules
+// soeurs sous le meme parent), -1 = plus petit numero libre du pont
+static void set_descriptor_tag(endpoint_t *ep, const char *label, int forced = -1)
 {
     cluster_t *descriptor_cluster = cluster::get(ep, Descriptor::Id);
     if (!descriptor_cluster) return;
 
-    int number = pick_tag_number(ep);
+    int number = forced >= 0 ? forced : pick_tag_number(ep);
     if (number < 0) {
         ESP_LOGW(TAG, "Endpoint %u : plus de numero Common Number libre pour ce type, pas de TagList",
                  endpoint::get_id(ep));
@@ -3274,6 +3276,115 @@ out:
     return ret_ep;
 }
 
+// ----------------------------------------------------------------------------
+// Appareil compose (issue #189) : Bridged Node parent (identite, mesures
+// communes) et un endpoint enfant par voie On/Off. Le parent est retrouve en
+// NVS d'apres le numero de la voie principale, qui reste celui de la base
+// Zigbee : un firmware sans composition reprend les memes voies a plat.
+// ----------------------------------------------------------------------------
+static int composed_parent_load(int way_ep)
+{
+    nvs_handle_t h;
+    if (way_ep <= 1 || nvs_open("lx_matter", NVS_READONLY, &h) != ESP_OK) return -1;
+    char key[16];
+    snprintf(key, sizeof(key), "wpr_%u", (unsigned)(uint16_t)way_ep);
+    uint16_t v = 0;
+    esp_err_t e = nvs_get_u16(h, key, &v);
+    nvs_close(h);
+    return e == ESP_OK ? (int)v : -1;
+}
+
+static void composed_parent_save(uint16_t way_ep, uint16_t parent)
+{
+    nvs_handle_t h;
+    if (nvs_open("lx_matter", NVS_READWRITE, &h) != ESP_OK) return;
+    char key[16];
+    snprintf(key, sizeof(key), "wpr_%u", (unsigned)way_ep);
+    esp_err_t e = nvs_set_u16(h, key, parent);
+    if (e == ESP_OK) e = nvs_commit(h);
+    if (e != ESP_OK) ESP_LOGW(TAG, "Parent %u de la voie %u : NVS %s", parent, way_ep, esp_err_to_name(e));
+    nvs_close(h);
+}
+
+int matter_bridge_add_way_endpoint(int parent_ep, bool light, const char *label,
+                                   uint8_t number, int preferred_ep)
+{
+    if (!s_matter_node || number > MATTER_COMMON_NUMBER_MAX) return -1;
+    bool held = false;
+    if (s_matter_started && !stack_lock(&held)) return -1;
+
+    int ret_ep = -1;
+    const uint8_t flags = ENDPOINT_FLAG_DESTROYABLE | ENDPOINT_FLAG_BRIDGE;
+    endpoint_t *parent = endpoint::get(s_matter_node, (uint16_t)parent_ep);
+    endpoint_t *c = NULL;
+    uint16_t cid = 0;
+    if (!parent) goto out;
+
+    if (preferred_ep > 1 && s_matter_started) {
+        c = endpoint::resume(s_matter_node, flags, (uint16_t)preferred_ep, NULL);
+        if (!c) ESP_LOGW(TAG, "Voie : endpoint %d non repris, creation d'un nouvel endpoint", preferred_ep);
+    }
+    if (!c) c = endpoint::create(s_matter_node, flags, NULL);
+    if (!c) goto out;
+    cid = endpoint::get_id(c);
+    {
+        // Ni Bridged Node ni Bridged Device Basic Information : l'identite
+        // est celle du parent
+        cluster::descriptor::config_t dcfg;
+        esp_err_t err = cluster::descriptor::create(c, &dcfg, CLUSTER_FLAG_SERVER) ? ESP_OK : ESP_FAIL;
+        if (err == ESP_OK && light) {
+            endpoint::on_off_light::config_t cfg;
+            err = endpoint::on_off_light::add(c, &cfg);
+        } else if (err == ESP_OK) {
+            endpoint::on_off_plug_in_unit::config_t cfg;
+            err = endpoint::on_off_plug_in_unit::add(c, &cfg);
+        }
+        if (err == ESP_OK) {
+            set_descriptor_tag(c, label, number);
+            err = set_parent_endpoint(c, parent);
+        }
+        if (err == ESP_OK && s_matter_started) err = endpoint::enable(c);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Voie %u sous l'endpoint %d : %s", number, parent_ep, esp_err_to_name(err));
+            endpoint::destroy(s_matter_node, c);
+            tag_label_release(cid);
+            goto out;
+        }
+    }
+    ret_ep = cid;
+    ESP_LOGI(TAG, "Voie %u : endpoint %d compose sous le parent %d", number, ret_ep, parent_ep);
+
+out:
+    stack_unlock(held);
+    return ret_ep;
+}
+
+int matter_bridge_add_composed_profile(uint64_t ieee, const matter_profile_t *profile,
+                                       const char *label, int preferred_ep, int *parent_ep)
+{
+    if (!profile || !parent_ep || !(profile->caps & MCAP_ONOFF)) return -1;
+    // Copie sur le tas : le profil depasse 1 Ko, trop pour certaines piles
+    matter_profile_t *pp = (matter_profile_t *)malloc(sizeof(*pp));
+    if (!pp) return -1;
+    memcpy(pp, profile, sizeof(*pp));
+    pp->caps &= ~MCAP_ONOFF;
+    const int known = composed_parent_load(preferred_ep);
+    const int parent = add_endpoint_impl(ieee, (matter_device_type_t)0, pp, label, known);
+    free(pp);
+    if (parent < 0) return -1;
+
+    const int way = matter_bridge_add_way_endpoint(parent, profile->light,
+                                                   profile->way_name[0] ? profile->way_name : label,
+                                                   1, preferred_ep);
+    if (way < 0) {
+        matter_bridge_remove_endpoint(parent);
+        return -1;
+    }
+    if (known != parent || way != preferred_ep) composed_parent_save((uint16_t)way, (uint16_t)parent);
+    *parent_ep = parent;
+    return way;
+}
+
 // Verrou de la pile tenu
 static esp_err_t remove_endpoint_locked(int endpoint_id)
 {
@@ -3729,7 +3840,8 @@ esp_err_t matter_bridge_get_energy_data(matter_energy_data_t *out)
         const bridge_device_mapping_t *map = matter_device_manager_get_mapping_by_ieee(dev->ieee_addr);
         if (!map || map->device_type != MATTER_DEV_ENERGY_METER) continue;
 
-        ElecPowerDelegate *elec = matter_bridge_get_elec_delegate(map->matter_endpoint);
+        ElecPowerDelegate *elec = matter_bridge_get_elec_delegate(
+            map->matter_parent ? map->matter_parent : map->matter_endpoint);
         if (!elec) continue;
 
         // Les valeurs sont ecrites par la tache ZiGate sous le verrou de la
