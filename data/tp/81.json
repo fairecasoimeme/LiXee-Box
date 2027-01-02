@@ -1465,6 +1465,276 @@
       ]
     }
   ],
+  "_TZE284_o409r73p": [
+    {
+      "status": [
+        {
+          "name": "Voie 1 (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 1,
+          "mqtt_icon": "light-switch",
+          "type": "numeric",
+          "visible": 1
+        },
+        {
+          "name": "Voie 2 (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 2,
+          "mqtt_icon": "light-switch",
+          "type": "numeric",
+          "visible": 1
+        },
+        {
+          "name": "Energie",
+          "cluster": "EF00",
+          "attribut": 20,
+          "mqtt_device_class": "energy",
+          "mqtt_icon": "transmission-tower",
+          "mqtt_state_class": "total_increasing",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.001,
+          "jauge": "text",
+          "unit": "kWh"
+        },
+        {
+          "name": "Courant",
+          "cluster": "EF00",
+          "attribut": 21,
+          "mqtt_device_class": "current",
+          "mqtt_icon": "lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.001,
+          "unit": "A"
+        },
+        {
+          "name": "Puissance",
+          "cluster": "EF00",
+          "attribut": 22,
+          "mqtt_device_class": "power",
+          "mqtt_icon": "lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.1,
+          "jauge": "gauge",
+          "min": 0,
+          "max": 4000,
+          "unit": "W"
+        },
+        {
+          "name": "Tension",
+          "cluster": "EF00",
+          "attribut": 23,
+          "mqtt_device_class": "voltage",
+          "mqtt_icon": "home-lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.1,
+          "unit": "V"
+        },
+        {
+          "name": "Radar de presence ecran (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 16,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 1,
+          "matter": 0
+        },
+        {
+          "name": "Verrou enfant (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 101,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 1,
+          "matter": 0
+        },
+        {
+          "name": "Retroeclairage",
+          "cluster": "EF00",
+          "attribut": 102,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 2,
+          "matter": 0,
+          "unit": "%"
+        }
+      ],
+      "action": [
+        {
+          "name": "L1_ON",
+          "command": 300,
+          "endpoint": 1,
+          "value": 1,
+          "visible": 1
+        },
+        {
+          "name": "L1_OFF",
+          "command": 300,
+          "endpoint": 1,
+          "value": 0,
+          "visible": 1
+        },
+        {
+          "name": "L2_ON",
+          "command": 300,
+          "endpoint": 2,
+          "value": 1,
+          "visible": 1
+        },
+        {
+          "name": "L2_OFF",
+          "command": 300,
+          "endpoint": 2,
+          "value": 0,
+          "visible": 1
+        }
+      ]
+    }
+  ],
+  "_TZE28C1000000_o409r73p": [
+    {
+      "status": [
+        {
+          "name": "Voie 1 (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 1,
+          "mqtt_icon": "light-switch",
+          "type": "numeric",
+          "visible": 1
+        },
+        {
+          "name": "Voie 2 (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 2,
+          "mqtt_icon": "light-switch",
+          "type": "numeric",
+          "visible": 1
+        },
+        {
+          "name": "Energie",
+          "cluster": "EF00",
+          "attribut": 20,
+          "mqtt_device_class": "energy",
+          "mqtt_icon": "transmission-tower",
+          "mqtt_state_class": "total_increasing",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.001,
+          "jauge": "text",
+          "unit": "kWh"
+        },
+        {
+          "name": "Courant",
+          "cluster": "EF00",
+          "attribut": 21,
+          "mqtt_device_class": "current",
+          "mqtt_icon": "lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.001,
+          "unit": "A"
+        },
+        {
+          "name": "Puissance",
+          "cluster": "EF00",
+          "attribut": 22,
+          "mqtt_device_class": "power",
+          "mqtt_icon": "lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.1,
+          "jauge": "gauge",
+          "min": 0,
+          "max": 4000,
+          "unit": "W"
+        },
+        {
+          "name": "Tension",
+          "cluster": "EF00",
+          "attribut": 23,
+          "mqtt_device_class": "voltage",
+          "mqtt_icon": "home-lightning-bolt",
+          "mqtt_state_class": "measurement",
+          "type": "numeric",
+          "visible": 1,
+          "coefficient": 0.1,
+          "unit": "V"
+        },
+        {
+          "name": "Radar de presence ecran (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 16,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 1,
+          "matter": 0
+        },
+        {
+          "name": "Verrou enfant (0 Off 1 On)",
+          "cluster": "EF00",
+          "attribut": 101,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 1,
+          "matter": 0
+        },
+        {
+          "name": "Retroeclairage",
+          "cluster": "EF00",
+          "attribut": 102,
+          "type": "numeric",
+          "visible": 0,
+          "writable": true,
+          "typewritable": 2,
+          "matter": 0,
+          "unit": "%"
+        }
+      ],
+      "action": [
+        {
+          "name": "L1_ON",
+          "command": 300,
+          "endpoint": 1,
+          "value": 1,
+          "visible": 1
+        },
+        {
+          "name": "L1_OFF",
+          "command": 300,
+          "endpoint": 1,
+          "value": 0,
+          "visible": 1
+        },
+        {
+          "name": "L2_ON",
+          "command": 300,
+          "endpoint": 2,
+          "value": 1,
+          "visible": 1
+        },
+        {
+          "name": "L2_OFF",
+          "command": 300,
+          "endpoint": 2,
+          "value": 0,
+          "visible": 1
+        }
+      ]
+    }
+  ],
   "TS0601": [
     {
       "status": [
