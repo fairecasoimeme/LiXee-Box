@@ -217,6 +217,17 @@ esp_err_t device_data_save(uint64_t ieee_addr);
 
 device_data_t* device_data_get_or_create(uint64_t ieee_addr);
 device_data_t* device_data_find(uint64_t ieee_addr);
+
+/**
+ * Piece du prochain appareil appaire, choisie avant l'ouverture du jumelage
+ * (issue #82) : il la porte avant d'etre publie en Matter, un controleur ne
+ * lisant la piece qu'a la creation de l'appareil. "" ou NULL : aucune.
+ * Oubliee au bout de valid_s secondes, ou des qu'un appareil l'a prise.
+ */
+void device_data_set_next_room(const char *room, uint32_t valid_s);
+/** Donne cette piece a un nouvel appareil qui n'en a pas. true si donnee. */
+bool device_data_take_next_room(uint64_t ieee_addr);
+
 /**
  * Supprime l'appareil et son fichier /littlefs/db/<IEEE>.json. L'entree n'est
  * jamais liberee : le slot est marque libre (ieee_addr = 0, valeurs effacees,

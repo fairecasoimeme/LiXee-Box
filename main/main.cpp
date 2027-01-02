@@ -1227,6 +1227,12 @@ static void on_zigbee_device_announce(uint16_t short_addr, uint64_t ieee_addr)
         char msg[96];
         snprintf(msg, sizeof(msg), "Appareil détecté : %016llX", (unsigned long long)ieee_addr);
         notifications_toast(2, msg);
+        // Piece choisie dans l'assistant avant le jumelage : posee ici, avant le
+        // template et l'endpoint Matter. Pas pour un appareil deja configure
+        // qui revient pendant la fenetre.
+        const zigate_device_t *d = zigate_devices_find_by_ieee(ieee_addr);
+        if (d && !d->configured && device_data_take_next_room(ieee_addr))
+            ESP_LOGI(TAG, "0x%016llX : piece choisie avant le jumelage", ieee_addr);
     }
     // La decouverte (Active Endpoints + Simple Desc) est lancee automatiquement
     // par zigate_protocol.cpp apres un delai de 1500ms

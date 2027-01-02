@@ -27,7 +27,7 @@
 // POST /api/zigbee/room        {ieee, room}   piece de l'appareil ("" : aucune)
 // POST /api/zigbee/delete      {ieee}  (alias historique : /api/zigbee/remove)
 // POST /api/zigbee/discover    {ieee}  decouverte Home Assistant
-// POST /api/zigbee/permit_join {duration}
+// POST /api/zigbee/permit_join {duration, room}   room (facultatif) : piece du prochain appareil
 // POST /api/zigbee/cmd         {cmd, value?}  commandes du coordinateur
 //
 // Clusters et attributs : nombres (decimal) ou chaines "0x...". Les cles de
@@ -1211,6 +1211,8 @@ static esp_err_t get_coordinator(httpd_req_t *req)
             jw_kstr(&w, "model", d->model);
             jw_kstr(&w, "manufacturer", d->manufacturer);
             jw_kstr(&w, "alias", d->alias);
+            const device_data_t *jd = device_data_find(d->ieee_addr);
+            jw_kstr(&w, "room", jd ? jd->info.room : "");
             jw_kint(&w, "deviceId", d->device_id);
             jw_kbool(&w, "tmpl", device_template(d) != NULL);
         }
@@ -1615,6 +1617,14 @@ static void clean_label(const char *in, char *clean, size_t len)
     }
 }
 
+/** Nom de piece saisi : clean_label(), sans espaces autour. */
+static void clean_room(const char *in, char *clean, size_t len)
+{
+    while (*in == ' ') in++;
+    clean_label(in, clean, len);
+    for (size_t n = strlen(clean); n > 0 && clean[n - 1] == ' '; n--) clean[n - 1] = '\0';
+}
+
 /**
  * Alias (portage de /setAlias). Accepte aussi un appareil connu de
  * device_data seulement (emetteurs LoRa, page_lora.js), comme l'ancienne
@@ -1665,10 +1675,8 @@ static esp_err_t post_room(httpd_req_t *req, cJSON *j)
     if (!dd) return send_not_found(req, "Appareil inconnu");
     if (!room) return send_bad(req, "room requis");
 
-    while (*room == ' ') room++;
     char clean[sizeof(dd->info.room)];
-    clean_label(room, clean, sizeof(clean));
-    for (size_t n = strlen(clean); n > 0 && clean[n - 1] == ' '; n--) clean[n - 1] = '\0';
+    clean_room(room, clean, sizeof(clean));
 
     if (strcmp(dd->info.room, clean) != 0) {
         strlcpy(dd->info.room, clean, sizeof(dd->info.room));
@@ -1786,7 +1794,15 @@ static esp_err_t post_permit_join(httpd_req_t *req, cJSON *j)
     json_long(j, "duration", &dur);
     if (dur < 0) dur = 0;
     if (dur > 254) dur = 254;
-    return send_zigate_result(req, zigate_permit_join((uint8_t)dur));
+    // Piece du prochain appareil : posee avant d'ouvrir, effacee si absente.
+    // 30 s de marge, comme zigate_permit_join_open().
+    const char *room = dur > 0 ? json_str(j, "room") : NULL;
+    char clean[DEVDATA_ALIAS_LEN] = "";
+    if (room) clean_room(room, clean, sizeof(clean));
+    device_data_set_next_room(clean, (uint32_t)dur + 30);
+    esp_err_t err = zigate_permit_join((uint8_t)dur);
+    if (err != ESP_OK) device_data_set_next_room(NULL, 0);
+    return send_zigate_result(req, err);
 }
 
 /**

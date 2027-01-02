@@ -1930,6 +1930,7 @@
         '<div class="card p-4" id="zb-as"></div></div>');
     var $box = $('#zb-as');
     var baseSeq = null, joined = null, waitStart = 0, timer = null;
+    var nextRoom = '';     // piece choisie avant le jumelage
     var PAIR_S = 60;
 
     function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
@@ -1943,10 +1944,14 @@
         '<h5>1. Pr\u00e9parez l\'appareil</h5>' +
         '<p>Alimentez l\'appareil (piles, secteur) \u00e0 proximit\u00e9 de la passerelle. S\'il a d\u00e9j\u00e0 \u00e9t\u00e9 appair\u00e9 ailleurs, ' +
         'r\u00e9initialisez-le d\'abord (voir sa notice).</p>' +
-        '<h5 class="mt-3">2. Ouvrez le jumelage</h5>' +
+        '<h5 class="mt-3">2. Choisissez sa pi\u00e8ce (facultatif)</h5>' +
+        '<div class="mb-1" style="max-width:320px;">' + roomInput('zb-as-room0', nextRoom) + '</div>' +
+        '<p class="small text-muted">\u00c0 choisir maintenant : Home Assistant range l\'appareil dans sa pi\u00e8ce au moment o\u00f9 il le d\u00e9couvre, pas apr\u00e8s.</p>' +
+        '<h5 class="mt-3">3. Ouvrez le jumelage</h5>' +
         '<p>La passerelle accepte les nouveaux appareils pendant ' + PAIR_S + ' secondes. Mettez ensuite l\'appareil en mode appairage.</p>' +
         '<button class="btn btn-success btn-lg" id="zb-as-go">Lancer le jumelage</button> ' +
         '<a class="btn btn-outline-secondary" href="#zigbee">Annuler</a>');
+      roomSuggest('zb-as-room0');
     }
 
     function step2() {
@@ -1977,7 +1982,7 @@
           '</div></div>' +
         '<div class="mb-3"><label class="form-label" for="zb-as-alias">Nom de l\'appareil</label>' +
           '<input type="text" class="form-control" id="zb-as-alias" maxlength="32" placeholder="ex. Prise salon" value="' + esc(j.alias || '') + '"></div>' +
-        '<div class="mb-3"><label class="form-label" for="zb-as-room">Pi\u00e8ce (facultatif)</label>' + roomInput('zb-as-room', '') + '</div>' +
+        '<div class="mb-3"><label class="form-label" for="zb-as-room">Pi\u00e8ce (facultatif)</label>' + roomInput('zb-as-room', j.room || nextRoom) + '</div>' +
         '<button class="btn btn-primary" id="zb-as-save">Enregistrer</button> ' +
         '<button class="btn btn-outline-primary" id="zb-as-again">Ajouter un autre appareil</button>');
       roomSuggest('zb-as-room');
@@ -1993,7 +1998,7 @@
           var typed = $('#zb-as-alias').val(), room = $('#zb-as-room').val();
           step3(c);
           if (typed) $('#zb-as-alias').val(typed);
-          if (room) $('#zb-as-room').val(room);
+          $('#zb-as-room').val(room);      // meme vide : efface par l'utilisateur
         }
       });
     }
@@ -2014,12 +2019,14 @@
     }
 
     function open(duration) {
-      return post('/api/zigbee/permit_join', { duration: duration });
+      return post('/api/zigbee/permit_join', { duration: duration, room: nextRoom });
     }
 
     $box.off('.zbas');
     $box.on('click.zbas', '#zb-as-go', function() {
       var $b = $(this).prop('disabled', true);
+      var $r = $('#zb-as-room0');              // absent du bouton Reessayer
+      if ($r.length) nextRoom = $.trim($r.val());
       $.getJSON('/api/zigbee/coordinator').done(function(c) {
         baseSeq = c.joinSeq || 0;
         open(PAIR_S).done(step2).fail(function(xhr) { $b.prop('disabled', false); A.showAlert(esc(errMsg(xhr)), 'danger'); });
@@ -2034,11 +2041,13 @@
       if (!ieee) return;
       var go = function() { window.location.hash = '#device?ieee=' + ieee; };
       var room = $.trim($('#zb-as-room').val());
-      if (!alias && !room) { go(); return; }
+      // Piece videe alors qu'elle etait deja posee : a enregistrer aussi
+      var setRoom = !!(room || joined.room || nextRoom);
+      if (!alias && !setRoom) { go(); return; }
       // L'un apres l'autre : le nom, puis la piece
       var named = alias ? post('/api/zigbee/alias', { ieee: ieee, alias: alias }) : $.Deferred().resolve().promise();
       named.then(function() {
-        return room ? post('/api/zigbee/room', { ieee: ieee, room: room }) : null;
+        return setRoom ? post('/api/zigbee/room', { ieee: ieee, room: room }) : null;
       }).done(function() {
         A.showAlert('Appareil enregistr\u00e9');
         go();
