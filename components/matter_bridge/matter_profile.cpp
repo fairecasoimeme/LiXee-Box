@@ -285,6 +285,30 @@ static uint8_t state_ep(const devdata_template_state_t *s)
     return (s->endpoint >= 2 && s->endpoint <= 15 && s->attribute >= 0x2000) ? s->endpoint : 0;
 }
 
+// Interrupteur Tuya : datapoint EF00 que le template commande en marche ET en
+// arret (commande 300, dont le champ "endpoint" est le numero du DP)
+static bool is_tuya_switch(const devdata_template_t *t, const devdata_template_state_t *s)
+{
+    if (s->cluster != 0xEF00) return false;
+    bool on = false, off = false;
+    for (int i = 0; i < t->action_count; i++) {
+        const devdata_template_action_t *a = &t->actions[i];
+        if (a->command != CMD_TUYA_BOOL || a->endpoint != s->attribute) continue;
+        if (a->value == 1) on = true;
+        else if (a->value == 0) off = true;
+    }
+    return on && off;
+}
+
+// Voie d'une ligne d'etat : son endpoint Zigbee, ou le numero du DP pour un
+// interrupteur Tuya (tous ses DP arrivent par l'endpoint 1). Meme regle que
+// action_ep() : DP 1, ou hors 2..15 = endpoint principal.
+static uint8_t state_way(const devdata_template_t *t, const devdata_template_state_t *s)
+{
+    if (is_tuya_switch(t, s)) return (s->attribute >= 2 && s->attribute <= 15) ? (uint8_t)s->attribute : 0;
+    return state_ep(s);
+}
+
 static uint8_t action_ep(const devdata_template_action_t *a)
 {
     return (a->endpoint >= 2 && a->endpoint <= 15) ? a->endpoint : 0;
@@ -453,10 +477,15 @@ static bool target_is_elec_measure(uint8_t t)
 // endpoint ("endpoint": 3) : cle composee 0x3000 | attribut, sinon jamais
 // reconnue (0402/0x3000 n'est pas une temperature) ; la liaison garde la cle
 // composee, celle des valeurs enregistrees.
-static cls_t classify_state(const devdata_template_state_t *s, bool has_onoff_action, bool zlinky,
+static cls_t classify_state(const devdata_template_t *t, const devdata_template_state_t *s, bool has_onoff_action, bool zlinky,
                             matter_meter_role_t meter_role, devdata_template_state_t *real)
 {
     if (s->no_matter) return cls_t{};            // "matter": 0 dans le template (#141)
+    if (is_tuya_switch(t, s)) {
+        cls_t sw = {};
+        sw.target = ML_ONOFF;
+        return sw;
+    }
     const devdata_template_state_t *cs = s;
     if (s->endpoint && s->attribute >= 0x2000) {
         *real = *s;
@@ -489,9 +518,9 @@ uint16_t matter_profile_ways(const devdata_template_t *tmpl, const char *model,
     for (int i = 0; i < tmpl->state_count; i++) {
         const devdata_template_state_t *s = &tmpl->states[i];
         devdata_template_state_t real;
-        cls_t c = classify_state(s, has_onoff_action, zlinky, meter_role, &real);
+        cls_t c = classify_state(tmpl, s, has_onoff_action, zlinky, meter_role, &real);
         if (c.target == ML_NONE || c.target > ML_EL_TOTAL_ACTIVE || !target_is_single(c.target)) continue;
-        eps_of[c.target] |= (uint16_t)(1u << state_ep(s));
+        eps_of[c.target] |= (uint16_t)(1u << state_way(tmpl, s));
     }
     // Une mesure sur plusieurs endpoints : chaque endpoint secondaire qui la
     // porte devient une voie exposee a part (deux voies On/Off, deux sondes)
@@ -519,10 +548,10 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
 
     for (int i = 0; i < tmpl->state_count; i++) {
         const devdata_template_state_t *s = &tmpl->states[i];
-        if (!keep_ep(state_ep(s), way, ways)) continue;
+        if (!keep_ep(state_way(tmpl, s), way, ways)) continue;
         devdata_template_state_t real;
         const devdata_template_state_t *cs = (s->endpoint && s->attribute >= 0x2000) ? &real : s;
-        cls_t c = classify_state(s, has_onoff_action, p->zlinky, meter_role, &real);
+        cls_t c = classify_state(tmpl, s, has_onoff_action, p->zlinky, meter_role, &real);
         if (c.target == ML_NONE) continue;
 
         // Un meme attribut n'est lie qu'une fois
@@ -563,7 +592,13 @@ static matter_profile_t *build(const devdata_template_t *tmpl, const char *model
             continue;
         }
 
-        if (way && !p->way_name[0]) strlcpy(p->way_name, s->name, sizeof(p->way_name));
+        // Endpoint principal : nom de la voie 1 d'un interrupteur Tuya (EF00)
+        if (!p->way_name[0] && (way || (c.target == ML_ONOFF && s->cluster == 0xEF00))) {
+            strlcpy(p->way_name, s->name, sizeof(p->way_name));
+            // "Voie 2 (0 Off 1 On)" : la legende n'a pas sa place dans un nom
+            char *legend = s->cluster == 0xEF00 ? strstr(p->way_name, " (") : NULL;
+            if (legend) *legend = '\0';
+        }
         matter_link_t *l = &p->links[p->link_count++];
         l->cluster = s->cluster;
         l->attr = s->attribute;

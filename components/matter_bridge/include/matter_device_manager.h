@@ -16,6 +16,9 @@ extern "C" {
 
 typedef struct {
     int      matter_endpoint;
+    // Appareil compose (issue #189) : endpoint Bridged Node parent, qui porte
+    // l'identite et tout ce qui n'est pas On/Off. 0 : appareil non compose.
+    int      matter_parent;
     uint64_t zigbee_ieee;
     uint16_t zigbee_short_addr;
     // Voie d'un appareil multi-voies exposee par son propre endpoint Matter :

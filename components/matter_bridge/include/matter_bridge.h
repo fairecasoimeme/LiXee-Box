@@ -236,6 +236,21 @@ esp_err_t matter_bridge_update_bridged_identity(int endpoint_id, const char *ven
 int matter_bridge_add_endpoint_profile(uint64_t ieee, const matter_profile_t *profile,
                                        const char *label, int preferred_ep);
 
+/**
+ * Appareil multi-voies compose (issue #189) : un Bridged Node parent (identite,
+ * mesures) et, dessous, la voie On/Off principale (tag Common Number 1).
+ * @param preferred_ep  Endpoint deja attribue a la voie principale, -1 sinon ;
+ *                      celui du parent est garde en NVS
+ * @param parent_ep     Recoit l'endpoint du parent
+ * @return Endpoint de la voie principale, -1 en cas d'erreur (rien n'est cree)
+ */
+int matter_bridge_add_composed_profile(uint64_t ieee, const matter_profile_t *profile,
+                                       const char *label, int preferred_ep, int *parent_ep);
+
+/** Voie On/Off suivante d'un appareil compose ; number : tag Common Number (0..30). */
+int matter_bridge_add_way_endpoint(int parent_ep, bool light, const char *label,
+                                   uint8_t number, int preferred_ep);
+
 // ----------------------------------------------------------------------------
 // Endpoints virtuels : appareils propres au pont (thermostats virtuels), sans
 // appareil Zigbee derriere
